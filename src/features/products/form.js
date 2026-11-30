@@ -94,32 +94,41 @@ export async function renderProductForm(el, params) {
   const looseField = h('div', { hidden: true }, h('label', { class: 'field' }, looseLabel, loose));
   const packName = () => (mode === 'other' ? otherName.value.trim() : mode);
   const packCount = () => { const c = parseQty(countIn.value || ''); return c && c > QTY_SCALE ? c : null; };
+  // اختيار «السعر لـ»: unit يغيّر وحدة الصنف معه (شريحة «كيلو» = يُباع بالكيلو وسعره للكيلو)
+  function pickMode(m, unit = null) {
+    const was = mode;
+    // عند التعديل: نحوّل الأرقام المكتوبة بين الكرتونة والقطعة (80 للكرتونة لا تصير 80 للقطعة)
+    if (editing && m.id !== mode) convertFields(mode, m.id);
+    mode = m.id;
+    if (unit && unit !== unitId) { unitId = unit; paintUnits(); paintPacks(); }
+    if (errs.sell_price) errs.sell_price.hidden = true; // خطأ «كم قطعة في الكرتونة» لا يبقى بعد تغيير الاختيار
+    // الأرقام المكتوبة تبقى كما هي: نفهمها الآن سعر العبوة (هكذا كتبها التاجر أصلًا)
+    const existing = (packs || []).find((x) => x.name === packName());
+    // والباركود كذلك: الممسوح يُفهم باركود العبوة، وباركود القطعة المنفردة يُمسح في خانته
+    if (!editing && was === 'piece' && m.id !== 'piece') {
+      const known = existing?.barcode || packCodeStash;
+      if (known && known !== normalizeBarcode(barcode.value)) {
+        if (!pieceCode.value.trim()) pieceCode.value = barcode.value;
+        barcode.value = known;
+      }
+    } else if (!editing && was !== 'piece' && m.id === 'piece') {
+      packCodeStash = '';
+      if (pieceCode.value.trim()) { packCodeStash = normalizeBarcode(barcode.value); barcode.value = pieceCode.value; pieceCode.value = ''; }
+    }
+    if (m.id !== 'piece') countIn.value = existing ? formatQty(existing.factor) : (m.count || countIn.value);
+    paintMode();
+    if (m.id === 'other') otherName.focus(); else if (m.id !== 'piece' && !countIn.value) countIn.focus();
+  }
   function paintMode() {
-    fill(modeChips, ...PACK_MODES.map((m) => h('button', {
-      class: `chip ${mode === m.id ? 'on' : ''}`, type: 'button',
-      onclick: () => {
-        const was = mode;
-        // عند التعديل: نحوّل الأرقام المكتوبة بين الكرتونة والقطعة (80 للكرتونة لا تصير 80 للقطعة)
-        if (editing && m.id !== mode) convertFields(mode, m.id);
-        mode = m.id;
-        // الأرقام المكتوبة تبقى كما هي: نفهمها الآن سعر العبوة (هكذا كتبها التاجر أصلًا)
-        const existing = (packs || []).find((x) => x.name === packName());
-        // والباركود كذلك: الممسوح يُفهم باركود العبوة، وباركود القطعة المنفردة يُمسح في خانته
-        if (!editing && was === 'piece' && m.id !== 'piece') {
-          const known = existing?.barcode || packCodeStash;
-          if (known && known !== normalizeBarcode(barcode.value)) {
-            if (!pieceCode.value.trim()) pieceCode.value = barcode.value;
-            barcode.value = known;
-          }
-        } else if (!editing && was !== 'piece' && m.id === 'piece') {
-          packCodeStash = '';
-          if (pieceCode.value.trim()) { packCodeStash = normalizeBarcode(barcode.value); barcode.value = pieceCode.value; pieceCode.value = ''; }
-        }
-        if (m.id !== 'piece') countIn.value = existing ? formatQty(existing.factor) : (m.count || countIn.value);
-        paintMode();
-        if (m.id === 'other') otherName.focus(); else if (m.id !== 'piece' && !countIn.value) countIn.focus();
-      },
-    }, m.name)));
+    const chip = (label, on, onclick) => h('button', { class: `chip ${on ? 'on' : ''}`, type: 'button', onclick }, label);
+    const single = PACK_MODES[0];
+    // تاجر الخضار يسعّر بالكيلو وكراتينه كل واحدة بوزنها: «كيلو» بجانب «قطعة» بدل أن يبحث عنها في «خيارات إضافية»
+    // (الصنف المسعّر بوحدة أخرى — أوقية، متر… — تظهر وحدته مكان «قطعة»)
+    const weighed = unitId !== 'piece' && unitId !== 'kg';
+    fill(modeChips,
+      chip(weighed ? unitOf(unitId).name : single.name, mode === 'piece' && unitId !== 'kg', () => pickMode(single, unitId === 'kg' ? 'piece' : null)),
+      f.units ? chip(UNITS.kg.name, mode === 'piece' && unitId === 'kg', () => pickMode(single, 'kg')) : null,
+      ...PACK_MODES.slice(1).map((m) => chip(m.name, mode === m.id, () => pickMode(m))));
     const u = unitOf(unitId);
     const pk = mode !== 'piece';
     const nm = packName() || 'العبوة';
@@ -340,7 +349,7 @@ export async function renderProductForm(el, params) {
       const n = packCount();
       const own = !editing && pieceSell.value.trim() ? parseMoney(pieceSell.value, currency) : null;
       if (!packName()) local.sell_price = 'اكتب اسم العبوة';
-      else if (!n) local.sell_price = `اكتب كم قطعة في ${packName()} (أكثر من 1)`;
+      else if (!n) local.sell_price = `اكتب كم قطعة في ${packName()} (أكثر من 1)${f.units ? ' — وإن كانت كل واحدة بوزنها فاختر «كيلو» واكتب سعر الكيلو' : ''}`;
       else if (!editing && pieceSell.value.trim() && own === null) local.sell_price = 'سعر القطعة المنفردة غير صحيح';
       else {
         const looseV = parseQty(loose.value || '0');
