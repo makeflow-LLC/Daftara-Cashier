@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  makeLine, lineTotal, addLine, cartTotals, paymentSummary, validatePayment, buildSale,
+  makeLine, weighedLine, fractionOf, lineTotal, addLine, cartTotals, paymentSummary, validatePayment, buildSale,
   returnableLines, netLineTotals, buildReturn,
 } from '../src/domain/cart.js';
 
@@ -107,4 +107,32 @@ test('returns: proportional refund incl. invoice discount, no over-return', () =
   assert.equal(left[1].returnable, 1000);
   assert.throws(() => buildReturn(inv, lines, [{ line: lines[0], qty: 5000 }], 'cash', env()), /أكبر من المباع/);
   assert.throws(() => buildReturn({ ...inv, customer_id: null }, lines, [{ line: lines[0], qty: 1000 }], 'credit', env()), /نقدًا فقط/);
+});
+
+test('weighed line: several carton weights add up to one line at today\'s price, with an amount discount', () => {
+  const tomato = { id: 't1', name: 'بندورة', unit: 'kg', sell_price: 400, cost_price: 280 };
+  const line = makeLine(tomato, { avgCost: 280 });
+  // 5 كراتين بندورة كل واحدة بوزنها، بسعر اليوم 10 شيكل للكيلو
+  const l = weighedLine(line, { weights: [10200, 11000, 10500, 10600, 10500], price: 1000, discount: 0, stamp: 7 });
+  assert.equal(l.qty, 52800);
+  assert.equal(l.unit_price, 1000);
+  assert.equal(lineTotal(l), 52800);
+  assert.equal(l.key, 't1::7:custom'); // سعر مغيَّر: العروض لا تعيد تسعيره
+  // السعر كما في البطاقة: المفتاح بلا ‎:custom
+  assert.equal(weighedLine(line, { weights: [1500], stamp: 8 }).key, 't1::8');
+  // زهرة 11.3 × 9 = 101.70 ← التاجر يترك الكسور: خصم 0.70 فالمبلغ 101
+  const c = weighedLine(line, { weights: [11300], price: 900 });
+  assert.equal(fractionOf(lineTotal(c)), 70);
+  const c2 = weighedLine(line, { weights: [11300], price: 900, discount: fractionOf(lineTotal(c)) });
+  assert.equal(lineTotal(c2), 10100);
+  assert.equal(fractionOf(lineTotal(c2)), 0);
+  // الخصم لا يتجاوز مبلغ السطر، والأوزان الفارغة تُهمل، ولا سطر بلا وزن
+  assert.equal(weighedLine(line, { weights: [1000], price: 500, discount: 9999 }).discount, 500);
+  assert.equal(weighedLine(line, { weights: [0, 2000, null] }).qty, 2000);
+  assert.equal(weighedLine(line, { weights: [] }), null);
+  assert.throws(() => weighedLine(line, { weights: [1000], price: -1 }));
+  // فاتورة تاجر الخضار كما يكتبها بيده: كل صنف سطر، والإجمالي 1791
+  const mk = (kg, price) => { const x = weighedLine(line, { weights: [kg], price }); return { ...x, discount: fractionOf(lineTotal(x)) }; };
+  const inv = [mk(44600, 1000), mk(11300, 900), mk(11800, 700), mk(52800, 1000), mk(63400, 1000)];
+  assert.equal(cartTotals(inv).total, 179100);
 });
