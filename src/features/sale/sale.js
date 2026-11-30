@@ -8,11 +8,11 @@ import { feedback } from '../../ui/feedback.js';
 import { startInlineScanner } from '../../ui/scanner.js';
 import { listenKeyScanner, isDesktop } from '../../ui/keyscan.js';
 import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
-import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice } from '../../domain/cart.js';
+import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice, weighedLine, fractionOf } from '../../domain/cart.js';
 import { uuid } from '../../core/ids.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
 import { searchProducts, normalizeBarcode } from '../../domain/product.js';
-import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
+import { formatQty, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
@@ -167,16 +167,51 @@ export function renderSale(el, params = {}) {
     toast(`أُزيل «${removed.name}»`, { undo: () => { cart.lines.splice(i, 0, removed); changed(); } });
   }
 
+  /**
+   * خانة الكمية لصنف يُوزن: تكتب وزنًا وتضغط «وزن آخر» فيُحفظ وتكتب التالي، والمجموع سطر واحد
+   * (5 كراتين بندورة كل واحدة بوزنها). يرجع { el, input, weights(): كل الأوزان بالألف، أو null إن في الخانة خطأ }.
+   */
+  function weightEntry(u, { value = '', presets = [], onchange = () => {} } = {}) {
+    let saved = [];
+    const q = input({ value, dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', oninput: () => onchange() });
+    const listEl = h('div', { class: 'weigh-list' });
+    const paintList = () => fill(listEl, saved.length ? [
+      h('div', { class: 'chips' }, ...saved.map((w, i) => h('button', { class: 'chip weigh-chip', type: 'button', 'aria-label': `احذف الوزن ${formatQty(w)}`, onclick: () => { saved = saved.filter((_, j) => j !== i); paintList(); onchange(); } },
+        num(formatQty(w)), icon('x', 14)))),
+      h('p', { class: 'muted weigh-sum' }, `${saved.length} ${saved.length === 1 ? 'وزن محفوظ' : 'أوزان محفوظة'} · مجموعها `, num(formatQty(saved.reduce((a, b) => a + b, 0))), ` ${u.short}`),
+    ] : null);
+    const push = () => {
+      const v = parseQty(q.value);
+      if (!v || v <= 0) { feedback.error(); toast('اكتب الوزن أولًا', { kind: 'error' }); q.focus(); return; }
+      saved = [...saved, v]; q.value = ''; paintList(); onchange(); q.focus();
+    };
+    const weights = () => {
+      if (!q.value.trim()) return saved.slice();
+      const v = parseQty(q.value);
+      return v && v > 0 ? [...saved, v] : null;
+    };
+    const el = h('div', { class: 'weigh' },
+      field(`الكمية (${u.name})`, q),
+      listEl,
+      h('div', { class: 'chips' },
+        h('button', { class: 'chip chip-ghost', type: 'button', onclick: push }, icon('plus', 16), 'وزن آخر'),
+        ...presets.map((v) => h('button', { class: 'chip', type: 'button', onclick: () => { q.value = v; onchange(); } }, v))));
+    return { el, input: q, weights };
+  }
+
   function editLine(i) {
     const l = cart.lines[i];
     const minor = CURRENCIES[base].minor;
-    const q = input({ value: formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl' });
+    const weighed = unitOf(l.unit).measured && !l.unit_id;
+    const we = weighed ? weightEntry(unitOf(l.unit), { value: formatQty(l.qty) }) : null;
+    const q = we ? we.input : input({ value: formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl' });
     const p = input({ value: formatDecimal(l.unit_price, minor, { trim: true, group: false }), dir: 'ltr', inputmode: 'decimal' });
     const d = input({ value: l.discount ? formatDecimal(l.discount, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', placeholder: '0' });
     openSheet((close) => h('form', {
       onsubmit: (e) => {
         e.preventDefault();
-        const qty = parseQty(q.value);
+        const ws = we ? we.weights() : null;
+        const qty = we ? (ws ? ws.reduce((a, b) => a + b, 0) : null) : parseQty(q.value);
         const price = parseMoney(p.value, base);
         const disc = d.value.trim() ? parseMoney(d.value, base) : 0;
         if (!qty || qty <= 0 || price === null || price < 0 || disc === null || disc < 0) { feedback.error(); toast('تحقق من الكمية والسعر', { kind: 'error' }); return; }
@@ -184,8 +219,8 @@ export function renderSale(el, params = {}) {
         close(); changed();
       },
     },
-      field(`الكمية${unitOf(l.unit).measured && !l.unit_id ? ` (${unitOf(l.unit).name})` : ''}`, q),
-      app.can('discount') ? h('div', { class: 'grid-2' }, field('السعر', p), field('خصم على السطر', d)) : null,
+      we ? we.el : field('الكمية', q),
+      app.can('discount') ? h('div', { class: 'grid-2' }, field(weighed ? `السعر (لكل ${unitOf(l.unit).name})` : 'السعر', p), field('خصم على السطر', d)) : null,
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       button('أزل من السلة', { kind: 'text', onclick: () => { close(); removeLine(i); } }),
     ), { title: l.name });
@@ -202,25 +237,58 @@ export function renderSale(el, params = {}) {
     if (s && s.qty - (pack ? pack.factor : QTY_SCALE) < 0) toast(`تنبيه: مخزون «${product.name}» لا يكفي`, { kind: 'info' });
   }
 
+  // صنف يُوزن: الوزن (أو عدة أوزان تُجمع)، وسعر اليوم للوحدة، وخصم بالمبلغ — والمجموع يُحسب وأنت تكتب
   function askQty(line) {
     const u = unitOf(line.unit);
-    const q = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0' });
+    const minor = CURRENCIES[base].minor;
+    const canPrice = app.can('discount');
     const presets = u.id === 'kg' ? ['0.25', '0.5', '1', '2'] : u.id === 'ounce' ? ['0.5', '1', '2', '4'] : u.id === 'meter' ? ['0.5', '1', '1.5', '2', '3'] : ['0.5', '1', '2'];
+    const totalEl = h('div', { class: 'weigh-total' });
+    // null = في خانة خطأ
+    const read = () => {
+      const ws = we.weights();
+      const price = canPrice ? parseMoney(p.value, base) : line.unit_price;
+      const disc = canPrice && d.value.trim() ? parseMoney(d.value, base) : 0;
+      if (!ws || price === null || price < 0 || disc === null || disc < 0) return null;
+      return { weights: ws, price, discount: disc };
+    };
+    const update = () => {
+      const r = read();
+      const qty = r ? r.weights.reduce((a, b) => a + b, 0) : 0;
+      if (!r || !qty) return fill(totalEl, null);
+      const gross = lineAmount(r.price, qty);
+      const net = Math.max(0, gross - r.discount);
+      const frac = canPrice ? fractionOf(net, minor) : 0;
+      fill(totalEl,
+        h('div', { class: 'weigh-calc' },
+          h('span', { class: 'muted' }, num(formatQty(qty)), ` ${u.short} × `, num(formatMoney(r.price, base, { symbol: false })),
+            r.discount ? [' − ', num(formatMoney(r.discount, base, { symbol: false }))] : null, ' = '),
+          h('strong', null, money(net))),
+        // التاجر يترك الكسور للزبون (101.70 ← 101): تُكتب خصمًا على السطر
+        frac ? h('button', { class: 'chip chip-ghost', type: 'button', onclick: () => { d.value = formatDecimal(r.discount + frac, minor, { trim: true, group: false }); update(); } },
+          'احذف الكسور: ', num(formatMoney(frac, base, { symbol: false }))) : null);
+    };
+    const we = weightEntry(u, { presets, onchange: update });
+    const p = input({ value: formatDecimal(line.unit_price, minor, { trim: true, group: false }), dir: 'ltr', inputmode: 'decimal', oninput: update });
+    const d = input({ dir: 'ltr', inputmode: 'decimal', placeholder: '0', oninput: update });
     openSheet((close) => h('form', {
       onsubmit: (e) => {
         e.preventDefault();
-        const qty = parseQty(q.value);
-        if (!qty || qty <= 0) { feedback.error(); return; }
-        cart.lines = addLine(cart.lines, { ...line, qty, key: `${line.key}:${Date.now()}` });
+        const r = read();
+        const next = r ? weighedLine(line, { ...r, stamp: Date.now() }) : null;
+        if (!next) { feedback.error(); toast('تحقق من الوزن والسعر', { kind: 'error' }); return; }
+        cart.lines = addLine(cart.lines, next);
         close(); changed();
       },
     },
-      h('p', { class: 'muted' }, `السعر: ${formatMoney(line.unit_price, base)} لكل ${u.name}`),
-      field(`الكمية (${u.name})`, q),
-      h('div', { class: 'chips' }, ...presets.map((v) => h('button', { class: 'chip', type: 'button', onclick: () => { q.value = v; } }, v))),
+      we.el,
+      canPrice
+        ? h('div', { class: 'grid-2' }, field(`السعر (لكل ${u.name})`, p), field('خصم (مبلغ)', d))
+        : h('p', { class: 'muted' }, `السعر: ${formatMoney(line.unit_price, base)} لكل ${u.name}`),
+      totalEl,
       button('أضف', { type: 'submit', block: true, size: 'lg', icon: 'plus' }),
     ), { title: line.name });
-    setTimeout(() => q.focus(), 150);
+    setTimeout(() => we.input.focus(), 150);
   }
 
   async function onCode(raw) {

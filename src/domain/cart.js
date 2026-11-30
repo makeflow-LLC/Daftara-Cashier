@@ -46,6 +46,32 @@ export function makeCustomLine({ name = '', amount, key }) {
   return { key: `custom:${key}`, product_id: null, unit_id: null, name: n, unit: 'piece', factor: QTY_SCALE, qty: QTY_SCALE, unit_price: amount, unit_cost: 0, discount: 0 };
 }
 
+/**
+ * سطر صنف يُوزن كما يكتبه تاجر الخضار: عدة أوزان (كرتونة بعد كرتونة) تُجمع في سطر واحد،
+ * بسعر اليوم للكيلو وخصم بالمبلغ. weights بالألف، price و discount بأصغر وحدة للعملة.
+ * السعر المغيَّر يُختم المفتاح بـ ‎:custom فلا تعيد العروض تسعيره. يرجع null إن لا وزن.
+ */
+export function weighedLine(line, { weights, price = line.unit_price, discount = 0, stamp = '' }) {
+  const list = (weights || []).filter((w) => Number.isSafeInteger(w) && w > 0);
+  const qty = sum(list, (w) => w);
+  if (!qty) return null;
+  assertInt(price, 'price');
+  assertInt(discount, 'discount');
+  if (price < 0 || discount < 0) throw new RangeError('price and discount must be >= 0');
+  const custom = price !== line.unit_price && !String(line.key).endsWith(':custom');
+  return {
+    ...line, qty, unit_price: price,
+    discount: Math.min(discount, lineAmount(price, qty)),
+    key: `${line.key}${stamp === '' ? '' : `:${stamp}`}${custom ? ':custom' : ''}`,
+  };
+}
+
+/** كسور المبلغ (الأغورات فوق الشيكل الصحيح): 101.70 ← 70. التاجر يتركها للزبون بضغطة. */
+export function fractionOf(amount, minorDigits = 2) {
+  const one = 10 ** minorDigits;
+  return amount > 0 ? amount % one : 0;
+}
+
 /** إجمالي السطر بعد خصمه (لا يقل عن صفر). */
 export function lineTotal(l) {
   return Math.max(0, lineAmount(l.unit_price, l.qty) - (l.discount || 0));
