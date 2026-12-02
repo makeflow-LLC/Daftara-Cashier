@@ -251,6 +251,27 @@ test('trader debts: opening balance, manual debt, payments by method, edit, dele
   assert.equal(s.entries.filter((e) => e.cancelled).length, 1);
   assert.equal(s.entries.find((e) => e.type === 'payment' && !e.cancelled && e.amount === -40000).note, 'سند 55', 'the note survives an amount edit');
 
+  // تاريخ الدفعة: تعديله يبقي المبلغ والرصيد والدرج، والدفعة تنتقل إلى اليوم المختار في الكشف
+  const at = '2026-10-01T09:00:00.000Z';
+  await inventory.editSupplierEntry(s.entries.find((e) => e.type === 'payment' && !e.cancelled && e.amount === -40000), 40000, null, { at });
+  s = await inventory.supplier(t.id);
+  assert.equal(s.balance, 120000 + 80000 - 40000 - 30000);
+  assert.equal((await cash.summary()).expectedCash, drawer0 - 40000);
+  const moved = s.entries.find((e) => e.type === 'payment' && !e.cancelled && e.amount === -40000);
+  assert.equal(moved.created_at, at);
+  assert.equal(moved.note, 'سند 55');
+
+  // دفعة جديدة بتاريخ سابق: تُسجَّل في ذلك اليوم بالكشف
+  const back = await inventory.paySupplier(t.id, 1000, { method: transfer, at: '2026-10-02T09:00:00.000Z' });
+  assert.equal(back.created_at, '2026-10-02T09:00:00.000Z');
+  await inventory.voidSupplierEntry(back);
+  s = await inventory.supplier(t.id);
+  // دين بتاريخ سابق
+  const oldDebt = await inventory.addSupplierDebt(t.id, 1000, null, { at: '2026-10-03T09:00:00.000Z' });
+  assert.equal(oldDebt.created_at, '2026-10-03T09:00:00.000Z');
+  await inventory.voidSupplierEntry(oldDebt);
+  s = await inventory.supplier(t.id);
+
   // حذف الدين اليدوي ثم التراجع
   const debt = s.entries.find((e) => e.type === 'adjustment' && !e.cancelled);
   const undo = await inventory.voidSupplierEntry(debt);

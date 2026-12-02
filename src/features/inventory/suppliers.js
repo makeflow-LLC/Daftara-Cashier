@@ -15,6 +15,7 @@ import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { openLink } from '../customers/customers.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
+import { dateInput } from '../accounting/common.js';
 import { debtTabs } from '../customers/tabs.js';
 import { showReceipt } from '../sale/receipt.js';
 import { dueStatus, supplierDues } from '../../domain/dues.js';
@@ -241,6 +242,7 @@ export async function renderSupplier(el, params) {
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0' });
     const note = input({ maxlength: 80, placeholder: 'مثال: فاتورة 1250، زيت وسكر (اختياري)' });
     const picker = duePicker(app.dues.get(s.id)?.date); // الموعد الحالي يبقى إن لم يُغيَّر
+    const date = dateInput();
     let busy = false;
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
@@ -250,13 +252,13 @@ export async function renderSupplier(el, params) {
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         busy = true;
         try {
-          await app.inventory.addSupplierDebt(s.id, v, note.value);
+          await app.inventory.addSupplierDebt(s.id, v, note.value, { at: date.get() });
           await app.dues.set(s.id, picker.value(), app.dues.get(s.id)?.note);
           feedback.ok(); close(); await load();
           toast(`سُجّل ${formatMoney(v, cur())} — صار عليك له ${formatMoney(Math.max(0, s.balance), cur())}`, { kind: 'ok', ms: 3500 });
         } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحفظ', { kind: 'error' }); }
       },
-    }, field('قيمة البضاعة التي أخذتها بالدين', amt), field('ملاحظة', note), picker.el,
+    }, field('قيمة البضاعة التي أخذتها بالدين', amt), field('تاريخ الدين', date.el, 'اليوم، أو غيّره إن أخذت البضاعة في يوم سابق.'), field('ملاحظة', note), picker.el,
       button('حفظ الدين', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       h('p', { class: 'muted small' }, 'يزيد ما عليك له فقط ولا يغيّر المخزون. لإدخال الأصناف وكمياتها استعمل «شراء بفاتورة».'),
     ), { title: `دين جديد لـ ${s.name}` });
@@ -277,6 +279,7 @@ export async function renderSupplier(el, params) {
       hint.textContent = !method || method.kind === 'cash' ? 'نقدًا: تخرج من نقد الدرج. إن دفعت من خارج الدرج اختر «تحويل».' : 'لا تخرج من نقد الدرج.';
     };
     paintChips();
+    const date = dateInput();
     let busy = false;
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
@@ -286,7 +289,7 @@ export async function renderSupplier(el, params) {
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         busy = true;
         try {
-          await app.inventory.paySupplier(s.id, v, { method, note: note.value });
+          await app.inventory.paySupplier(s.id, v, { method, note: note.value, at: date.get() });
           feedback.ok(); close(); await load();
           await afterPayment();
           toast(s.balance > 0 ? `دُفع ${formatMoney(v, cur())} — الباقي له ${formatMoney(s.balance, cur())}` : s.balance < 0 ? `دُفع ${formatMoney(v, cur())} — صار لك عنده ${formatMoney(-s.balance, cur())}` : `دُفع ${formatMoney(v, cur())} — سدّدت كل ما عليك له ✓`, { kind: 'ok', ms: 3500 });
@@ -295,6 +298,7 @@ export async function renderSupplier(el, params) {
     }, field('المبلغ الذي دفعته', amt),
       s.balance > 0 ? h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = plain(s.balance); } }, 'كامل المبلغ ', num(formatMoney(s.balance, cur())))) : null,
       methods.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'دفعت'), chips, hint) : null,
+      field('تاريخ الدفعة', date.el, 'اليوم، أو غيّره إن دفعت في يوم سابق.'),
       field('ملاحظة', note),
       button('حفظ الدفعة', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       // دفع بشيك: ما عليك له ينزل الآن، والمال يخرج حين يصرف الشيك (المحاسبة ← الشيكات)
@@ -320,6 +324,10 @@ export async function renderSupplier(el, params) {
     const label = SUPPLIER_ENTRY_LABELS[e.type] || 'الحركة';
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: plain(Math.abs(e.amount)) });
     const note = input({ maxlength: 80, value: e.note || '', placeholder: 'ملاحظة (اختياري)' });
+    const day0 = localDay(new Date(e.created_at));
+    const date = input({ type: 'date', dir: 'ltr', value: day0, max: localDay() });
+    // التاريخ الجديد: ظهر اليوم المختار (كما في السندات)، أو null إن لم يتغيّر
+    const newAt = () => (date.value && date.value !== day0 ? new Date(`${date.value}T12:00:00`).toISOString() : null);
     let busy = false;
     openSheet((close) => h('form', {
       onsubmit: async (ev) => {
@@ -327,17 +335,17 @@ export async function renderSupplier(el, params) {
         if (busy) return;
         const v = parseMoney(amt.value || '', cur());
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
-        if (v === Math.abs(e.amount) && (note.value.trim() || null) === (e.note || null)) { close(); return; }
+        const at = newAt();
+        if (v === Math.abs(e.amount) && (note.value.trim() || null) === (e.note || null) && !at) { close(); return; }
         busy = true;
         try {
-          await app.inventory.editSupplierEntry(e, v, note.value);
+          await app.inventory.editSupplierEntry(e, v, note.value, { at });
           feedback.ok(); close(); await load();
           toast(`عُدّلت — ${s.balance >= 0 ? `عليك له الآن ${formatMoney(s.balance, cur())}` : `لك عنده الآن ${formatMoney(-s.balance, cur())}`}`, { kind: 'ok', ms: 3500 });
         } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحفظ', { kind: 'error' }); }
       },
     },
-      h('p', { class: 'muted' }, `${label} بتاريخ `, num(dateText(e.created_at))),
-      field('المبلغ', amt), field('ملاحظة', note),
+      field('المبلغ', amt), field('التاريخ', date), field('ملاحظة', note),
       button('حفظ التعديل', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       h('button', {
         class: 'btn btn-text btn-block btn-danger-text', type: 'button',
