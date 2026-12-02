@@ -192,19 +192,19 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     restoreSupplier(id) { return store.patch('suppliers', id, { deleted: false }); },
 
     /** دين جديد عليك للتاجر بلا فاتورة أصناف («أخذت بضاعة بـ 800»). لا يغيّر المخزون. */
-    async addSupplierDebt(supplierId, amount, note = null) {
+    async addSupplierDebt(supplierId, amount, note = null, { at = null } = {}) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب مبلغ الدين' });
-      return store.append('supplier_entries', { supplier_id: supplierId, type: 'adjustment', amount, note: note ? String(note).trim() || null : null });
+      return store.append('supplier_entries', { supplier_id: supplierId, type: 'adjustment', amount, note: note ? String(note).trim() || null : null, ...(at ? { created_at: at } : {}) });
     },
 
     /**
      * دفعة للتاجر: تنقص ما عليك له. نقدًا (الافتراضي) تخرج من الدرج؛ تحويل أو محفظة لا يمسّان الدرج.
-     * method: طريقة الدفع { id, kind } أو null = نقدًا.
+     * method: طريقة الدفع { id, kind } أو null = نقدًا. at: تاريخ الدفعة في كشف التاجر إن دُفعت في يوم سابق (null = الآن).
      */
-    async paySupplier(supplierId, amount, { method = null, note = null } = {}) {
+    async paySupplier(supplierId, amount, { method = null, note = null, at = null } = {}) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب مبلغ الدفعة' });
       const [cashSessionId, cashId] = await Promise.all([openSessionId(), cashMethodId()]);
-      return store.write((w) => writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId }));
+      return store.write((w) => writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId, entryAt: at }));
     },
 
     /**
@@ -216,9 +216,13 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       return store.write((w) => writeSupplierVoid(w, entry, cashSessionId));
     },
 
-    /** تعديل مبلغ قيد يدوي أو ملاحظته = إلغاؤه + قيد جديد مكانه في نفس تاريخه بالكشف، في معاملة واحدة. */
-    async editSupplierEntry(entry, amount, note = null) {
+    /**
+     * تعديل مبلغ قيد يدوي أو ملاحظته أو تاريخه = إلغاؤه + قيد جديد مكانه، في معاملة واحدة.
+     * at: التاريخ الجديد في الكشف (null = يبقى تاريخه الأصلي).
+     */
+    async editSupplierEntry(entry, amount, note = null, { at = null } = {}) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب المبلغ' });
+      const entryAt = at || entry.created_at;
       const [cashSessionId, cashId] = await Promise.all([openSessionId(), cashMethodId()]);
       const cleanNote = note === null ? entry.note : (String(note).trim() || null);
       return store.write(async (w) => {
@@ -227,10 +231,10 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
           const orig = entry.payment_id ? await db.payments.get(entry.payment_id) : null;
           const method = orig && orig.method_kind === 'transfer' ? { id: orig.method_id, kind: 'transfer' } : null;
           // السند المعدَّل يحتفظ برقمه
-          return writeSupplierPayment(w, { supplierId: entry.supplier_id, amount, method, note: cleanNote, cashSessionId, cashId, entryAt: entry.created_at, number: orig ? orig.number : null });
+          return writeSupplierPayment(w, { supplierId: entry.supplier_id, amount, method, note: cleanNote, cashSessionId, cashId, entryAt, number: orig ? orig.number : null });
         }
         const sign = entry.amount < 0 ? -1 : 1;
-        return w.append('supplier_entries', { supplier_id: entry.supplier_id, type: entry.type, amount: sign * amount, note: cleanNote, created_at: entry.created_at });
+        return w.append('supplier_entries', { supplier_id: entry.supplier_id, type: entry.type, amount: sign * amount, note: cleanNote, created_at: entryAt });
       });
     },
 
