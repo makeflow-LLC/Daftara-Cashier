@@ -24,6 +24,7 @@ const build = parseInt(process.env.VERSION_CODE || '0', 10) || 0;
 const cfg = {
   supabaseUrl: (process.env.SUPABASE_URL || '').trim(),
   supabaseAnonKey: (process.env.SUPABASE_ANON_KEY || '').trim(),
+  raffUrl: (process.env.RAFF_URL || '').trim(), // خادم «رفّ» (اختياري؛ الافتراضي raffy.sbs)
   flavor: process.argv[3] || process.env.APP_FLAVOR || 'direct',
   version: (process.env.VERSION_NAME || '').replace(/^v/, '') || `${pkg.version || '0.1.0'}${build ? `.${build}` : ''}`,
   release: !!process.env.VERSION_NAME,

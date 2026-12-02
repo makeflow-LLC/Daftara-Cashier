@@ -13,6 +13,7 @@ import { reminderBanner } from '../customers/remind.js';
 import { userChip } from '../staff/staff.js';
 import { dailyReportBanner } from '../reports/daily.js';
 import { updateBanner } from '../settings/update.js';
+import { raffBanner } from '../raff/raff.js';
 import { daysLeftText } from '../../domain/inventory.js';
 import { supplierDues, dueText } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
@@ -47,6 +48,7 @@ export function renderHome(el) {
       updateBox,
       licenseBanner(),
       chatBox,
+      raffBanner(),
       reminderBanner(),
       dailyBox,
       accountBanner(),

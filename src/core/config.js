@@ -6,6 +6,7 @@ const c = globalThis.CASHIER_CONFIG || {};
 export const config = Object.freeze({
   supabaseUrl: c.supabaseUrl || '',
   supabaseAnonKey: c.supabaseAnonKey || '',
+  raffUrl: c.raffUrl || '',          // خادم «رفّ» للربط مع المتجر (فارغ = raffy.sbs)
   flavor: c.flavor || 'web',        // direct | play | web
   version: c.version || 'dev',
   build: c.build || 0,

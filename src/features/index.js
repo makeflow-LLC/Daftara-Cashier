@@ -41,6 +41,7 @@ import { renderScaleSettings } from './settings/scale.js';
 import { renderWallet, renderWalletSettings } from './wallet/wallet.js';
 import { renderPrinterSettings } from './settings/printer.js';
 import { renderCatalog } from './settings/catalog.js';
+import { renderRaff, renderRaffProducts, renderRaffOrders } from './raff/raff.js';
 import {
   renderSettings, renderShopProfile, renderFeatures, renderCurrencies,
   renderPayments, renderSync, renderAppearance, renderAbout,
@@ -114,6 +115,15 @@ export const MODULES = [
       { path: '/accounting/statements', perm: 'reports', tab: 'settings', chrome: false, render: renderStatements },
       { path: '/accounting/centers', perm: 'reports', tab: 'settings', chrome: false, render: renderCenters },
       { path: '/accounting/tax', perm: 'reports', tab: 'settings', chrome: false, render: renderTaxReport },
+    ],
+  },
+  {
+    // متجر رفّ: الربط والنشر (من له الإعدادات)، والطلبات (من يبيع)
+    id: 'raff',
+    routes: [
+      { path: '/raff', perm: 'settings', tab: 'settings', chrome: false, render: renderRaff },
+      { path: '/raff/products', perm: 'settings', tab: 'settings', chrome: false, render: renderRaffProducts },
+      { path: '/raff/orders', perm: 'sell', tab: 'settings', chrome: false, render: renderRaffOrders },
     ],
   },
   { id: 'wallet', routes: [{ path: '/wallet', perm: 'sell', write: true, chrome: false, render: renderWallet }] },

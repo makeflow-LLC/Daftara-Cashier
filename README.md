@@ -193,6 +193,27 @@ payments and backup stay open.
 - `play` flavor: `BillingPlugin.java` (Google Play subscriptions `cashier_monthly`, `cashier_yearly`).
   Server-side verification of Play purchases (Play Developer API) is not done yet.
 
+## Raff store link (متجر رفّ)
+
+Raff (`raffy.sbs`, repo `raff`) is MakeFlow's WhatsApp storefront. A shop pairs with its store once and the
+cashier keeps it up to date; everything goes straight to Raff's own API (`/api/pos/*`), not through the sync server.
+
+- `src/domain/raff.js` — pure: what is published (`desiredProducts`: name, price in shekels, unit label, category,
+  first photo, «available» = stock > 0 unless the owner turns that off), `publishPlan` (the diff against what the
+  store holds; on Raff's free plan it keeps what is already published and fills the rest by priority, reporting how
+  many were left out), and `orderCart` (a store order → cart lines at the ordered prices; unknown items become
+  plain amounts, the delivery fee its own line).
+- `src/core/raff.js` — service: `link(code)` (the 8-digit code from the Raff app → a token kept in
+  `settings.raff`, so every device of the shop publishes), `run()` after product/stock changes (debounced), after
+  each sync, on reconnect and every 2 minutes (a tiny `state?lite=1` call that also counts new orders),
+  `orders()` / `cartFor()` / `closeOrder()` (closing waits in `meta raff:done` while offline).
+  `probe()` asks Raff once whether the link is live; until then an unlinked shop does not see the entry.
+- `src/features/raff/` — `/raff` (pairing, status, options), `/raff/products` (which products are in the store),
+  `/raff/orders` (new orders → «حوّله إلى فاتورة» opens `/sale?raff=<id>`; after payment the order is closed in the
+  store with the invoice number). Home shows a banner while orders wait.
+- `RAFF_URL` (build variable, optional) points the app at another Raff server; the end-to-end test lives in the
+  Raff repo (`tests/cashier-e2e.mjs`: this app in a browser against a real Raff + Supabase).
+
 ## Customer messages (SMS)
 
 - `src/domain/sms.js`, `src/core/sms.js`, Settings → «رسائل SMS للزبائن»: off by default. Optional automatic SMS after a
