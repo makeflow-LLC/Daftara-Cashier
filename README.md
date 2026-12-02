@@ -211,6 +211,9 @@ cashier keeps it up to date; everything goes straight to Raff's own API (`/api/p
 - `src/features/raff/` — `/raff` (pairing, status, options), `/raff/products` (which products are in the store),
   `/raff/orders` (new orders → «حوّله إلى فاتورة» opens `/sale?raff=<id>`; after payment the order is closed in the
   store with the invoice number). Home shows a banner while orders wait.
+- Receipts advertise the store: `storePromo()` in `domain/invoice.js` adds a QR (drawn on the receipt canvas, so it is
+  printed, shared as image/PDF and shown on screen) and the link in the WhatsApp text, for sale invoices and payment
+  vouchers of a linked shop; `settings.raff.receiptQr = false` turns it off. `src/ui/qr.js` is the shared QR helper.
 - `RAFF_URL` (build variable, optional) points the app at another Raff server; the end-to-end test lives in the
   Raff repo (`tests/cashier-e2e.mjs`: this app in a browser against a real Raff + Supabase).
 

@@ -2,6 +2,7 @@
 // فلا خطوط ولا مكتبات. منها صورة واتساب (JPEG) وملف PDF.
 import { receiptModel, pdfFromJpeg } from '../../domain/invoice.js';
 import { app } from '../../core/app.js';
+import { loadQr, qrMatrix } from '../../ui/qr.js';
 
 const W = 720;
 const PAD = 40;
@@ -44,8 +45,15 @@ function loadImg(url) {
 }
 
 /** يرسم الفاتورة ويرجع canvas. */
+const QR_CELL = 10;   // بكسل لكل خانة: يبقى مقروءًا بعد تصغير الصورة لعرض الطابعة الحرارية
+const QR_QUIET = 4;
+
 export async function renderInvoiceCanvas(model, logoUrl = null) {
   const logo = await loadImg(logoUrl);
+  // دعوة المتجر (رمز QR): إن تعذّر تحميل المكتبة تُطبع الفاتورة بلا الرمز
+  let qr = null;
+  if (model.promo) { try { qr = qrMatrix(await loadQr(), model.promo.url); } catch { qr = null; } }
+  const qrSide = qr ? (qr.n + QR_QUIET * 2) * QR_CELL : 0;
   const c = document.createElement('canvas');
   const g0 = c.getContext('2d');
   // نحسب الارتفاع أولًا (الأسماء الطويلة تنكسر على سطرين)
@@ -54,6 +62,9 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   let H = PAD + (logo ? 110 : 0) + 56 + (model.shopPhone ? 36 : 0) + (model.shopAddress ? 36 : 0) + 30 + 50 + (model.party ? 44 : 0) + 20;
   nameLines.forEach((ls) => { H += ls.length * 40 + 40 + 14; });
   H += 20 + model.totals.reduce((a, t) => a + (t.strong ? 64 : 42), 0) + (model.foot ? 70 : 20) + PAD;
+  g0.font = `600 26px ${FONT}`;
+  const promoLines = qr ? wrap(g0, model.promo.text, W - PAD * 2) : [];
+  if (qr) H += 30 + promoLines.length * 36 + qrSide + 40;
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
@@ -85,7 +96,17 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
     text(t.value, L, y, { size, weight: 700, align: 'left', dir: 'ltr', color: t.strong ? '#0e7a51' : '#201e1d' });
     y += t.strong ? 64 : 42;
   }
-  if (model.foot) { y += 16; text(model.foot, W / 2, y, { size: 26, color: '#605d5d', align: 'center' }); }
+  if (model.foot) { y += 16; text(model.foot, W / 2, y, { size: 26, color: '#605d5d', align: 'center' }); y += 54; } else y += 20;
+  if (qr) {
+    dash(y); y += 20;
+    for (const ln of promoLines) { text(ln, W / 2, y, { size: 26, weight: 600, align: 'center' }); y += 36; }
+    const x0 = (W - qrSide) / 2 + QR_QUIET * QR_CELL;
+    const y0 = y + QR_QUIET * QR_CELL;
+    g.fillStyle = '#000';
+    for (let r = 0; r < qr.n; r++) for (let col = 0; col < qr.n; col++) if (qr.dark(r, col)) g.fillRect(x0 + col * QR_CELL, y0 + r * QR_CELL, QR_CELL, QR_CELL);
+    y += qrSide;
+    text(model.promo.short, W / 2, y, { size: 24, color: '#605d5d', align: 'center', dir: 'ltr' });
+  }
   return c;
 }
 

@@ -5,6 +5,16 @@ import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
 import { normalizeArabic } from './product.js';
 
+/**
+ * دعوة لمتجر المحل على رفّ تُطبع أسفل الفاتورة والسند (رمز QR + الرابط): الزبون يمسحها فيتصفح الأصناف ويطلب من جواله.
+ * تظهر حين يكون للمحل متجر (settings.raff.url) ولم يطفئها صاحب المحل (receiptQr). null = لا دعوة.
+ */
+export function storePromo(shop) {
+  const r = shop && shop.settings && shop.settings.raff;
+  if (!r || !r.url || r.receiptQr === false) return null;
+  return { url: String(r.url), text: 'اطلب من جوالك — امسح الرمز وتصفّح أصنافنا وأسعارنا', short: String(r.url).replace(/^https?:\/\//, '') };
+}
+
 export const INVOICE_TITLES = Object.freeze({ sale: 'فاتورة بيع', sale_return: 'فاتورة مرتجع', purchase: 'فاتورة شراء', purchase_return: 'مرتجع شراء' });
 
 function two(n) { return String(n).padStart(2, '0'); }
@@ -58,6 +68,7 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
     })),
     totals,
     foot: invoice.type === 'sale' && !voided ? 'شكرًا لتعاملكم معنا' : '',
+    promo: invoice.type === 'sale' && !voided ? storePromo(shop) : null,
   };
 }
 
@@ -91,6 +102,7 @@ export function voucherModel({ payment, customer = null, shop = {}, methodName =
     party: customer ? `استلمنا من: ${customer.name}` : '',
     rows: [], totals,
     foot: Number.isSafeInteger(balanceAfter) && balanceAfter <= 0 ? 'سُدّد الحساب كاملًا — شكرًا لكم' : 'شكرًا لكم',
+    promo: storePromo(shop),
   };
 }
 
@@ -105,6 +117,7 @@ export function invoiceText(model) {
   if (model.rows.length) out.push('——————');
   for (const t of model.totals) out.push(t.strong ? `*${t.label}: ${t.value}*` : `${t.label}: ${t.value}`);
   if (model.foot) out.push(model.foot);
+  if (model.promo) out.push(`🛒 اطلب من جوالك: ${model.promo.url}`);
   return out.join('\n');
 }
 

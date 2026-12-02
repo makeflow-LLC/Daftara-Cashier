@@ -16,6 +16,7 @@ import { dateTimeText } from '../../domain/invoice.js';
 import { staffName } from '../../domain/staff.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
+import { loadQr, qrSvg } from '../../ui/qr.js';
 
 /** يطبع الفاتورة ويُظهر الخطأ بلغة مفهومة. */
 export async function printReceipt(invoiceId) {
@@ -24,6 +25,13 @@ export async function printReceipt(invoiceId) {
 
 /** عنصر الفاتورة على الشاشة من نموذجها. */
 export function receiptElement(model, logoUrl = null) {
+  // دعوة المتجر على رفّ: الرمز يُرسم بعد تحميل مكتبته (لا يؤخر ظهور الفاتورة)
+  let promo = null;
+  if (model.promo) {
+    const box = h('div', { class: 'rc-qr' });
+    promo = h('div', { class: 'rc-promo' }, h('div', null, model.promo.text), box, h('div', { class: 'rc-sub num' }, model.promo.short));
+    loadQr().then((make) => { box.innerHTML = qrSvg(make, model.promo.url, 'رمز QR لمتجر المحل'); }).catch(() => { box.remove(); });
+  }
   return h('div', { class: 'receipt' },
     h('div', { class: 'rc-head' },
       logoUrl ? h('img', { class: 'rc-logo', src: logoUrl, alt: '' }) : null,
@@ -39,6 +47,7 @@ export function receiptElement(model, logoUrl = null) {
       h('div', { class: 'rc-calc' }, num(r.calc), num(r.total))))),
     h('div', { class: 'rc-totals' }, ...model.totals.map((t) => h('div', { class: `rc-kv ${t.strong ? 'rc-total' : ''}` }, h('span', null, t.label), num(t.value)))),
     model.foot ? h('div', { class: 'rc-foot' }, model.foot) : null,
+    promo,
   );
 }
 

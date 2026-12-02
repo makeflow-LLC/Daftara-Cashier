@@ -11,6 +11,7 @@ import { createSaleRepo } from '../src/features/sale/repo.js';
 import { createRaff } from '../src/core/raff.js';
 import { makeClock } from '../src/domain/merge.js';
 import { cartTotals } from '../src/domain/cart.js';
+import { receiptModel, voucherModel, invoiceText, storePromo } from '../src/domain/invoice.js';
 import { uuid } from '../src/core/ids.js';
 import {
   raffConfig, cleanCode, fingerprint, publicPrice, unitLabel, isPicked, desiredProducts, publishPlan, chunks, orderCart, orderLabel, ago, toMinor,
@@ -18,7 +19,7 @@ import {
 
 // ---------- المنطق النقي ----------
 test('config: defaults, and the link code is 8 digits in any numerals', () => {
-  assert.deepEqual(raffConfig(null), { token: null, slug: '', name: '', url: '', linkedAt: null, stock: true, publish: 'all', ids: [] });
+  assert.deepEqual(raffConfig(null), { token: null, slug: '', name: '', url: '', linkedAt: null, stock: true, publish: 'all', ids: [], receiptQr: true });
   assert.equal(raffConfig({ raff: { stock: false, publish: 'picked', ids: ['a'] } }).stock, false);
   assert.equal(raffConfig({ raff: { publish: 'weird' } }).publish, 'all');
   assert.equal(cleanCode('1234 5678'), '12345678');
@@ -145,6 +146,23 @@ test('order → cart: known products at the ordered price, the rest as plain amo
   assert.equal(ago('2026-01-01T11:30:00Z', now), 'منذ 30 د');
   assert.equal(ago('2026-01-01T09:00:00Z', now), 'منذ 3 س');
   assert.equal(ago('2025-12-31T10:00:00Z', now), 'أمس');
+});
+
+test('receipts invite the customer to the store: QR on sale invoices and payment vouchers, unless turned off', () => {
+  const invoice = { type: 'sale', status: 'final', number: 'A-0001', currency: 'ILS', subtotal: 500, discount: 0, total: 500, paid: 500, created_at: '2026-01-01T10:00:00Z' };
+  const shop = (raff) => ({ name: 'بقالة', settings: raff ? { raff } : {} });
+  const linked = { token: 't', url: 'https://raffy.sbs/s/alnoor' };
+  let m = receiptModel({ invoice, lines: [], shop: shop(linked) });
+  assert.deepEqual([m.promo.url, m.promo.short], ['https://raffy.sbs/s/alnoor', 'raffy.sbs/s/alnoor']);
+  assert.match(invoiceText(m), /اطلب من جوالك: https:\/\/raffy\.sbs\/s\/alnoor$/);
+  assert.equal(receiptModel({ invoice, lines: [], shop: shop(null) }).promo, null, 'no store, no invitation');
+  assert.equal(receiptModel({ invoice, lines: [], shop: shop({ ...linked, receiptQr: false }) }).promo, null, 'the owner turned it off');
+  assert.equal(receiptModel({ invoice: { ...invoice, status: 'void' }, lines: [], shop: shop(linked) }).promo, null);
+  assert.equal(receiptModel({ invoice: { ...invoice, type: 'purchase' }, lines: [], shop: shop(linked) }).promo, null, 'supplier papers carry no ad');
+  assert.ok(!invoiceText(receiptModel({ invoice, lines: [], shop: shop(null) })).includes('raffy'));
+  const v = voucherModel({ payment: { amount: 100, currency: 'ILS', created_at: '2026-01-01T10:00:00Z' }, shop: shop(linked) });
+  assert.equal(v.promo.url, linked.url);
+  assert.equal(storePromo(null), null);
 });
 
 // ---------- الخدمة مع خادم رفّ مزيّف ----------
