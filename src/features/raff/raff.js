@@ -233,6 +233,8 @@ export function renderRaffOrders(el) {
         it.total == null ? h('span', { class: 'muted' }, 'السعر عند الطلب') : money(toMinor(it.total, base), base)))),
       h('div', { class: 'muted small' },
         o.fulfillment === 'delivery' ? `توصيل إلى ${o.area || ''} — رسوم ${o.fee}` : 'استلام من المحل',
+        o.discount ? h('div', null, 'خصم كوبون: ', money(toMinor(o.discount, base), base)) : null,
+        o.phone ? h('div', null, 'جوال الزبون: ', num(`+${o.phone}`)) : null,
         o.note ? h('div', null, `ملاحظة: ${o.note}`) : null),
       h('div', { class: 'raff-order-foot' }, h('b', null, money(toMinor(o.total, base), base)),
         h('div', { class: 'raff-order-btns' },
