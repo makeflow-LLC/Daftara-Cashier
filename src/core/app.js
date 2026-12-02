@@ -29,6 +29,7 @@ import { createExpenseRepo } from '../features/expenses/repo.js';
 import { createPayroll } from './payroll.js';
 import { createChat } from './chat.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
+import { createRaff } from './raff.js';
 
 const clock = makeClock();
 
@@ -154,6 +155,7 @@ export const app = {
     app.dues = createDues(app, { toast: (...a) => bus.emit('toast', a), emit: () => bus.emit('dues') });
     app.payroll = createPayroll(app, { toast: (...a) => bus.emit('toast', a) });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
+    app.raff = createRaff(app, { toast: (...a) => bus.emit('toast', a) });
     bus.on('data', async (e) => {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب
       if (e.tables.includes('shops')) await app.loadShop();

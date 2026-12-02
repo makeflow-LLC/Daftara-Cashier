@@ -37,9 +37,10 @@ export function renderSale(el, params = {}) {
   const tax = taxConfig(app.shop?.settings);
   // exchange: تبديل — { amount, number } رصيد مرتجع يُخصم مما يدفعه الزبون في هذه الفاتورة
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, edit: null });
+  // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
+  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, edit: null, raff: null });
   let cart = empty();
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, edit: c.edit || null });
+  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, edit: c.edit || null, raff: c.raff || null });
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
   let byId = new Map();         // للعروض على التصنيفات
   let scanner = null;
@@ -94,7 +95,7 @@ export function renderSale(el, params = {}) {
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, edit: cart.edit || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, edit: cart.edit || null, raff: cart.raff || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
   }
 
   // العروض تُحسب من جديد مع كل تغيير: السطور كما في السلة + خصم العرض (domain/offers.js)
@@ -115,6 +116,9 @@ export function renderSale(el, params = {}) {
       cart.edit ? h('div', { class: 'cust-chip edit-chip' }, icon('edit', 16),
         h('span', null, 'تعديل الفاتورة ', num(cart.edit.number), ' — كانت ', money(cart.edit.total)),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التعديل', onclick: () => { cart = empty(); changed(); toast('أُلغي التعديل — الفاتورة كما كانت', { kind: 'info', ms: 3500 }); } }, icon('x', 16))) : null,
+      // طلب من متجر رفّ: شريط ظاهر حتى يُدفع — إزالته تُبقي الطلب في «طلبات المتجر»
+      cart.raff ? h('div', { class: 'cust-chip raff-chip' }, icon('store', 16), h('span', null, 'طلب رفّ ', num(String(cart.raff.number))),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'فصل الطلب عن السلة', onclick: () => { cart.raff = null; changed(); toast('فُصل الطلب عن السلة — يبقى في «طلبات المتجر»', { kind: 'info', ms: 3500 }); } }, icon('x', 16))) : null,
       cart.customer ? h('div', { class: 'cust-chip' }, icon('user', 16), h('span', null, cart.customer.name),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الزبون', onclick: () => { cart.customer = null; customerDiscount(); changed(); } }, icon('x', 16))) : null,
       !cart.customer && cart.name ? h('div', { class: 'cust-chip' }, icon('edit', 16), h('span', null, 'على الفاتورة: ', cart.name),
@@ -525,11 +529,13 @@ export function renderSale(el, params = {}) {
     if (!t.count) return;
     if (scanner) scanner.pause();
     const edit = cart.edit;
+    const raffOrder = cart.raff;
     const save = async ({ payments, customer, name = null }) => {
       const r = await app.sales.checkout({
         lines: pr.lines, discount: cart.discount, payments, customerId: customer ? customer.id : null, currency: base, tax,
         note: customer ? null : name, replaces: edit ? edit.id : null,
       });
+      if (raffOrder && !edit) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       if (edit) {
         cart = empty();
         changed();
@@ -576,10 +582,12 @@ export function renderSale(el, params = {}) {
     try {
       const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
       const customer = cart.customer;
+      const raffOrder = cart.raff;
       const r = await app.sales.checkout({
         lines: pr.lines, discount: cart.discount, payments: [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }],
         customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name,
       });
+      if (raffOrder) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       cart = empty();
       changed();
       feedback.ok();
@@ -637,6 +645,18 @@ export function renderSale(el, params = {}) {
     changed();
   }
 
+  // طلب من متجر رفّ ← سلة: أصنافه بأسعار الطلب، واسم الزبون على الفاتورة. السلة الجارية (إن وُجدت) تُعلَّق
+  async function startRaffOrder(id) {
+    if (cart.raff && cart.raff.id === id) return;
+    const c = await app.raff.cartFor(id);
+    if (!c) { toast('الطلب لم يعد موجودًا — حدّث «طلبات المتجر»', { kind: 'error', ms: 4500 }); return; }
+    if (!c.lines.length) { toast('لا أصناف مسعّرة في هذا الطلب — أضفها بيدك', { kind: 'info', ms: 4500 }); }
+    if (cart.lines.length) { await app.sales.hold(serialize(), cart.customer ? cart.customer.name : cart.name || null); paintHeld(); toast('عُلّقت السلة الجارية — تجدها في «معلّقة»', { kind: 'info', ms: 3500 }); }
+    cart = { ...empty(), lines: c.lines, name: c.name, raff: c.raff };
+    changed();
+    if (c.unpriced.length) toast(`«${c.unpriced[0]}»${c.unpriced.length > 1 ? ` و${c.unpriced.length - 1} غيره` : ''}: سعره عند الطلب — أضفه بسعره`, { kind: 'info', ms: 6000 });
+  }
+
   // بعد الدفع: الفاتورة نفسها (بلا ربح — قد يراها الزبون)، وزر واحد لبيع جديد
   function done(r, opts = {}) {
     if (scanner) scanner.pause();
@@ -657,6 +677,8 @@ export function renderSale(el, params = {}) {
     if (params.exchange || params.customer) { history.replaceState(null, '', '#/sale'); app.sales.saveCurrent(serialize()); }
     // قادم من «عدّل الفاتورة» في سجل الفواتير أو كشف الزبون
     if (params.edit) { history.replaceState(null, '', '#/sale'); await startEdit(params.edit); }
+    // قادم من «حوّله إلى فاتورة» في طلبات متجر رفّ
+    if (params.raff) { history.replaceState(null, '', '#/sale'); await startRaffOrder(params.raff); }
     paint();
   });
   setTimeout(async () => {

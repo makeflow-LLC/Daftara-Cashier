@@ -17,6 +17,9 @@ export function renderMore(el) {
   const chatTile = tile('chat', 'المحادثة والتعميمات', 'pink', () => navigate('/chat'));
   app.chat.unread().then((u) => { const n = u.chats + u.announcements; if (n) chatTile.append(h('span', { class: 'badge' }, String(n))); });
   const go = (p) => () => navigate(p);
+  // متجر رفّ: المربوط يفتح الطلبات لمن يبيع، والإعداد لمن له الإعدادات؛ والشارة بعدد الطلبات الجديدة
+  const raffTile = tile('store', 'متجر رفّ', 'teal', go(app.raff.linked && !can('settings') ? '/raff/orders' : '/raff'), app.raff.ready && (can('settings') || (app.raff.linked && can('sell'))));
+  if (raffTile && app.raff.linked && app.raff.status.newOrders) raffTile.append(h('span', { class: 'badge' }, String(app.raff.status.newOrders)));
   const shopCard = h('button', { class: 'shop-card', type: 'button', onclick: go('/settings/shop') },
     h('span', { class: 'shop-logo' }, (app.shop?.name || '؟').trim().charAt(0)),
     h('span', { class: 'row-main' }, h('span', { class: 'shop-name' }, app.shop?.name || ''), h('span', { class: 'shop-sub' }, SHOP_TYPES[app.shop?.shop_type]?.name || '')),
@@ -38,6 +41,7 @@ export function renderMore(el) {
       tile('warehouse', 'المخازن والنقل', 'blue', go('/inventory/warehouses'), can('purchases')),
       tile('undo', 'مرتجع وتبديل', 'amber', go('/sale/returns'), can('returns')),
       tile('star', 'العروض', 'green', go('/offers'), can('products')),
+      raffTile,
       tile('store', 'كتالوج واتساب', 'teal', go('/settings/catalog'), can('settings')),
       tile('tag', 'أدوات', 'pink', go('/tools'), can('products')),
       tile('lock', 'الموظفون والصلاحيات', 'blue', go('/settings/staff'), isOwner),

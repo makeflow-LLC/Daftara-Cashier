@@ -54,6 +54,7 @@ async function start() {
   if (app.ctx.shopId) app.dues.start(); // مواعيد السداد للتجار: تذكير مرة في اليوم
   if (app.ctx.shopId) app.payroll.start(); // رواتب الموظفين: تذكير بما حان موعده
   app.chat.start(); // رسالة أو تعميم جديد من جهاز آخر
+  app.raff.start(); // متجر رفّ: نشر الأصناف وتوفّرها، والطلبات الجديدة
   watchDailyReport(); // «📊 تقرير اليوم جاهز» في الساعة التي يختارها صاحب المحل
   updates.start(); // «تحديث جديد متوفر» حين يُنشر إصدار أحدث
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTopSheet(); });
