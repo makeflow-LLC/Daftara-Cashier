@@ -165,7 +165,7 @@ export function orderLabel(order) {
  *   - صنف غير موجود في الكاشير (أضافه صاحب المتجر بيده، أو حُذف): سطر «مبلغ بلا صنف» باسمه.
  *   - «السعر عند الطلب»: لا يدخل السلة (يضيفه البائع بسعره)، ويُعدّ في unpriced.
  *   - رسوم التوصيل: سطر مبلغ باسم «توصيل».
- * يرجع { lines, name, raff: { id, number }, unpriced: [أسماء], unknown: عدد }.
+ * يرجع { lines, name, raff: { id, number }, discount (خصم الكوبون أو null), unpriced: [أسماء], unknown: عدد }.
  */
 export function orderCart(order, { productById = new Map(), avgCost = new Map(), base = 'ILS' } = {}) {
   const lines = [];
@@ -191,6 +191,8 @@ export function orderCart(order, { productById = new Map(), avgCost = new Map(),
     lines,
     name: String(orderLabel(order)).slice(0, 60),
     raff: { id: order.id, number: order.number },
+    // خصم كوبون المتجر: خصم على الفاتورة بالمبلغ نفسه، فيطابق إجماليها ما رآه الزبون
+    discount: toMinor(order.discount || 0, base) > 0 ? { type: 'amount', value: toMinor(order.discount, base) } : null,
     unpriced,
     unknown,
   };

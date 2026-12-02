@@ -652,7 +652,7 @@ export function renderSale(el, params = {}) {
     if (!c) { toast('الطلب لم يعد موجودًا — حدّث «طلبات المتجر»', { kind: 'error', ms: 4500 }); return; }
     if (!c.lines.length) { toast('لا أصناف مسعّرة في هذا الطلب — أضفها بيدك', { kind: 'info', ms: 4500 }); }
     if (cart.lines.length) { await app.sales.hold(serialize(), cart.customer ? cart.customer.name : cart.name || null); paintHeld(); toast('عُلّقت السلة الجارية — تجدها في «معلّقة»', { kind: 'info', ms: 3500 }); }
-    cart = { ...empty(), lines: c.lines, name: c.name, raff: c.raff };
+    cart = { ...empty(), lines: c.lines, name: c.name, raff: c.raff, discount: c.discount };
     changed();
     if (c.unpriced.length) toast(`«${c.unpriced[0]}»${c.unpriced.length > 1 ? ` و${c.unpriced.length - 1} غيره` : ''}: سعره عند الطلب — أضفه بسعره`, { kind: 'info', ms: 6000 });
   }

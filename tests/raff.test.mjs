@@ -139,6 +139,11 @@ test('order → cart: known products at the ordered price, the rest as plain amo
   assert.deepEqual(c.unpriced, ['شيء']);
   assert.equal(c.unknown, 2);
   assert.equal(cartTotals(c.lines).total, 1350 + 2000 + 200 + 500);
+  assert.equal(c.discount, null);
+  // كوبون المتجر: خصم على الفاتورة، فإجماليها = إجمالي الطلب كما رآه الزبون
+  const withCoupon = orderCart({ ...order, discount: 2.25 }, { productById: new Map([['a', P('a')]]) });
+  assert.deepEqual(withCoupon.discount, { type: 'amount', value: 225 });
+  assert.equal(cartTotals(withCoupon.lines, withCoupon.discount).total, 1350 + 2000 + 200 + 500 - 225);
   assert.equal(orderLabel({ number: 3 }), 'طلب رفّ 3');
   assert.equal(toMinor(12.35), 1235);
   const now = Date.parse('2026-01-01T12:00:00Z');
