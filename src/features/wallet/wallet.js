@@ -1,6 +1,7 @@
 // الاستلام بالمحفظة برمز QR: صاحب المحل يكتب المبلغ ويعرض الرمز، والزبون يمسحه بكاميرا جواله فيفتح عنده
 // تطبيق الاتصال وكود التحويل جاهز. التطبيق يعرض الرمز فقط: لا كاميرا ولا إنترنت ولا صلاحية SMS،
 // والتأكد من وصول المبلغ يدوي ثم «سجّل الدفعة». مع ?customer= تُسجَّل الدفعة على حساب ذلك الزبون.
+import { loadQr, qrSvg as qrSvgOf } from '../../ui/qr.js';
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, input, button, field, emptyState, iconButton } from '../../ui/components.js';
@@ -13,28 +14,8 @@ import { navigate } from '../../core/router.js';
 
 const LAST = 'cashier-wallet-last';
 
-// مكتبة الرمز مضمَّنة في التطبيق (vendor/qrcode.js) وتُحمَّل عند أول استعمال — تعمل بلا إنترنت
-function loadQr() {
-  return new Promise((resolve, reject) => {
-    if (globalThis.qrcode) { resolve(globalThis.qrcode); return; }
-    const s = document.createElement('script');
-    s.src = 'vendor/qrcode.js'; s.onload = () => resolve(globalThis.qrcode); s.onerror = reject;
-    document.head.append(s);
-  });
-}
-
-/** رمز QR بصيغة SVG: مربعات سوداء على أبيض، مستوى تصحيح الخطأ M، وهامش هادئ 4 خانات. */
-export function qrSvg(make, text) {
-  const qr = make(0, 'M');
-  qr.addData(text);
-  qr.make();
-  const n = qr.getModuleCount();
-  const q = 4;
-  let d = '';
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
-  const size = n + q * 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="رمز QR للدفع"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
-}
+// رمز QR من المكتبة المضمَّنة (ui/qr.js) — يعمل بلا إنترنت
+export const qrSvg = (make, text) => qrSvgOf(make, text, 'رمز QR للدفع');
 
 export async function renderWallet(el, params) {
   const base = app.shop?.base_currency || 'ILS';

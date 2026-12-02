@@ -25,6 +25,8 @@ export function raffConfig(settings) {
     // all: كل الأصناف إلا ids — picked: الأصناف ids فقط
     publish: r.publish === 'picked' ? 'picked' : 'all',
     ids: Array.isArray(r.ids) ? r.ids : [],
+    // رمز QR للمتجر أسفل كل فاتورة وسند قبض (دعاية للمتجر): شغّال ما لم يطفئه صاحب المحل
+    receiptQr: r.receiptQr !== false,
   };
 }
 

@@ -1453,3 +1453,6 @@ select.input{appearance:auto;min-height:48px}
 .raff-order-btns .btn{width:auto;margin:0;font-size:15px;padding:0 14px;white-space:nowrap}
 .raff-order-btns .btn-text{padding:0 var(--space-3)}
 .raff-chip{background:var(--blue-100);color:var(--blue-700)}
+.rc-promo{margin-top:var(--space-3);padding-top:var(--space-3);border-top:2px dashed var(--frame);text-align:center;font-size:14.5px;font-weight:600}
+.rc-qr{width:150px;margin:var(--space-2) auto 2px}
+.rc-qr svg{display:block;width:100%;height:auto}

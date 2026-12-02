@@ -105,7 +105,13 @@ export function renderRaff(el) {
           h('span', { class: 'row-ic' }, icon('box', 22)),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أصناف المتجر'),
             h('span', { class: 'row-sub' }, c.publish === 'picked' ? `أصناف اخترتها (${c.ids.length})` : c.ids.length ? `كل الأصناف إلا ${c.ids.length}` : 'كل الأصناف التي لها سعر')),
-          icon('chevron', 20, 'row-go'))),
+          icon('chevron', 20, 'row-go')),
+        switchRow({
+          title: 'رمز QR للمتجر على الفاتورة',
+          sub: 'كل فاتورة وسند قبض يحمل رمزًا يمسحه الزبون فيفتح متجرك ويطلب من جواله',
+          checked: c.receiptQr,
+          onchange: (on) => app.raff.setOptions({ receiptQr: on }),
+        })),
       h('p', { class: 'muted small' }, 'الاسم والسعر والتصنيف والصورة تتحدّث وحدها بعد أي تغيير هنا. الوصف والعروض والصور الإضافية تضيفها من تطبيق رفّ.'),
       button('انشر الآن', { kind: 'outline', block: true, icon: 'cloud', onclick: async () => {
         if (navigator.onLine === false) { toast('لا إنترنت الآن', { kind: 'error' }); return; }
