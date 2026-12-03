@@ -403,7 +403,10 @@ Licenses live in `cashier_licenses` (`is_active`, `plan`, `expires_at`); only Ma
 `https://makeflow.tech/apps/admin/` (source: `daftara/admin/`, one page for Daftara and Cashier): list every
 shop with its trial/subscription, activate a month or a year (starts after the current trial or subscription, and is
 recorded in `cashier_admin_payments`), stop/resume, set dates by hand, and set a temporary password for an owner who
-forgot it. Each function checks that the caller's Supabase Auth account is listed in `makeflow_admins` (shared with
+forgot it. `0012_admin_shop_password.sql` adds `cashier_admin_shop_password(shop, phone, password)`: the panel sets a
+password for any shop, creating the account (phone + password) of a shop whose owner never protected it — the owner's
+device then finds the account by itself on its next open (`cashier_account_get`), and a new device signs in with it.
+Each function checks that the caller's Supabase Auth account is listed in `makeflow_admins` (shared with
 Daftara's `supabase/admin.sql`); shop devices are `authenticated` too and are refused. Setup: run `supabase/setup.sql`,
 create the admin user in Authentication, then
 `insert into makeflow_admins (user_id) select id from auth.users where email = '…';`.

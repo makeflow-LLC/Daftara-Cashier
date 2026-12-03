@@ -356,6 +356,31 @@ select pg_temp.check(public.cashier_admin_reset_password('970599000111', 'temp45
 select pg_temp.check(not public.cashier_admin_reset_password('970500000000', 'temp4567'), 'unknown phone changes nothing');
 select set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-00000000000e', false);
 select pg_temp.check((public.cashier_account_login('970599000111', 'temp4567')->>'ok')::boolean, 'the owner signs in with it');
+-- كلمة سر من اللوحة لمحل بلا حساب (0012): يُنشأ حسابه، وجهاز صاحبه يجده وحده
+select set_config('request.jwt.claim.sub', :B, false);
+select pg_temp.check(public.cashier_account_get(:S2) is null, 'shop 2 has no account yet');
+select pg_temp.expect_error($q$select public.cashier_admin_shop_password('22222222-2222-2222-2222-222222222222', '970599000222', 'mine1234')$q$, 'owner sets a password from the panel function');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.expect_error($q$select public.cashier_admin_shop_password('22222222-2222-2222-2222-222222222222', '970599000222', '123')$q$, 'panel: short password');
+select pg_temp.expect_error($q$select public.cashier_admin_shop_password('22222222-2222-2222-2222-222222222222', '12', 'temp4567')$q$, 'panel: bad phone');
+select pg_temp.expect_error($q$select public.cashier_admin_shop_password('22222222-2222-2222-2222-222222222222', null, 'temp4567')$q$, 'panel: no account and no phone');
+select pg_temp.expect_error($q$select public.cashier_admin_shop_password('99999999-9999-9999-9999-999999999999', '970599000222', 'temp4567')$q$, 'panel: unknown shop');
+select pg_temp.expect_error($q$select public.cashier_admin_shop_password('22222222-2222-2222-2222-222222222222', '970599000111', 'temp4567')$q$, 'panel: phone of another shop');
+select pg_temp.check(public.cashier_admin_shop_password(:S2, '+970 599-000-222', 'new45678') = '{"phone": "970599000222", "created": true}'::jsonb, 'panel creates the account of a shop without one');
+select pg_temp.check((select s->>'account_phone' from jsonb_array_elements(public.cashier_admin_data()->'shops') s where s->>'id' = '22222222-2222-2222-2222-222222222222') = '970599000222', 'the panel shows it');
+select set_config('request.jwt.claim.sub', :B, false);
+select pg_temp.check((public.cashier_account_get(:S2)->>'phone') = '970599000222', 'the owner''s device finds its account by itself');
+select set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-00000000000f', false);
+select pg_temp.check((public.cashier_account_login('970599000222', 'new45678')->>'shop_id') = '22222222-2222-2222-2222-222222222222', 'a new device signs in with it');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.check(public.cashier_admin_shop_password(:S2, '', 'again789') = '{"phone": "970599000222", "created": false}'::jsonb, 'no phone: the account keeps its own and gets the new password');
+select pg_temp.check(public.cashier_admin_shop_password(:S2, '970599000333', 'moved789')->>'phone' = '970599000333', 'panel moves the account to another phone');
+select set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-00000000001f', false);
+select pg_temp.check((public.cashier_account_login('970599000222', 'moved789')->>'ok')::boolean = false, 'the old phone no longer signs in');
+select pg_temp.check((public.cashier_account_login('970599000333', 'moved789')->>'ok')::boolean, 'the new phone does');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.check((select count(*) = 3 and bool_and(l->>'label' = 'ملابس') from jsonb_array_elements(public.makeflow_admin_audit(1000)->'log') l where l->>'target' = '22222222-2222-2222-2222-222222222222'), 'each one is logged with the shop');
+select pg_temp.check(public.makeflow_admin_audit(1000)::text not like '%new45678%' and public.makeflow_admin_audit(1000)::text not like '%moved789%', 'without the password');
 reset role;
 
 -- سجل العمليات: كل تغيير من اللوحة يُكتب باسم المدير
