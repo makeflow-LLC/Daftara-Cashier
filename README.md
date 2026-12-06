@@ -380,7 +380,9 @@ codes page; the code works once.
 
 The account is asked for only once there is work worth protecting (`accountStage` in `domain/account.js`): free
 exploring below 3 sales however old the install is, a one-time nudge from 3 sales, required at 20 sales or at 3 sales
-once the shop is 3 days old. The required screen offers both "create" and "I have an account". Logging in on a device
+once the shop is 3 days old. Separately, a shop that is 5 days old and still has no password gets a home-screen sheet
+«أمّن حسابك بكلمة سر» at most once a day (`passwordReminderDue`, owner only) whose button opens «حسابي» with the
+cursor in the password field (`/account?secure=1`). The required screen offers both "create" and "I have an account". Logging in on a device
 that already holds a (trial) shop replaces it with the account's shop: the device is snapshotted in memory, cleared
 (`clearShopData` keeps device id, session, licence state and printer), the shop is pulled, and the snapshot is
 restored if the pull fails (`core/backup.js`).

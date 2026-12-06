@@ -7,7 +7,7 @@ import { feedback } from '../../ui/feedback.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { PRIVACY_URL, TERMS_URL } from '../../core/account.js';
-import { displayPhone, resetRequestMessage, MIN_PASSWORD } from '../../domain/account.js';
+import { displayPhone, resetRequestMessage, MIN_PASSWORD, passwordReminderDue } from '../../domain/account.js';
 import { openLink } from '../customers/customers.js';
 import { SUPPORT_PHONE } from '../help/feedback.js';
 
@@ -24,8 +24,10 @@ async function busy(btn, fn) {
 }
 
 // ---------- الصفحة: حماية البيانات ----------
-export function renderAccount(el) {
+// params.secure = 1: جاء من نافذة «أمّن حسابك» — المؤشر في أول خانة ناقصة ليكتب مباشرة.
+export function renderAccount(el, params = {}) {
   const body = h('div');
+  let focusOnce = params.secure === '1';
   el.append(header('حسابي', { back: true }), h('div', { class: 'page' }, body));
 
   async function paint(editing = false) {
@@ -72,6 +74,11 @@ export function renderAccount(el) {
         save,
         phone ? button('إلغاء', { kind: 'text', block: true, onclick: () => paint() })
           : button('عندي حساب من قبل — ادخل به', { kind: 'text', block: true, onclick: () => openLogin(ph.value) })));
+    if (focusOnce && !phone) {
+      focusOnce = false;
+      const target = ph.value.trim() ? pw : ph;
+      setTimeout(() => { target.scrollIntoView({ block: 'center' }); target.focus(); }, 60);
+    }
   }
   paint();
   app.account.refresh().then((p) => { if (p) paint(); });
@@ -223,7 +230,11 @@ export function renderAccountRequired(el) {
 
 /** تذكير لطيف مرة واحدة بعد أول فواتير (مع «لاحقًا»): يُعرض في الرئيسية حين يكون صاحب المحل مرتاحًا. */
 export async function maybeNudgeAccount() {
-  if (!app.account.missing || (await app.account.check()) !== 'nudge') return;
+  if (!app.account.missing || !app.can('settings')) return;
+  const stage = await app.account.check();
+  if (stage === 'required') return; // شاشة «أنشئ حسابك» تتولّى الأمر
+  if (await maybeRemindPassword()) return;
+  if (stage !== 'nudge') return;
   if (await app.meta.get('account:nudged')) return;
   await app.meta.set('account:nudged', true);
   openSheet((close) => h('div', { class: 'done' },
@@ -232,6 +243,25 @@ export async function maybeNudgeAccount() {
     h('p', null, 'سجّلت أول فواتيرك. احمِ تعبك برقم جوالك وكلمة سر: إن ضاع الجوال أو تعطّل يرجع محلك كاملًا، وتشتغل من الحاسوب أيضًا.'),
     button('احمِ بياناتي الآن', { block: true, size: 'lg', icon: 'lock', onclick: () => { close(); navigate('/account'); } }),
     button('لاحقًا', { kind: 'text', block: true, onclick: () => close() })));
+}
+
+/**
+ * «أمّن حسابك بكلمة سر»: محل مضى على فتحه 5 أيام وما زال بلا كلمة سر. تظهر في الرئيسية مرة في اليوم
+ * حتى يحمي حسابه، و«أمّن حسابي الآن» تفتح «حسابي» والمؤشر في خانة كلمة السر. يرجع true إن ظهرت.
+ */
+export async function maybeRemindPassword() {
+  const lastShown = await app.meta.get('account:reminded');
+  if (!passwordReminderDue({ createdAt: app.shop?.created_at || null, lastShown })) return false;
+  if (await app.account.phone()) return false;
+  await app.meta.set('account:reminded', new Date().toISOString());
+  await app.meta.set('account:nudged', true); // لا نافذتان في يوم واحد
+  openSheet((close) => h('div', { class: 'done' },
+    h('span', { class: 'done-ic' }, icon('lock', 38)),
+    h('h2', null, 'أمّن حسابك بكلمة سر'),
+    h('p', null, 'فتحت حساب محلك منذ أيام ولم تضع له كلمة سر بعد. ضع رقم جوالك وكلمة سر الآن: إن ضاع الجوال أو تعطّل يرجع محلك كاملًا بأصنافه وفواتيره وديونه، ولا يدخله أحد غيرك.'),
+    button('أمّن حسابي الآن', { block: true, size: 'lg', icon: 'lock', onclick: () => { close(); navigate('/account?secure=1'); } }),
+    button('ذكّرني غدًا', { kind: 'text', block: true, onclick: () => close() })));
+  return true;
 }
 
 /** لافتة صغيرة للرئيسية: تظهر بعد فترة التجول الأولى، حتى يحمي صاحب المحل بياناته. */

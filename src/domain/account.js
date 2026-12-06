@@ -33,6 +33,19 @@ export function accountStage({ sales = 0, createdAt = null, now = Date.now() } =
   return days >= GRACE_DAYS ? 'required' : 'nudge';
 }
 
+// تذكير «أمّن حسابك»: محل عمره 5 أيام أو أكثر وما زال بلا كلمة سر — مهما كان عدد فواتيره —
+// تظهر له نافذة تأخذه بضغطة إلى «حسابي». «لاحقًا» تؤجلها يومًا واحدًا، فتعود كل يوم حتى يحمي حسابه.
+export const REMIND_DAYS = 5;
+export const REMIND_EVERY_HOURS = 24;
+
+/** هل حان وقت نافذة «أمّن حسابك بكلمة سر»؟ lastShown: متى ظهرت آخر مرة (ISO) أو null. */
+export function passwordReminderDue({ createdAt = null, lastShown = null, now = Date.now() } = {}) {
+  const t = createdAt ? Date.parse(createdAt) : NaN;
+  if (!Number.isFinite(t) || (now - t) / 86400000 < REMIND_DAYS) return false;
+  const last = lastShown ? Date.parse(lastShown) : NaN;
+  return !Number.isFinite(last) || (now - last) / 3600000 >= REMIND_EVERY_HOURS;
+}
+
 /** رسالة خطأ بالعربية أو null. */
 export function passwordProblem(pw, confirm) {
   if (String(pw || '').length < MIN_PASSWORD) return `كلمة السر ${MIN_PASSWORD} أحرف أو أرقام على الأقل`;
