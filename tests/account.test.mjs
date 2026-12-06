@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import nacl from 'tweetnacl';
 import {
-  accountPhone, displayPhone, passwordProblem, resetRequestMessage, parseResetRequest, resetMessage, extractResetCode, loginProblem, accountStage,
+  accountPhone, displayPhone, passwordProblem, resetRequestMessage, parseResetRequest, resetMessage, extractResetCode, loginProblem, accountStage, passwordReminderDue,
 } from '../src/domain/account.js';
 
 test('account phone: local, international, Arabic digits → one form', () => {
@@ -45,4 +45,15 @@ test('account stage: explore freely, nudge after 3 sales, required after 20 sale
   assert.equal(accountStage({ sales: 2, createdAt: ago(30), now }), 'explore');
   assert.equal(accountStage({ sales: 0, createdAt: null, now }), 'explore');
   assert.equal(accountStage({ sales: 0, createdAt: 'bad', now }), 'explore');
+});
+
+test('password reminder: from day 5 without a password, at most once a day', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  const ago = (d) => new Date(now - d * 86400000).toISOString();
+  assert.equal(passwordReminderDue({ createdAt: ago(4.9), now }), false);
+  assert.equal(passwordReminderDue({ createdAt: ago(5), now }), true);
+  assert.equal(passwordReminderDue({ createdAt: ago(30), now }), true);
+  assert.equal(passwordReminderDue({ createdAt: ago(6), lastShown: ago(0.5), now }), false);
+  assert.equal(passwordReminderDue({ createdAt: ago(6), lastShown: ago(1), now }), true);
+  assert.equal(passwordReminderDue({ createdAt: null, now }), false);
 });
