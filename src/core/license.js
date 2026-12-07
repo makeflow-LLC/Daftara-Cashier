@@ -6,7 +6,8 @@ import { licenseState, trustedNow, deviceCode, verifyCode, unb64, LOCKED_TABLES,
 export const LICENSE_PUBLIC_KEY = 'LQAGz2YjhZJjLP4/6d91+KqTvqbopt+6rH4Lhumxsqc=';
 const DAY = 86400000;
 /** مفاتيح meta التي تبقى عند استعادة نسخة احتياطية. */
-export const LICENSE_META = ['installedAt', 'lastSeen', 'license:server', 'license:code', 'license:codeSent', 'license:play'];
+// deviceKey: مفتاح ترخيص الجهاز إن تغيّر رقمه (دخل محلًا آخر بحسابه) — يبقى كما كان قبل التغيير
+export const LICENSE_META = ['deviceKey', 'installedAt', 'lastSeen', 'license:server', 'license:code', 'license:codeSent', 'license:play'];
 
 export class LicenseError extends Error {
   constructor() {

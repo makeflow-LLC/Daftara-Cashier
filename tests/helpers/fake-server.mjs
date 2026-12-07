@@ -105,6 +105,8 @@ export function createFakeServer() {
           const d = devices.get(a.p_shop) || new Map();
           devices.set(a.p_shop, d);
           if (d.has(a.p_device)) return d.get(a.p_device);
+          // مثل cashier_devices (id primary key): رقم الجهاز مسجّل في محل واحد فقط
+          for (const [shop, other] of devices) if (shop !== a.p_shop && other.has(a.p_device)) throw new HttpError(409, { code: '23505', message: 'duplicate key value violates unique constraint "cashier_devices_pkey"' }, fn);
           const used = new Set(d.values());
           let p = a.p_preferred && !used.has(a.p_preferred) ? a.p_preferred : null;
           for (let i = 0; !p; i++) { const c = String.fromCharCode(65 + i); if (!used.has(c)) p = c; }

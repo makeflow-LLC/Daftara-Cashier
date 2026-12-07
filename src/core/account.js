@@ -3,6 +3,7 @@
 import { HttpError } from '../sync/supabase.js';
 import { accountPhone, passwordProblem, loginProblem, extractResetCode, accountStage } from '../domain/account.js';
 import { snapshotDevice, clearShopData, restoreDevice } from './backup.js';
+import { uuid } from './ids.js';
 
 /** kind: 'input' (خطأ في ما كتبه المستخدم) | 'taken' (الرقم له حساب من قبل) | 'offline' | 'server' (خلل لا يحلّه المستخدم الآن) */
 export class AccountError extends Error {
@@ -14,12 +15,14 @@ export const TERMS_URL = 'https://makeflow.tech/apps/cashier/terms.html';
 
 export const OFFLINE = 'تحتاج إنترنت لهذه الخطوة — اتصل ثم حاول';
 
-function friendly(e) {
+// taken: الخطأ من حفظ الرقم نفسه (cashier_account_set)، فـ 23505 تعني أن الرقم لمحل آخر.
+// في غيره (المزامنة مثلًا) 23505 خلل في الخادم لا علاقة له بالرقم، فلا نقول للمستخدم «اضغط عندي حساب».
+function friendly(e, { taken = false } = {}) {
   if (e instanceof AccountError) return e;
   if (e instanceof HttpError) {
     if (e.status === 0 || e.transient) return new AccountError(OFFLINE, 'offline');
     const code = e.body && e.body.code;
-    if (code === '23505') return new AccountError('هذا الرقم مسجّل لمحل آخر — إن كان حسابك فاضغط «عندي حساب»', 'taken');
+    if (code === '23505' && taken) return new AccountError('هذا الرقم مسجّل لمحل آخر — إن كان حسابك فاضغط «عندي حساب»', 'taken');
     if (code === '42501') return new AccountError('هذا الجهاز ليس صاحب المحل', 'server');
   }
   return new AccountError('حدث خطأ، حاول مرة أخرى', 'server');
@@ -91,7 +94,7 @@ export function createAccount(app) {
       if (s && s.error) throw friendly(s.error);
       try {
         await app.api.rest.rpc('cashier_account_set', { p_shop: app.ctx.shopId, p_phone: phone, p_password: password });
-      } catch (e) { throw friendly(e); }
+      } catch (e) { throw friendly(e, { taken: true }); }
       await remember(phone);
       return phone;
     },
@@ -110,13 +113,22 @@ export function createAccount(app) {
       const prev = app.ctx.shopId || null;
       const replacing = !!prev && prev !== r.shop_id;
       const snap = replacing ? await snapshotDevice(app.db) : null;
-      if (replacing) await clearShopData(app.db);
+      const prevDevice = app.ctx.deviceId;
+      if (replacing) {
+        await clearShopData(app.db);
+        // الخادم يعرف هذا الجهاز عضوًا في المحل التجريبي، ورقم الجهاز لا يُسجَّل في محلّين (cashier_devices)،
+        // فيدخل محل الحساب برقم جهاز جديد. مفتاح الترخيص يبقى المشتق من الرقم القديم: التجربة وكود التفعيل مربوطان به.
+        if (prevDevice && !(await app.meta.get('deviceKey'))) await app.meta.set('deviceKey', String(prevDevice).replace(/-/g, '').slice(0, 32));
+        app.ctx.deviceId = uuid();
+        await app.meta.set('deviceId', app.ctx.deviceId);
+      }
       // ننزّل بيانات المحل قبل حفظه على الجهاز: إن انقطع الإنترنت لا يبقى الجهاز على محل فارغ
       app.ctx.shopId = r.shop_id;
       const s = await app.sync.run();
       const shop = await app.db.shops.get(r.shop_id);
       if ((s && s.error) || !shop) {
         app.ctx.shopId = prev;
+        app.ctx.deviceId = prevDevice;
         if (replacing) await restoreDevice(app.db, snap);
         else for (const k of (await app.db.meta.toCollection().primaryKeys())) if (String(k).startsWith('cursor:') || k === 'remote') await app.db.meta.delete(k);
         throw s && s.error ? friendly(s.error) : new AccountError('لم تنزل بيانات المحل، حاول مرة أخرى');

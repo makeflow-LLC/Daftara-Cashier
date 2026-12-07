@@ -141,8 +141,10 @@ export const app = {
       inventory: app.inventory, customers: app.customers,
     });
     if (app.ctx.shopId) await app.loadShop();
+    // مفتاح الترخيص على الويب مشتق من رقم الجهاز؛ إن تغيّر الرقم (الدخول بحساب مكان محل تجريبي) يبقى المفتاح القديم
+    const deviceKey = app.info.deviceKey || await app.meta.get('deviceKey');
     app.license = createLicense({
-      meta: app.meta, info: app.info, deviceId, shopCreatedAt: app.shop?.created_at || null,
+      meta: app.meta, info: deviceKey ? { ...app.info, deviceKey } : app.info, deviceId, shopCreatedAt: app.shop?.created_at || null,
       emit: (s) => bus.emit('license', s),
       billing: globalThis.Capacitor?.Plugins?.CashierBilling || null,
     });

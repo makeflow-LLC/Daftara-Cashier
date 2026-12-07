@@ -154,6 +154,10 @@ test('"I have an account" on a device that already has a trial shop: the account
   await b.meta.set('cart:current', { lines: [{ name: 'x' }] });
   await b.db.held.put({ id: 'h1', created_at: '2026-11-20T10:00:00.000Z', cart: {} });
   assert.deepEqual(await b.account.localShop(), { name: 'تجربة', products: 1, sales: 0 });
+  // والمحل التجريبي تزامن مع الخادم: الجهاز مسجّل عنده عضوًا في المحل التجريبي
+  assert.ok(!(await b.sync.run()).error);
+  await b.store.put('products', { name: 'صنف لم يُرفع بعد', sell_price: 50 });
+  const trialDevice = b.ctx.deviceId;
 
   // كلمة سر خاطئة: لا يُمسّ شيء على الجهاز
   await assert.rejects(b.account.login('0599123456', 'wrong'), /غير صحيحة/);
@@ -172,6 +176,8 @@ test('"I have an account" on a device that already has a trial shop: the account
   assert.equal((await b.db.stock.get(junk.id)).qty, 9000);
   assert.equal(await b.db.held.count(), 1);
   assert.ok(await b.db.outbox.count() > 0, 'pending uploads of the trial shop are kept');
+  assert.equal(b.ctx.deviceId, trialDevice);
+  assert.equal(await b.meta.get('deviceId'), trialDevice);
   b.sync = realSync;
 
   // الدخول ينجح: محل الحساب مكان التجريبي، ولا يختلط شيء
@@ -187,8 +193,11 @@ test('"I have an account" on a device that already has a trial shop: the account
   assert.equal(await b.db.held.count(), 0);
   assert.equal(await b.meta.get('seq:sale'), null);
   assert.equal(await b.meta.get('cart:current'), null);
-  // هوية الجهاز وتاريخ تثبيته (التجربة والترخيص) باقيان، وله حرف فواتيره في المحل
+  // الجهاز مسجّل على الخادم في المحل التجريبي، فيدخل محل الحساب برقم جهاز جديد (لا «الرقم مسجّل لمحل آخر»)،
+  // ومفتاح ترخيصه يبقى كما كان (التجربة وكود التفعيل مربوطان به). تاريخ تثبيته باقٍ، وله حرف فواتيره في المحل
+  assert.notEqual(b.ctx.deviceId, trialDevice);
   assert.equal(await b.meta.get('deviceId'), b.ctx.deviceId);
+  assert.equal(await b.meta.get('deviceKey'), trialDevice.replace(/-/g, ''));
   assert.equal(await b.meta.get('installedAt'), '2026-11-01T00:00:00.000Z');
   assert.equal(await b.meta.get('devicePrefix'), 'B');
   assert.equal(await b.account.phone(), '970599123456');

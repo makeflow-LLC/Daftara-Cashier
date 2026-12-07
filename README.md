@@ -389,8 +389,11 @@ once the shop is 3 days old. Separately, a shop that is 5 days old and still has
 «أمّن حسابك بكلمة سر» at most once a day (`passwordReminderDue`, owner only) whose button opens «حسابي» with the
 cursor in the password field (`/account?secure=1`). The required screen offers both "create" and "I have an account". Logging in on a device
 that already holds a (trial) shop replaces it with the account's shop: the device is snapshotted in memory, cleared
-(`clearShopData` keeps device id, session, licence state and printer), the shop is pulled, and the snapshot is
-restored if the pull fails (`core/backup.js`).
+(`clearShopData` keeps session, licence state and printer), the shop is pulled, and the snapshot is
+restored if the pull fails (`core/backup.js`). The device gets a **new device id** for the account's shop: the server
+already knows the old id as a device of the trial shop and `cashier_devices.id` is a primary key, so registering it in a
+second shop failed with 23505. The licence key stays the one derived from the old id (meta `deviceKey`), so the trial and
+a web activation code still match. A 23505 is reported as "phone taken" only when it comes from `cashier_account_set`.
 
 ### Server setup (once)
 
