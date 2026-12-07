@@ -64,6 +64,11 @@ Nothing else needs to change.
 
 - `src/domain/ledger.js` — pure: balance and running statement, oldest unpaid debt, phone → WhatsApp
   number, reminder and statement texts, Daftara backup parser (decimals → agorot).
+- Debt discount: «استلمت دفعة» has an optional «خصم» (owner or staff with the discount permission) — "owes 2710,
+  paid 2700, forgive 10". `recordPayment(id, amount, method, { discount, note })` writes the payment plus an
+  `adjustment` entry with a negative amount (no new server type; `isDiscountEntry` in `domain/ledger.js`), 1 ms before
+  the payment so the receipt shows it and its balance is the one after both. It never exceeds what is left after the
+  payment, does not touch the drawer, and reduces sales in the books. Amount 0 + discount = discount alone (no receipt).
 - `src/features/customers/` — list (largest debt first, total owed), customer page (two big buttons:
   payment received / new debt), statement with invoice receipts, WhatsApp reminder and statement,
   call, edit/delete with undo, and **Import from Daftara** (pick the Daftara backup JSON; re-importing

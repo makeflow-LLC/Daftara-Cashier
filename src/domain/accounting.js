@@ -9,7 +9,7 @@
 //   شيكات برسم التحصيل = الشيكات الواردة التي لم تُصرف بعد
 import { divRound } from './money.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
-import { isVoidEntry } from './ledger.js';
+import { isVoidEntry, isDiscountEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
 import { dateTimeText } from './invoice.js';
 
@@ -386,6 +386,7 @@ export function buildJournal(data, chart) {
     const contra = cheque ? (cheque.direction === 'in' ? 'cheques_in' : 'cheques_out')
       : x.type === 'opening' || x.type === 'import' ? 'capital' : x.type === 'adjustment' && !x.invoice_id ? 'sales' : 'suspense';
     const memo = cheque ? chequeMemo(cheque, x, cn(x.customer_id)) : x.type === 'opening' ? `رصيد سابق على ${cn(x.customer_id)}` : x.type === 'import' ? `رصيد مستورد من دفترة: ${cn(x.customer_id)}`
+      : x.type === 'adjustment' && isDiscountEntry(x) ? `خصم على دين ${cn(x.customer_id)}${x.note && x.note !== DISCOUNT_NOTE ? ` (${x.note})` : ''}` // ينقص المبيعات
       : x.type === 'adjustment' ? `${isVoidEntry(x) ? 'تصحيح دين' : 'دين بلا فاتورة'} على ${cn(x.customer_id)}${x.note && !isVoidEntry(x) ? ` (${x.note})` : ''}` : `قيد على ${cn(x.customer_id)}`;
     const e = entry(`ce:${x.id}`, x.created_at, cheque ? 'cheque' : 'customer_entry', memo, { ref: cheque ? { type: 'cheque', id: cheque.id } : { type: 'customer', id: x.customer_id } });
     e.dr('ar', x.amount).cr(contra, x.amount);
