@@ -85,15 +85,19 @@ export function replacedIds(invoices) {
 
 /**
  * سند قبض: ورقة للزبون حين يدفع من دينه (بنفس شكل الفاتورة: شاشة، صورة، نص، طباعة).
- * data: { payment, customer, shop, methodName, balanceAfter } — balanceAfter رصيد الزبون بعد الدفعة (موجب = عليه).
+ * data: { payment, customer, shop, methodName, balanceAfter, discount, note } — balanceAfter رصيد الزبون بعد الدفعة والخصم (موجب = عليه).
  */
-export function voucherModel({ payment, customer = null, shop = {}, methodName = null, balanceAfter = null }) {
+export function voucherModel({ payment, customer = null, shop = {}, methodName = null, balanceAfter = null, discount = 0, note = null }) {
   const cur = payment.currency || 'ILS';
   const m = (v) => formatMoney(v, cur);
   const totals = [{ label: 'المبلغ المستلم', value: m(payment.amount), strong: true }];
   totals.push({ label: 'طريقة الدفع', value: methodName || (payment.method_kind === 'transfer' ? 'تحويل' : 'نقدًا') });
+  // خصم تركه التاجر للزبون مع هذه الدفعة (لم يُدفع، ونزل من الدين)
+  const disc = Number.isSafeInteger(discount) && discount > 0 ? discount : 0;
+  if (disc) totals.push({ label: 'خصم', value: m(disc) });
+  if (note) totals.push({ label: 'ملاحظة', value: String(note) });
   if (Number.isSafeInteger(balanceAfter)) {
-    totals.push({ label: 'الرصيد قبل الدفعة', value: m(balanceAfter + payment.amount) });
+    totals.push({ label: 'الرصيد قبل الدفعة', value: m(balanceAfter + payment.amount + disc) });
     totals.push({ label: balanceAfter > 0 ? 'الباقي عليه' : balanceAfter < 0 ? 'له عندنا' : 'الباقي', value: m(Math.abs(balanceAfter)) });
   }
   return {

@@ -9,7 +9,7 @@ import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { smsLink } from '../../domain/sms.js';
-import { ENTRY_LABELS, editableEntry, normalizePhone, whatsappLink, reminderText, statementText, parseDaftaraBackup } from '../../domain/ledger.js';
+import { entryLabel, entryNote, isDiscountEntry, editableEntry, normalizePhone, whatsappLink, reminderText, statementText, parseDaftaraBackup } from '../../domain/ledger.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -155,7 +155,7 @@ export async function renderCustomer(el, params) {
         rowClass: (e) => (e.cancelled ? 'dt-cancelled' : ''),
         columns: [
           { key: 'date', label: 'التاريخ', by: (e) => e.created_at, cell: (e) => num(dateText(e.created_at)) },
-          { key: 'what', label: 'البيان', grow: true, cell: (e) => [ENTRY_LABELS[e.type] || '', e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, e.note ? h('span', { class: 'muted' }, ` · ${e.note}`) : null] },
+          { key: 'what', label: 'البيان', grow: true, cell: (e) => [entryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, entryNote(e) ? h('span', { class: 'muted' }, ` · ${entryNote(e)}`) : null] },
           { key: 'debit', label: 'عليه', num: true, by: (e) => Math.max(0, e.amount), cell: (e) => (e.amount > 0 ? h('span', { class: e.cancelled ? '' : 'owed' }, amt(e.amount)) : '') },
           { key: 'credit', label: 'دفع', num: true, by: (e) => Math.max(0, -e.amount), cell: (e) => (e.amount < 0 ? h('span', { class: e.cancelled ? '' : 'credit' }, amt(-e.amount)) : '') },
           { key: 'balance', label: 'الرصيد', num: true, cell: (e) => (e.cancelled ? '' : amt(e.balance)) },
@@ -170,14 +170,14 @@ export async function renderCustomer(el, params) {
           return h('div', { class: 'row entry-cancelled' },
             h('span', { class: 'row-ic' }, icon('x', 20)),
             h('span', { class: 'row-main' },
-              h('span', { class: 'row-title' }, ENTRY_LABELS[e.type] || '', ' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')),
+              h('span', { class: 'row-title' }, entryLabel(e), ' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')),
               h('span', { class: 'row-sub' }, num(dateText(e.created_at)))),
             h('span', { class: 'row-end' }, num(formatMoney(Math.abs(e.amount), cur(), { symbol: false }))));
         }
         return h(tap ? 'button' : 'div', { class: `row ${tap ? 'row-tap' : ''}`, type: tap ? 'button' : null, onclick: tap },
-          h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? 'plus' : 'check', 20)),
+          h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? 'plus' : isDiscountEntry(e) ? 'tag' : 'check', 20)),
           h('span', { class: 'row-main' },
-            h('span', { class: 'row-title' }, ENTRY_LABELS[e.type] || '', e.note ? h('span', { class: 'muted' }, ` · ${e.note}`) : null),
+            h('span', { class: 'row-title' }, entryLabel(e), entryNote(e) ? h('span', { class: 'muted' }, ` · ${entryNote(e)}`) : null),
             h('span', { class: 'row-sub' }, num(dateText(e.created_at)), ' · الرصيد ', num(formatMoney(e.balance, cur())))),
           h('span', { class: `row-end ${e.amount > 0 ? 'owed' : 'credit'}` }, num(`${e.amount > 0 ? '+' : '−'}${formatMoney(Math.abs(e.amount), cur(), { symbol: false })}`)));
       })))
@@ -187,9 +187,11 @@ export async function renderCustomer(el, params) {
   // تعديل أو حذف دين/دفعة: يُضاف قيد تصحيح (والدرج يُصحَّح للدفعات النقدية)، والأصلية تظهر «ملغاة»
   function entrySheet(e) {
     const isPay = e.type === 'payment';
+    const isDisc = isDiscountEntry(e);
+    const what = isPay ? 'الدفعة' : isDisc ? 'الخصم' : 'الحركة';
     const minor = CURRENCIES[cur()].minor;
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: formatDecimal(Math.abs(e.amount), minor, { trim: true, group: false }) });
-    const note = input({ maxlength: 80, value: e.note || '', placeholder: 'ملاحظة (اختياري)' });
+    const note = input({ maxlength: 80, value: entryNote(e) || '', placeholder: 'ملاحظة (اختياري)' });
     let busy = false;
     openSheet((close) => h('form', {
       onsubmit: async (ev) => {
@@ -197,18 +199,18 @@ export async function renderCustomer(el, params) {
         if (busy) return;
         const v = parseMoney(amt.value || '', cur());
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
-        if (v === Math.abs(e.amount) && (isPay || (note.value.trim() || null) === (e.note || null))) { close(); return; }
+        if (v === Math.abs(e.amount) && (note.value.trim() || null) === entryNote(e)) { close(); return; }
         busy = true;
         try {
-          await app.customers.editEntry(e, v, isPay ? null : note.value);
+          await app.customers.editEntry(e, v, note.value);
           feedback.ok(); close(); await load();
-          toast(`عُدّلت ${isPay ? 'الدفعة' : 'الحركة'} — الرصيد الآن ${formatMoney(c.balance, cur())}`, { kind: 'ok', ms: 3500 });
+          toast(`${isDisc ? 'عُدّل الخصم' : `عُدّلت ${what}`} — الرصيد الآن ${formatMoney(c.balance, cur())}`, { kind: 'ok', ms: 3500 });
         } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحفظ', { kind: 'error' }); }
       },
     },
-      h('p', { class: 'muted' }, `${ENTRY_LABELS[e.type] || ''} بتاريخ `, num(dateText(e.created_at))),
-      field(isPay ? 'مبلغ الدفعة' : 'المبلغ', amt),
-      isPay ? null : field('ملاحظة', note),
+      h('p', { class: 'muted' }, `${entryLabel(e)} بتاريخ `, num(dateText(e.created_at))),
+      field(isPay ? 'مبلغ الدفعة' : isDisc ? 'مبلغ الخصم' : 'المبلغ', amt),
+      field('ملاحظة', note),
       button('حفظ التعديل', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       h('button', {
         class: 'btn btn-text btn-block btn-danger-text', type: 'button',
@@ -218,12 +220,12 @@ export async function renderCustomer(el, params) {
           try {
             const undo = await app.customers.voidEntry(e);
             feedback.ok(); close(); await load();
-            toast(`حُذفت ${isPay ? 'الدفعة' : 'الحركة'}`, { undo: async () => { await app.customers.voidEntry(undo); await load(); } });
+            toast(isDisc ? 'حُذف الخصم' : `حُذفت ${what}`, { undo: async () => { await app.customers.voidEntry(undo); await load(); } });
           } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحذف', { kind: 'error' }); }
         },
-      }, icon('trash', 20), h('span', null, isPay ? 'حذف هذه الدفعة' : 'حذف هذه الحركة')),
+      }, icon('trash', 20), h('span', null, `حذف ${isDisc ? 'هذا' : 'هذه'} ${what}`)),
       isPay ? h('p', { class: 'muted small' }, 'إن كانت نقدًا يُصحَّح الصندوق تلقائيًا.') : null,
-    ), { title: isPay ? 'تعديل الدفعة' : 'تعديل الحركة' });
+    ), { title: `تعديل ${what}` });
     setTimeout(() => { amt.focus(); amt.select(); }, 150);
   }
 
@@ -236,12 +238,35 @@ export async function renderCustomer(el, params) {
     openLink(whatsappLink(c.phone, text));
   }
 
-  // مبلغ بضغطتين: اكتب الرقم ← حفظ. للدفعة زر «كامل المبلغ».
+  // مبلغ بضغطتين: اكتب الرقم ← حفظ. للدفعة زر «كامل المبلغ»، وخانة «خصم» تُقفل الدين بأقل منه.
   async function amountSheet(kind) {
     const isPay = kind === 'payment';
     const minor = CURRENCIES[cur()].minor;
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0' });
-    const note = input({ maxlength: 80, placeholder: 'مثال: خضار، سجائر (اختياري)' });
+    const note = input({ maxlength: 80, placeholder: isPay ? 'مثال: دفعة شهر 11، حوّلها ابنه (اختياري)' : 'مثال: خضار، سجائر (اختياري)' });
+    // الخصم: «عليه 2710، دفع 2700 وخصمت له 10» — ينقص الدين ولا يدخل الصندوق. لمن له صلاحية الخصم.
+    const canDisc = isPay && c.balance > 0 && app.can('discount');
+    const disc = input({ dir: 'ltr', inputmode: 'decimal', placeholder: '0' });
+    const discHint = h('span', { class: 'field-hint' });
+    const discQuick = h('div', { class: 'chips pay-quick' });
+    const fmt = (v) => formatDecimal(v, minor, { trim: true, group: false });
+    const read = (el) => (el.value.trim() ? parseMoney(el.value, cur()) : 0);
+    function paintDisc() {
+      if (!canDisc) return;
+      const v = read(amt), d = read(disc);
+      const left = v === null ? null : c.balance - v;
+      // دفع أقل من الدين: ضغطة تخصم له الباقي فيُقفل الدين
+      fill(discQuick, left > 0 && !d ? h('button', { class: 'chip', type: 'button', onclick: () => { disc.value = fmt(left); paintDisc(); } }, 'اخصم له الباقي ', num(formatMoney(left, cur()))) : null);
+      discHint.className = 'field-hint';
+      if (!d || v === null || d === null) { discHint.textContent = 'الخصم ينقص الدين ولا يدخل الصندوق — مثلًا عليه 2710 ودفع 2700: اخصم له 10 فيُقفل الدين.'; return; }
+      const after = c.balance - v - d;
+      if (after < 0) { discHint.className = 'field-hint bad'; discHint.textContent = left > 0 ? `الخصم أكبر من الباقي — أقصاه ${formatMoney(left, cur())}` : 'لا باقٍ عليه بعد هذه الدفعة ليُخصم'; return; }
+      discHint.className = 'field-hint ok';
+      discHint.textContent = after === 0 ? `يُخصم له ${formatMoney(d, cur())} ويُقفل الدين` : `يُخصم له ${formatMoney(d, cur())} — الباقي عليه ${formatMoney(after, cur())}`;
+    }
+    amt.addEventListener('input', paintDisc);
+    disc.addEventListener('input', paintDisc);
+    paintDisc();
     // طرق الدفع، ومعها صناديق المحل الإضافية (خزنة، حساب بنك) إن وُجدت: الدفعة تدخل حيث وُضعت
     const methods = isPay ? [...(await app.sales.paymentMethods()).filter((m) => m.kind !== 'credit'), ...(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => m.box) : [])] : [];
     let method = methods.find((m) => m.kind === 'cash') || methods[0] || null;
@@ -253,24 +278,33 @@ export async function renderCustomer(el, params) {
       onsubmit: async (e) => {
         e.preventDefault();
         if (busy) return;
-        const v = parseMoney(amt.value || '', cur());
-        if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
+        const v = amt.value.trim() ? parseMoney(amt.value, cur()) : 0;
+        const d = canDisc ? read(disc) : 0;
+        if (d === null || d < 0) { feedback.error(); toast('اكتب مبلغ الخصم', { kind: 'error' }); disc.focus(); return; }
+        if (v === null || v < 0 || (!v && !d)) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         busy = true;
         try {
-          const entry = isPay ? await app.customers.recordPayment(c.id, v, method) : await app.customers.addDebt(c.id, v, note.value);
-          app.sms.notify(isPay ? 'payment' : 'debt', c, v); // رسالة SMS تلقائية إن شغّلها صاحب المحل
+          const entry = isPay ? await app.customers.recordPayment(c.id, v, method, { discount: d, note: note.value }) : await app.customers.addDebt(c.id, v, note.value);
+          if (v) app.sms.notify(isPay ? 'payment' : 'debt', c, v); // رسالة SMS تلقائية إن شغّلها صاحب المحل
           feedback.ok();
           close();
           await load();
-          toast(isPay ? `استُلمت ${formatMoney(v, cur())} — الباقي عليه ${formatMoney(Math.max(0, c.balance), cur())}` : `سُجّل دين ${formatMoney(v, cur())}`, { kind: 'ok', ms: 3500 });
+          const left = `الباقي عليه ${formatMoney(Math.max(0, c.balance), cur())}`;
+          toast(!isPay ? `سُجّل دين ${formatMoney(v, cur())}`
+            : d && v ? `استُلمت ${formatMoney(v, cur())} وخُصم ${formatMoney(d, cur())} — ${c.balance > 0 ? left : 'أُقفل الدين'}`
+              : d ? `خُصم ${formatMoney(d, cur())} — ${c.balance > 0 ? left : 'أُقفل الدين'}`
+                : `استُلمت ${formatMoney(v, cur())} — ${left}`, { kind: 'ok', ms: 3500 });
           // سند قبض بالدفعة: يُرسل للزبون واتساب أو يُطبع
           if (isPay && entry && entry.payment_id) showVoucher(entry.payment_id);
-        } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحفظ', { kind: 'error' }); }
+        } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || err.errors?.discount || 'تعذّر الحفظ', { kind: 'error' }); }
       },
     },
       field(isPay ? 'المبلغ المستلم' : 'مبلغ الدين', amt),
-      isPay && c.balance > 0 ? h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = formatDecimal(c.balance, minor, { trim: true, group: false }); } }, 'كامل المبلغ ', num(formatMoney(c.balance, cur())))) : null,
-      isPay ? (methods.length > 1 ? h('div', { class: 'field' }, chips) : null) : field('ملاحظة', note),
+      isPay && c.balance > 0 ? h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = fmt(c.balance); disc.value = ''; paintDisc(); } }, 'كامل المبلغ ', num(formatMoney(c.balance, cur())))) : null,
+      isPay && methods.length > 1 ? h('div', { class: 'field' }, chips) : null,
+      canDisc ? h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'خصم (اختياري)'), disc, discHint) : null,
+      canDisc ? discQuick : null,
+      field('ملاحظة', note),
       button(isPay ? 'حفظ الدفعة' : 'حفظ الدين', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       // دفع بشيك: دينه ينزل الآن، والمال يدخل حين يُصرف الشيك (المحاسبة ← الشيكات)
       isPay && app.feature('accounting') && app.can('cash') ? button('استلمت شيكًا', { kind: 'outline', block: true, icon: 'cheque', onclick: () => {
@@ -282,7 +316,7 @@ export async function renderCustomer(el, params) {
       isPay ? button('ادفع بالمحفظة (QR)', { kind: 'outline', block: true, icon: 'wallet', onclick: () => {
         const v = parseMoney(amt.value || '', cur());
         close();
-        navigate(`/wallet?customer=${c.id}${v > 0 ? `&amount=${formatDecimal(v, minor, { trim: true, group: false })}` : ''}`);
+        navigate(`/wallet?customer=${c.id}${v > 0 ? `&amount=${fmt(v)}` : ''}`);
       } }) : null,
     ), { title: isPay ? `دفعة من ${c.name}` : `دين على ${c.name}` });
     setTimeout(() => amt.focus(), 150);

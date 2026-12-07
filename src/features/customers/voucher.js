@@ -18,7 +18,7 @@ async function load(paymentId) {
   if (!r) return null;
   // الدفعة دخلت صندوقًا إضافيًا (خزنة، حساب بنك): اسمه بدل «تحويل»
   const box = r.methodName ? null : app.accounting.boxes().find((b) => b.id === r.payment.method_id);
-  const model = voucherModel({ payment: r.payment, customer: r.customer, shop: app.shop || {}, methodName: r.methodName || (box ? box.name : null), balanceAfter: r.balanceAfter });
+  const model = voucherModel({ payment: r.payment, customer: r.customer, shop: app.shop || {}, methodName: r.methodName || (box ? box.name : null), balanceAfter: r.balanceAfter, discount: r.discount, note: r.entry && !r.entry.cancelled ? r.entry.note : null });
   return { ...r, model, logoUrl: await app.media.logoUrl() };
 }
 

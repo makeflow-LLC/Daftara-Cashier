@@ -1,7 +1,7 @@
 // الزبائن على الجهاز. الرصيد لا يُحفظ أبدًا: مجموع قيود الزبون (دين +، دفعة −، مرتجع −).
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, VOID_PREFIX } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, VOID_PREFIX, DISCOUNT_NOTE } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid } from '../../core/ids.js';
 
@@ -18,14 +18,17 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
     const prefix = getContext().prefix;
     return formatInvoiceNumber(/^[A-Z]{1,3}$/.test(prefix || '') ? prefix : 'A', 'receipt', seq);
   }
-  async function writePayment(w, { customerId, amount, method_id, kind, session, entryAt = null, number = null }) {
+  const cleanNote = (v) => { const t = String(v ?? '').trim().slice(0, 80); return t && !t.startsWith(VOID_PREFIX) ? t : null; };
+  /** خصم الدفعة قيدٌ قبلها بجزء من الثانية: يظهر تحتها في الكشف، ورصيد السند بعده (الباقي بعد الدفعة والخصم). */
+  const discountAt = (iso) => new Date(Date.parse(iso) - 1).toISOString();
+  async function writePayment(w, { customerId, amount, method_id, kind, session, entryAt = null, number = null, note = null }) {
     const paymentId = uuid();
     await w.append('payments', {
       id: paymentId, customer_id: customerId, direction: 'in', method_id, method_kind: kind,
       amount, cash_session_id: kind === 'cash' && session ? session.id : null, note: 'دفعة من دين',
       number: number || await nextReceiptNumber(), // كل دفعة لها سند قبض برقم
     });
-    return w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -amount, payment_id: paymentId, ...(entryAt ? { created_at: entryAt } : {}) });
+    return w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -amount, payment_id: paymentId, note, ...(entryAt ? { created_at: entryAt } : {}) });
   }
   async function writeVoid(w, entry, session) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة — صحّحها بمرتجع من الفاتورة' });
@@ -107,11 +110,28 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
     remove(id) { return store.remove('customers', id); },
     restore(id) { return store.patch('customers', id, { deleted: false }); },
 
-    /** دفعة من الزبون: تنقص دينه، وتدخل الدرج إن كانت نقدًا. */
-    async recordPayment(customerId, amount, method = null) {
-      if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب مبلغ الدفعة' });
+    /**
+     * دفعة من الزبون: تنقص دينه، وتدخل الدرج إن كانت نقدًا.
+     * discount (اختياري): خصم يتركه له التاجر فيُقفل الدين — «عليه 2710، دفع 2700 وخصمت 10» — ينقص الدين ولا يدخل الصندوق.
+     * الخصم لا يتجاوز الباقي بعد الدفعة. دفعة 0 مع خصم = خصم وحده (يرجع قيد الخصم). note: ملاحظة على الدفعة.
+     */
+    async recordPayment(customerId, amount, method = null, { discount = 0, note = null } = {}) {
+      if (!Number.isSafeInteger(discount) || discount < 0) throw invalid({ discount: 'اكتب مبلغ الخصم' });
+      if (!Number.isSafeInteger(amount) || amount < 0 || (amount === 0 && !discount)) throw invalid({ amount: 'اكتب مبلغ الدفعة' });
+      if (discount) {
+        const balance = await repo.balance(customerId);
+        if (discount > balance - amount) throw invalid({ discount: balance - amount > 0 ? 'الخصم أكبر من الباقي بعد الدفعة' : 'لا باقٍ عليه بعد هذه الدفعة ليُخصم' });
+      }
+      const n = cleanNote(note);
       const session = await openSession();
-      return store.write((w) => writePayment(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session }));
+      return store.write(async (w) => {
+        const pay = amount ? await writePayment(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session, note: n }) : null;
+        const disc = discount ? await w.append('customer_entries', {
+          customer_id: customerId, type: 'adjustment', amount: -discount, note: amount ? DISCOUNT_NOTE : (n || DISCOUNT_NOTE),
+          ...(pay ? { created_at: discountAt(pay.created_at) } : {}),
+        }) : null;
+        return pay || disc;
+      });
     },
 
     /**
@@ -126,9 +146,12 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
         db.customer_entries.where('customer_id').equals(payment.customer_id).toArray(),
         payment.method_id ? db.payment_methods.get(payment.method_id) : null,
       ]);
-      const entry = ledgerView(entries).find((e) => e.payment_id === paymentId) || null;
+      const view = ledgerView(entries);
+      const entry = view.find((e) => e.payment_id === paymentId) || null;
+      // خصم مع الدفعة نفسها (قيده قبلها بجزء من الثانية) يظهر على السند
+      const disc = entry && !entry.cancelled ? view.find((e) => !e.cancelled && isDiscountEntry(e) && Date.parse(e.created_at) === Date.parse(entry.created_at) - 1) : null;
       return {
-        payment, customer: customer || null, methodName: method ? method.name : null, entry,
+        payment, customer: customer || null, methodName: method ? method.name : null, entry, discount: disc ? -disc.amount : 0,
         balanceAfter: entry && !entry.cancelled ? entry.balance : null, cancelled: !!(entry && entry.cancelled),
       };
     },
@@ -164,12 +187,13 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
             customerId: entry.customer_id, amount, method_id: orig ? orig.method_id : null,
             kind: orig && orig.method_kind === 'transfer' ? 'transfer' : 'cash', session, entryAt: entry.created_at,
             number: orig ? orig.number : null, // السند المعدَّل يحتفظ برقمه
+            note: note === null ? cleanNote(entry.note) : cleanNote(note),
           });
         }
         const sign = entry.amount < 0 ? -1 : 1;
         return w.append('customer_entries', {
           customer_id: entry.customer_id, type: entry.type, amount: sign * amount,
-          note: note === null ? entry.note : (String(note).trim() || null), created_at: entry.created_at,
+          note: note === null ? entry.note : (String(note).trim() || (isDiscountEntry(entry) ? DISCOUNT_NOTE : null)), created_at: entry.created_at,
         });
       });
     },

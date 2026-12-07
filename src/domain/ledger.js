@@ -5,10 +5,26 @@ import { formatMoney } from './currency.js';
 
 export const DEFAULT_COUNTRY_CODE = '970';
 
+// ---------- التصحيح: القيود لا تُعدَّل ولا تُحذف (لا يضيع أثر)، بل يُضاف قيد عكسي ----------
+// القيد العكسي ملاحظته «void:<رقم القيد الأصلي>». الرصيد = مجموع كل القيود كما هو دائمًا،
+// والعرض يُخفي القيد العكسي ويُظهر الأصلي «ملغى». إلغاء الإلغاء (تراجع) يعيد الأصلي.
+export const VOID_PREFIX = 'void:';
+export const isVoidEntry = (e) => typeof e.note === 'string' && e.note.startsWith(VOID_PREFIX);
+
 export const ENTRY_LABELS = Object.freeze({
   opening: 'رصيد سابق', sale_credit: 'بيع آجل', payment: 'دفعة', return_credit: 'مرتجع',
   adjustment: 'دين', import: 'رصيد من دفترة',
 });
+
+// ---------- الخصم على الدين: «عليه 2710، دفع 2700 وخصمت له 10» ----------
+// يُحفظ قيد adjustment بمبلغ سالب (ينقص الدين ولا يدخل الصندوق) — لا نوع جديد في الخادم.
+// الدين اليدوي موجب دائمًا، وقيد إلغائه ملاحظته void:… فالسالب غير العكسي خصمٌ دائمًا.
+export const DISCOUNT_NOTE = 'خصم';
+export const isDiscountEntry = (e) => e.type === 'adjustment' && e.amount < 0 && !e.invoice_id && !isVoidEntry(e);
+/** اسم القيد في الكشف. */
+export const entryLabel = (e) => (isDiscountEntry(e) ? 'خصم' : ENTRY_LABELS[e.type] || '');
+/** ملاحظة القيد للعرض: «خصم» وحدها لا تُكرَّر بجانب اسم القيد. */
+export const entryNote = (e) => (e.note && !(isDiscountEntry(e) && e.note === DISCOUNT_NOTE) ? e.note : null);
 
 export function balanceOf(entries) {
   return sum(entries, (e) => e.amount);
@@ -21,12 +37,6 @@ export function statement(entries) {
     .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
     .map((e) => { run += assertInt(e.amount, 'amount'); return { ...e, balance: run }; });
 }
-
-// ---------- التصحيح: القيود لا تُعدَّل ولا تُحذف (لا يضيع أثر)، بل يُضاف قيد عكسي ----------
-// القيد العكسي ملاحظته «void:<رقم القيد الأصلي>». الرصيد = مجموع كل القيود كما هو دائمًا،
-// والعرض يُخفي القيد العكسي ويُظهر الأصلي «ملغى». إلغاء الإلغاء (تراجع) يعيد الأصلي.
-export const VOID_PREFIX = 'void:';
-export const isVoidEntry = (e) => typeof e.note === 'string' && e.note.startsWith(VOID_PREFIX);
 
 /** أرقام القيود الملغاة فعلًا (قيد عكسي غير ملغى يشير إليها). */
 export function cancelledIds(entries) {
@@ -120,7 +130,8 @@ export function statementText({ shopName, customerName, entries, currency = 'ILS
   if (rows.length > shown.length) lines.push(`رصيد سابق: ${formatMoney(rows[rows.length - shown.length - 1].balance, currency)}`);
   for (const e of shown) {
     const sign = e.amount >= 0 ? '+' : '−';
-    lines.push(`${formatDate(e.created_at)}  ${ENTRY_LABELS[e.type] || ''}${e.note ? ` (${e.note})` : ''}  ${sign}${formatMoney(Math.abs(e.amount), currency, { symbol: false })}`);
+    const note = entryNote(e);
+    lines.push(`${formatDate(e.created_at)}  ${entryLabel(e)}${note ? ` (${note})` : ''}  ${sign}${formatMoney(Math.abs(e.amount), currency, { symbol: false })}`);
   }
   const bal = rows.length ? rows[rows.length - 1].balance : 0;
   lines.push(`الرصيد المستحق: ${formatMoney(bal, currency)}`);

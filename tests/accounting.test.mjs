@@ -28,6 +28,8 @@ import {
 import { formatInvoiceNumber, matchesInvoiceNumber } from '../src/domain/numbering.js';
 import { sessionSummary } from '../src/domain/cash.js';
 import { buildReport } from '../src/domain/reports.js';
+import { entryLabel, entryNote, isDiscountEntry, statementText } from '../src/domain/ledger.js';
+import { voucherModel } from '../src/domain/invoice.js';
 import { uuid } from '../src/core/ids.js';
 import { createSyncEngine } from '../src/sync/engine.js';
 import { HttpError } from '../src/sync/supabase.js';
@@ -691,4 +693,68 @@ test('purchase return: goods go back to the supplier, off the debt or for cash, 
   const cashBuy = await t.inventory.savePurchase({ lines: [purchaseLine(oil, { qty: 2000, unitCost: 2000 })], paid: 'cash' });
   const rr = await t.inventory.purchaseReturnable(cashBuy.invoice.id);
   await assert.rejects(t.inventory.returnPurchase(cashBuy.invoice.id, [{ line: rr.rows[0].line, qty: 1000 }], 'credit'), /بلا تاجر/);
+});
+
+// ---------- الخصم على الدين: «عليه 2710، دفع 2700 وخصمت له 10» ----------
+test('debt discount: pay less and forgive the rest — the debt closes, only the cash enters the drawer', async () => {
+  const t = await setup();
+  const c = await t.customers.create({ name: 'أبو سامي', phone: '0599123456' });
+  await t.customers.addDebt(c.id, 271000);
+  const entry = await t.customers.recordPayment(c.id, 270000, t.cashMethod, { discount: 1000, note: 'دفعة الشهر' });
+  const got = await t.customers.get(c.id);
+  assert.equal(got.balance, 0);
+  // الكشف: الدفعة فوق الخصم (الأحدث أولًا)، والخصم اسمه «خصم» ولا يحمل سندًا
+  assert.deepEqual(got.entries.map((e) => [entryLabel(e), e.amount, entryNote(e), e.balance]), [
+    ['دفعة', -270000, 'دفعة الشهر', 0], ['خصم', -1000, null, 270000], ['دين', 271000, null, 271000],
+  ]);
+  // السند: المستلم 2700، خصم 10، الرصيد قبل 2710، سُدّد الحساب
+  const r = await t.customers.receipt(entry.payment_id);
+  assert.deepEqual([r.discount, r.balanceAfter], [1000, 0]);
+  const m = voucherModel({ payment: r.payment, customer: r.customer, methodName: r.methodName, balanceAfter: r.balanceAfter, discount: r.discount, note: r.entry.note });
+  assert.deepEqual(m.totals.map((x) => [x.label, x.value.replace(/[^\d.]/g, '')]), [
+    ['المبلغ المستلم', '2700.00'], ['طريقة الدفع', ''], ['خصم', '10.00'], ['ملاحظة', ''], ['الرصيد قبل الدفعة', '2710.00'], ['الباقي', '0.00'],
+  ]);
+  assert.match(m.foot, /سُدّد/);
+  // الدفاتر: الدرج 2700 فقط، والخصم ينقص المبيعات، ولا شيء معلّق
+  const b = await t.accounting.books();
+  assertBalanced(b);
+  assert.equal(bal(b, 'ar'), 0);
+  assert.equal(bal(b, DRAWER), 270000);
+  assert.equal(bal(b, 'suspense'), 0);
+  assert.ok(b.entries.some((e) => /خصم على دين أبو سامي/.test(e.memo)));
+  // كشف واتساب يذكره «خصم»
+  assert.match(statementText({ shopName: 'م', customerName: c.name, entries: got.raw }), /خصم\s+−10\.00/);
+});
+
+test('debt discount: alone, capped at what is left, editable and removable', async () => {
+  const t = await setup();
+  const c = await t.customers.create({ name: 'زبون' });
+  await t.customers.addDebt(c.id, 5000);
+  // لا يتجاوز الباقي بعد الدفعة، ولا خصم بلا دين
+  await assert.rejects(t.customers.recordPayment(c.id, 4500, t.cashMethod, { discount: 600 }), (e) => !!e.errors.discount);
+  await assert.rejects(t.customers.recordPayment(c.id, 0, t.cashMethod), (e) => !!e.errors.amount);
+  await assert.rejects(t.customers.recordPayment(c.id, 0, t.cashMethod, { discount: -5 }), (e) => !!e.errors.discount);
+  // خصم وحده: لا دفعة ولا سند ولا شيء في الدرج
+  const d = await t.customers.recordPayment(c.id, 0, t.cashMethod, { discount: 500, note: 'جار' });
+  assert.ok(isDiscountEntry(d) && !d.payment_id);
+  assert.equal(await t.customers.balance(c.id), 4500);
+  assert.equal((await t.db.payments.toArray()).length, 0);
+  assert.equal((await t.customers.receipts()).length, 0);
+  // تعديله يبقيه خصمًا، وحذفه يعيد الدين
+  const view = (await t.customers.get(c.id)).entries.find((e) => e.id === d.id);
+  const d2 = await t.customers.editEntry(view, 800, '');
+  assert.ok(isDiscountEntry(d2));
+  assert.equal(d2.note, 'خصم');
+  assert.equal(await t.customers.balance(c.id), 4200);
+  await t.customers.voidEntry((await t.customers.get(c.id)).entries.find((e) => e.id === d2.id));
+  assert.equal(await t.customers.balance(c.id), 5000);
+  assert.ok((await t.customers.get(c.id)).entries.every((e) => e.cancelled || !isDiscountEntry(e)));
+  // تعديل دفعة لها ملاحظة يحتفظ بها
+  const p = await t.customers.recordPayment(c.id, 1000, t.cashMethod, { note: 'نصف الشهر' });
+  const p2 = await t.customers.editEntry((await t.customers.get(c.id)).entries.find((e) => e.id === p.id), 1200);
+  assert.equal(p2.note, 'نصف الشهر');
+  const b = await t.accounting.books();
+  assertBalanced(b);
+  assert.equal(bal(b, 'ar'), await t.customers.balance(c.id));
+  assert.equal(bal(b, 'suspense'), 0);
 });
