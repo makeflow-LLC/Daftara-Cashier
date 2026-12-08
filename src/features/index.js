@@ -13,6 +13,7 @@ import { renderCash } from './cash/cash.js';
 import { renderReports } from './reports/reports.js';
 import { renderDailyReport } from './reports/daily.js';
 import { renderTools, renderImport, renderPrices, renderLabels } from './tools/tools.js';
+import { renderMigrate } from './tools/migrate.js';
 import { renderInventory } from './inventory/hub.js';
 import { renderPurchase } from './inventory/purchase.js';
 import { renderSuppliers, renderSupplier } from './inventory/suppliers.js';
@@ -81,6 +82,7 @@ export const MODULES = [
     routes: [
       { path: '/tools', perm: 'products', tab: 'settings', chrome: false, render: renderTools },
       { path: '/tools/import', perm: 'products', write: true, chrome: false, render: renderImport },
+      { path: '/tools/migrate', perm: 'owner', write: true, chrome: false, render: renderMigrate },
       { path: '/tools/prices', perm: 'products', write: true, chrome: false, render: renderPrices },
       { path: '/tools/labels', perm: 'products', chrome: false, render: renderLabels },
     ],
