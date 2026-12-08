@@ -38,7 +38,7 @@ const SHOTS = [
   { name: 'sale-receipt', path: '/sale', before: cart, steps: [{ click: '.paybar .btn-primary' }, { click: '.sheet .pay-method' }] },
   { name: 'returns', path: '/sale/returns' }, { name: 'invoices', path: '/invoices' }, { name: 'wallets', path: '/settings/wallets' },
   { name: 'offers', path: '/offers' }, { name: 'products', path: '/products' }, { name: 'product-form', path: '/products/edit?id={product}' },
-  { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' },
+  { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' }, { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
   { name: 'customers', path: '/customers' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },

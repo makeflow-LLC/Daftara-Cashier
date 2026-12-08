@@ -22,7 +22,7 @@ const cur = () => app.shop?.base_currency || 'ILS';
 const today = () => new Date().toLocaleDateString('en-CA');
 const FONT = '"Noto Naskh Arabic","Noto Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif';
 
-function pickFile(accept) {
+export function pickFile(accept) {
   return new Promise((resolve) => {
     const f = h('input', { type: 'file', accept, style: { display: 'none' } });
     f.addEventListener('change', () => { const file = f.files && f.files[0]; f.remove(); resolve(file || null); });
@@ -43,8 +43,11 @@ function loadXlsx() {
 export function renderTools(el) {
   const go = (p) => () => navigate(p);
   el.append(header('أدوات', { back: true }), h('div', { class: 'page cols-2' },
+    // النقل من برنامج آخر: لصاحب المحل (ينقل أصنافًا وأرصدة زبائن وموردين معًا)
+    app.staff && !app.user?.owner ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الانتقال من برنامج آخر'), h('div', { class: 'list' },
+      row({ icon: 'swap', title: 'النقل من الأصيل الذهبي', sub: 'أصنافك وزبائنك ومورّدوك بأرصدتهم، من ملف Excel يصدّره الأصيل', onclick: go('/tools/migrate') }))),
     h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الأصناف'), h('div', { class: 'list' },
-      row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ملف ‎.xlsx أو CSV — تختار أي عمود هو الاسم والسعر', onclick: go('/tools/import') }),
+      row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ملف ‎.xlsx أو ‎.xls أو CSV — تختار أي عمود هو الاسم والسعر', onclick: go('/tools/import') }),
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),
       app.feature('labels') ? row({ icon: 'scan', title: 'ملصقات الباركود', sub: 'ورقة A4 للطباعة للأصناف بلا باركود', onclick: go('/tools/labels') }) : null,
       row({ icon: 'receipt', title: 'تصدير الأصناف إلى Excel', sub: 'كل الأصناف بأسعارها ومخزونها', onclick: exportProducts }))),
@@ -107,7 +110,7 @@ export function renderImport(el) {
   let update = true; // الموجود (نفس الباركود أو نفس الاسم): حدّث سعره بدل تخطيه
 
   function start() {
-    fill(body, emptyState('clipboard', 'اختر ملف الأصناف', 'ملف Excel (‎.xlsx) أو CSV، كل صنف في سطر. يكفي عمود الاسم وعمود سعر البيع.',
+    fill(body, emptyState('clipboard', 'اختر ملف الأصناف', 'ملف Excel (‎.xlsx أو ‎.xls) أو CSV، كل صنف في سطر. يكفي عمود الاسم وعمود سعر البيع.',
       button('اختر الملف', { icon: 'clipboard', onclick: choose })),
       h('div', { class: 'list section' },
         row({ icon: 'receipt', title: 'نزّل نموذج Excel جاهز', sub: 'املأه بأصنافك ثم استورده هنا', onclick: template }),
@@ -123,7 +126,7 @@ export function renderImport(el) {
     } catch (e) { console.error(e); feedback.error(); toast('تعذّر تجهيز النموذج', { kind: 'error' }); }
   }
   async function choose() {
-    const file = await pickFile('.xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const file = await pickFile('.xlsx,.xls,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     if (!file) return;
     try {
       rows = readTable(new Uint8Array(await file.arrayBuffer()), file.name);

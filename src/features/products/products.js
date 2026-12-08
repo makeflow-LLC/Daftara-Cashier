@@ -67,7 +67,8 @@ export function renderProducts(el) {
     shown = 0;
     fill(list);
     if (!all.length) {
-      fill(body, emptyState('box', 'لا أصناف بعد', 'أسرع طريقة: «إضافة سريعة بالمسح» — امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.'));
+      fill(body, emptyState('box', 'لا أصناف بعد', 'أسرع طريقة: «إضافة سريعة بالمسح» — امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
+        !app.staff || app.user?.owner ? button('انقل أصنافك من الأصيل الذهبي', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/migrate?kind=items') }) : null));
       return;
     }
     if (!filtered.length) {

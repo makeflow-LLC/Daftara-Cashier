@@ -29,6 +29,7 @@ import { createExpenseRepo } from '../features/expenses/repo.js';
 import { createPayroll } from './payroll.js';
 import { createChat } from './chat.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
+import { createMigrateRepo } from '../features/tools/migrate-repo.js';
 import { createRaff } from './raff.js';
 
 const clock = makeClock();
@@ -156,6 +157,7 @@ export const app = {
     app.reminders = createReminders(app, { toast: (...a) => bus.emit('toast', a), emit: () => bus.emit('reminders', app.reminders.due) });
     app.dues = createDues(app, { toast: (...a) => bus.emit('toast', a), emit: () => bus.emit('dues') });
     app.payroll = createPayroll(app, { toast: (...a) => bus.emit('toast', a) });
+    app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
     app.raff = createRaff(app, { toast: (...a) => bus.emit('toast', a) });
     bus.on('data', async (e) => {

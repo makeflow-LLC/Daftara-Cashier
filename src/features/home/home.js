@@ -90,7 +90,12 @@ export function renderHome(el) {
       ...steps.map((st, i) => h('button', { class: `guide-step ${st.done ? 'done' : ''} ${i === next ? 'next' : ''}`, type: 'button', onclick: () => navigate(st.go) },
         h('span', { class: 'guide-dot' }, st.done ? icon('check', 18) : h('span', { class: 'num' }, String(i + 1))),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, st.title), h('span', { class: 'row-sub' }, st.sub)),
-        st.done ? null : icon('chevron', 20)))));
+        st.done ? null : icon('chevron', 20))),
+      // صاحب محل قادم من برنامج آخر: لا يكتب أصنافه وديونه من جديد
+      !app.staff || app.user?.owner ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/tools/migrate') },
+        h('span', { class: 'guide-dot' }, icon('swap', 18)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'بياناتك على الأصيل الذهبي؟'), h('span', { class: 'row-sub' }, 'انقل أصنافك وزبائنك ومورّديك من ملف Excel')),
+        icon('chevron', 20)) : null));
   }
 
   async function paint() {

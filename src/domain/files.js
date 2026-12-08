@@ -185,10 +185,260 @@ export function parseCsv(text) {
   return rows;
 }
 
-/** يقرأ ملف جدول من بايتاته واسمه: xlsx أو csv. */
+// ---------- النصوص: الترميز ----------
+/**
+ * بايتات ملف نصي ← نص. ملفات البرامج القديمة على ويندوز العربي تُحفظ بترميز Windows-1256 لا UTF-8:
+ * نقرأ علامة الترميز (BOM) إن وُجدت، ثم UTF-8 إن صحّ، وإلا Windows-1256.
+ */
+export function decodeText(bytes, hint = '') {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new TextDecoder().decode(bytes.subarray(3));
+  if (hint) { try { return new TextDecoder(hint).decode(bytes); } catch { /* ترميز لا يعرفه المتصفح */ } }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return decodeAnsi(bytes); }
+}
+/** نص من بايت واحد لكل حرف، كما يكتبه ويندوز العربي (1256). */
+function decodeAnsi(bytes, codepage = 1256) {
+  let ascii = true;
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] > 127) { ascii = false; break; }
+  if (ascii) return bytes.length < 8192 ? String.fromCharCode.apply(null, bytes) : new TextDecoder().decode(bytes);
+  // 1252 (اللاتيني) هو ما تكتبه برامج كثيرة في رأس الملف وهي تحفظ العربية: نقرؤه عربيًا
+  const name = codepage === 65001 ? 'utf-8' : codepage >= 1250 && codepage <= 1258 && codepage !== 1252 ? `windows-${codepage}` : 'windows-1256';
+  try { return new TextDecoder(name).decode(bytes); } catch { return new TextDecoder().decode(bytes); }
+}
+
+// ---------- xls (Excel 97-2003 وما قبله): حاوية OLE2 فيها سجلات BIFF ----------
+/** يستخرج دفق المصنّف (Workbook أو Book) من حاوية OLE2. */
+function oleWorkbook(buf) {
+  const bad = () => new Error('تعذّرت قراءة ملف ‎.xls — افتحه في Excel واحفظه بصيغة ‎.xlsx ثم أعد المحاولة');
+  if (buf.length < 512) throw bad();
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const ssz = 1 << dv.getUint16(0x1e, true), mssz = 1 << dv.getUint16(0x20, true);
+  if (ssz !== 512 && ssz !== 4096) throw bad();
+  const sector = (n) => { const o = (n + 1) * ssz; if (o >= buf.length) throw bad(); return buf.subarray(o, Math.min(o + ssz, buf.length)); };
+  const u32s = (s) => { const d = new DataView(s.buffer, s.byteOffset, s.byteLength); const a = []; for (let i = 0; i + 4 <= s.length; i += 4) a.push(d.getUint32(i, true)); return a; };
+  // DIFAT: أول 109 في الرأس، والباقي في قطاعات متسلسلة
+  const difat = [];
+  for (let i = 0; i < 109; i++) difat.push(dv.getUint32(0x4c + i * 4, true));
+  let ds = dv.getUint32(0x44, true);
+  for (let guard = 0; ds < 0xfffffffa && guard < 10000; guard++) { const a = u32s(sector(ds)); ds = a.pop(); difat.push(...a); }
+  const fat = [];
+  for (const s of difat) if (s < 0xfffffffa) fat.push(...u32s(sector(s)));
+  const chain = (start, size = null) => {
+    const parts = [];
+    let n = start, total = 0;
+    for (let guard = 0; n < 0xfffffffa && guard <= fat.length; guard++) { const s = sector(n); parts.push(s); total += s.length; n = fat[n]; if (n === undefined) throw bad(); }
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return size === null ? out : out.subarray(0, Math.min(size, out.length));
+  };
+  const dir = chain(dv.getUint32(0x30, true));
+  const dd = new DataView(dir.buffer, dir.byteOffset, dir.byteLength);
+  const entries = [];
+  for (let o = 0; o + 128 <= dir.length; o += 128) {
+    const nl = dd.getUint16(o + 0x40, true);
+    if (!nl || nl > 64) continue;
+    let name = '';
+    for (let i = 0; i < nl - 2; i += 2) name += String.fromCharCode(dd.getUint16(o + i, true));
+    entries.push({ name, type: dir[o + 0x42], start: dd.getUint32(o + 0x74, true), size: dd.getUint32(o + 0x78, true) });
+  }
+  const root = entries.find((e) => e.type === 5);
+  const wb = entries.find((e) => e.type === 2 && /^workbook$/i.test(e.name)) || entries.find((e) => e.type === 2 && /^book$/i.test(e.name));
+  if (!wb) throw bad();
+  if (wb.size >= dv.getUint32(0x38, true) || !root) return chain(wb.start, wb.size);
+  // دفق صغير (أقل من 4096 بايتًا): يسكن في «الدفق المصغّر» داخل الجذر
+  const mini = chain(root.start, root.size);
+  const mfat = u32s(chain(dv.getUint32(0x3c, true)));
+  const out = new Uint8Array(wb.size);
+  let n = wb.start, o = 0;
+  for (let guard = 0; n < 0xfffffffa && o < wb.size && guard <= mfat.length; guard++) {
+    out.set(mini.subarray(n * mssz, Math.min(n * mssz + mssz, mini.length)).subarray(0, wb.size - o), o);
+    o += mssz; n = mfat[n];
+  }
+  return out;
+}
+
+/** رقم Excel ← نص بلا ضجيج الكسور الثنائية (0.1 + 0.2). */
+function numText(v) {
+  if (!Number.isFinite(v)) return '';
+  if (Number.isInteger(v)) return Math.abs(v) < 1e21 ? String(v) : v.toLocaleString('en-US', { useGrouping: false });
+  return String(Number(v.toPrecision(15)));
+}
+function rkValue(rk) {
+  let v;
+  if (rk & 2) v = rk >> 2;
+  else { const b = new DataView(new ArrayBuffer(8)); b.setUint32(4, rk & 0xfffffffc, true); v = b.getFloat64(0, true); }
+  return rk & 1 ? v / 100 : v;
+}
+
+/** سجلات BIFF (أي إصدار: 2 إلى 8) ← صفوف أول ورقة فيها بيانات. */
+export function readBiff(wb) {
+  const dv = new DataView(wb.buffer, wb.byteOffset, wb.byteLength);
+  const recs = [];
+  for (let p = 0; p + 4 <= wb.length;) {
+    const id = dv.getUint16(p, true), len = dv.getUint16(p + 2, true);
+    if (p + 4 + len > wb.length) break;
+    recs.push({ id, o: p + 4, len });
+    p += 4 + len;
+  }
+  let biff8 = false, biff2 = false, codepage = 1256;
+  const sst = [];
+  const sheets = [];
+  let cur = null;
+  const set = (r, c, v) => { if (!cur || v === '' || r > 1048575 || c > 16383) return; (cur[r] || (cur[r] = []))[c] = v; };
+  const bytesText = (o, n) => decodeAnsi(wb.subarray(o, o + n), codepage);
+  // نص BIFF8: عدد الحروف، ثم بايت خصائص (16 بت؟ منسّق؟ صوتيات؟)، ثم الحروف
+  const uniText = (o, cch) => {
+    const fl = wb[o]; let p = o + 1;
+    if (fl & 8) p += 2;
+    if (fl & 4) p += 4;
+    if (fl & 1) { let s = ''; for (let i = 0; i < cch; i++) s += String.fromCharCode(dv.getUint16(p + i * 2, true)); return s; }
+    let s = ''; for (let i = 0; i < cch; i++) s += String.fromCharCode(wb[p + i]); return s;
+  };
+  for (let i = 0; i < recs.length; i++) {
+    const { id, o, len } = recs[i];
+    switch (id) {
+      case 0x0009: case 0x0209: case 0x0409: cur = []; sheets.push(cur); biff8 = false; biff2 = id === 0x0009; break; // BIFF2-4: ورقة واحدة
+      case 0x0809: { // BOF: بداية المصنّف أو ورقة
+        const ver = dv.getUint16(o, true), dt = dv.getUint16(o + 2, true);
+        if (dt === 0x0005) biff8 = ver >= 0x0600;
+        if (dt === 0x0010) { cur = []; sheets.push(cur); } else cur = null;
+        break;
+      }
+      case 0x0042: codepage = dv.getUint16(o, true); break;
+      case 0x00fc: { // SST: جدول النصوص المشتركة، يمتد على سجلات CONTINUE
+        const chunks = [[o, o + len]];
+        while (i + 1 < recs.length && recs[i + 1].id === 0x003c) { i++; chunks.push([recs[i].o, recs[i].o + recs[i].len]); }
+        let ci = 0, p = o + 8;
+        const next = () => { ci++; if (ci >= chunks.length) return false; p = chunks[ci][0]; return true; };
+        const room = () => chunks[ci][1] - p;
+        const skip = (n) => { while (n > 0) { const k = Math.min(n, room()); p += k; n -= k; if (n > 0 && !next()) return; } };
+        const total = dv.getUint32(o + 4, true);
+        for (let k = 0; k < total; k++) {
+          if (room() <= 0 && !next()) break;
+          if (room() < 3) break;
+          let cch = dv.getUint16(p, true);
+          const fl = wb[p + 2]; p += 3;
+          let wide = fl & 1, runs = 0, ext = 0;
+          if (fl & 8) { runs = dv.getUint16(p, true); p += 2; }
+          if (fl & 4) { ext = dv.getUint32(p, true); p += 4; }
+          let s = '';
+          while (cch > 0) {
+            if (room() <= 0) { if (!next()) break; wide = wb[p] & 1; p += 1; } // السجل التالي يعيد ذكر عرض الحرف
+            const n = Math.min(cch, wide ? room() >> 1 : room());
+            if (n <= 0) break;
+            if (wide) for (let j = 0; j < n; j++) s += String.fromCharCode(dv.getUint16(p + j * 2, true));
+            else for (let j = 0; j < n; j++) s += String.fromCharCode(wb[p + j]);
+            p += wide ? n * 2 : n; cch -= n;
+          }
+          sst.push(s);
+          skip(runs * 4 + ext);
+        }
+        break;
+      }
+      case 0x00fd: set(dv.getUint16(o, true), dv.getUint16(o + 2, true), (sst[dv.getUint32(o + 6, true)] ?? '').trim()); break; // LABELSST
+      case 0x0204: case 0x00d6: { // LABEL / RSTRING
+        const cch = dv.getUint16(o + 6, true);
+        set(dv.getUint16(o, true), dv.getUint16(o + 2, true), (biff8 ? uniText(o + 8, cch) : bytesText(o + 8, Math.min(cch, len - 8))).trim());
+        break;
+      }
+      case 0x0004: set(dv.getUint16(o, true), dv.getUint16(o + 2, true), bytesText(o + 8, Math.min(wb[o + 7], len - 8)).trim()); break; // LABEL (BIFF2)
+      case 0x0203: set(dv.getUint16(o, true), dv.getUint16(o + 2, true), numText(dv.getFloat64(o + 6, true))); break; // NUMBER
+      case 0x0003: set(dv.getUint16(o, true), dv.getUint16(o + 2, true), numText(dv.getFloat64(o + 7, true))); break; // NUMBER (BIFF2)
+      case 0x0002: set(dv.getUint16(o, true), dv.getUint16(o + 2, true), String(dv.getUint16(o + 7, true))); break; // INTEGER (BIFF2)
+      case 0x027e: set(dv.getUint16(o, true), dv.getUint16(o + 2, true), numText(rkValue(dv.getInt32(o + 6, true)))); break; // RK
+      case 0x00bd: { // MULRK: عدة أرقام في صف واحد
+        const r = dv.getUint16(o, true), c0 = dv.getUint16(o + 2, true);
+        for (let p = o + 4, c = c0; p + 6 <= o + len - 2; p += 6, c++) set(r, c, numText(rkValue(dv.getInt32(p + 2, true))));
+        break;
+      }
+      case 0x0006: case 0x0206: case 0x0406: { // FORMULA: القيمة المحسوبة المحفوظة
+        const r = dv.getUint16(o, true), c = dv.getUint16(o + 2, true);
+        const vo = biff2 ? o + 7 : o + 6;
+        if (dv.getUint16(vo + 6, true) !== 0xffff) { set(r, c, numText(dv.getFloat64(vo, true))); break; }
+        if (wb[vo] !== 0) break; // منطقي أو خطأ أو فارغ
+        // النتيجة نص: في سجل STRING بعده (قد يسبقه سجل صيغة مشتركة)
+        for (let k = i + 1; k < recs.length && k <= i + 3; k++) {
+          const n = recs[k];
+          if (n.id === 0x0007) set(r, c, bytesText(n.o + 1, Math.min(wb[n.o], n.len - 1)).trim());
+          else if (n.id === 0x0207) { const cch = dv.getUint16(n.o, true); set(r, c, (biff8 ? uniText(n.o + 2, cch) : bytesText(n.o + 2, Math.min(cch, n.len - 2))).trim()); }
+          else continue;
+          break;
+        }
+        break;
+      }
+      default:
+    }
+  }
+  const sheet = sheets.find((s) => s.length) || [];
+  const rows = [];
+  for (const r of sheet) {
+    if (!r) continue;
+    const row = Array.from(r, (c) => c ?? '');
+    if (row.some((c) => c !== '')) rows.push(row);
+  }
+  return rows;
+}
+/** ملف ‎.xls ← صفوف أول ورقة فيها بيانات. */
+export function readXls(buf) {
+  return readBiff(oleWorkbook(buf));
+}
+
+// ---------- جدول HTML و XML (ما تحفظه البرامج القديمة باسم Excel) ----------
+const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+function htmlText(s) {
+  return s.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&#x([0-9a-f]+);/gi, (_, x) => String.fromCodePoint(parseInt(x, 16)))
+    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m)
+    .replace(/[ \s]+/g, ' ').trim();
+}
+/** كل صفوف الجداول في صفحة HTML بترتيبها (الخلية الممتدة colspan تترك أعمدتها فارغة فتبقى الأعمدة متحاذية). */
+export function readHtmlTable(html) {
+  const rows = [];
+  for (const rm of html.matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<tr\b|<\/tr>|<\/table>|$)/gi)) {
+    const row = [];
+    for (const cm of rm[1].matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)(?=<t[dh]\b|<\/t[dh]>|$)/gi)) {
+      row.push(htmlText(cm[2]));
+      const span = /\bcolspan\s*=\s*["']?(\d+)/i.exec(cm[1]);
+      for (let i = 1; i < Math.min(Number(span?.[1] || 1), 50); i++) row.push('');
+    }
+    if (row.some((c) => c !== '')) rows.push(row);
+  }
+  return rows;
+}
+/** «جدول XML 2003» (SpreadsheetML): أول ورقة. */
+export function readSpreadsheetXml(xml) {
+  const sheet = /<(?:\w+:)?Worksheet\b[\s\S]*?<\/(?:\w+:)?Worksheet>/i.exec(xml);
+  const rows = [];
+  for (const rm of (sheet ? sheet[0] : xml).matchAll(/<(?:\w+:)?Row\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Row>/gi)) {
+    const row = [];
+    for (const cm of rm[1].matchAll(/<(?:\w+:)?Cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?Cell>)/gi)) {
+      const at = /\bss:Index="(\d+)"/i.exec(cm[1]);
+      if (at) while (row.length < Number(at[1]) - 1) row.push('');
+      const d = /<(?:\w+:)?Data\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Data>/i.exec(cm[2] || '');
+      row.push(d ? htmlText(d[1]) : '');
+    }
+    if (row.some((c) => c !== '')) rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * يقرأ ملف جدول من بايتاته: xlsx، xls القديم (97-2003 وما قبله)، جدول HTML أو XML محفوظ باسم Excel،
+ * أو نص مفصول (CSV / tab) بترميز UTF-8 أو Windows-1256.
+ */
 export function readTable(bytes, fileName = '') {
   const isZip = bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (isZip) return readXlsx(bytes);
-  if (/\.xls$/i.test(fileName)) throw new Error('ملف ‎.xls القديم غير مدعوم — احفظه من Excel بصيغة ‎.xlsx أو CSV');
-  return parseCsv(new TextDecoder().decode(bytes));
+  if (bytes.length > 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return readXls(bytes);
+  if (/\.xls$/i.test(fileName) && bytes.length > 1 && bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('تعذّرت قراءة ملف ‎.xls — افتحه في Excel واحفظه بصيغة ‎.xlsx ثم أعد المحاولة');
+  // BIFF بلا حاوية (Excel 2 إلى 4، وما تكتبه برامج قديمة مباشرة): يبدأ بسجل BOF
+  if (bytes.length > 8 && bytes[0] === 0x09 && [0x00, 0x02, 0x04, 0x08].includes(bytes[1]) && bytes[3] === 0 && bytes[2] >= 4 && bytes[2] <= 16) return readBiff(bytes);
+  const head = decodeAnsi(bytes.subarray(0, 2048)).toLowerCase();
+  const charset = /charset\s*=\s*["']?([\w-]+)/.exec(head) || /encoding\s*=\s*["']([\w-]+)/.exec(head);
+  const text = decodeText(bytes, charset ? charset[1] : '');
+  if (/<(?:\w+:)?worksheet\b/i.test(text) && /<(?:\w+:)?row\b/i.test(text)) return readSpreadsheetXml(text);
+  if (/<table\b/i.test(text) || /<tr\b[\s\S]*<td\b/i.test(text)) return readHtmlTable(text);
+  return parseCsv(text);
 }

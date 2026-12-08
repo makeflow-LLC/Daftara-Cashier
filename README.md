@@ -133,6 +133,34 @@ Nothing else needs to change.
   update with preview and undo (price history batch), A4 label sheets (3×8) as multi-page PDF,
   backup and restore (`src/core/backup.js`; images are not included).
 
+## Moving from Al-Aseel (الأصيل الذهبي) (1.16.0)
+
+Shops that come from the «الأصيل الذهبي» accounting program (Castle Soft) move their data through the files
+Al-Aseel itself exports (any index or report → right-click → «تصدير إلى Excel»). No access to its database.
+
+- `src/domain/files.js` — `readTable(bytes, fileName)` picks the reader by content, not by extension: xlsx,
+  legacy `.xls` (`readXls`: OLE2 container with FAT/DIFAT/mini-stream, then `readBiff` for BIFF8/BIFF5 and raw
+  BIFF2–4 streams, shared strings across CONTINUE records, RK/MULRK/formula results), HTML tables saved as
+  `.xls` (`readHtmlTable`), SpreadsheetML (`readSpreadsheetXml`) and CSV/TSV. Text is decoded as UTF-8,
+  UTF-16 (BOM) or Windows-1256 (`decodeText`, `decodeAnsi`).
+- `src/domain/migrate.js` — pure: finds the header row inside a report (titles above, two-line headers, repeated
+  page headers, total rows), maps columns by Al-Aseel wording (`ITEM_FIELDS`, `PARTY_FIELDS`, `guessMapping`),
+  `rowsToItems` (group rows become categories, code as barcode when asked), `rowsToParties` (balance from a
+  balance column, debit/credit columns or a مدين/دائن word; a positive balance is always a debt: the customer
+  owes the shop, the shop owes the supplier), `planItems` / `planParties` (what a re-import adds, changes, keeps).
+- `src/features/tools/migrate-repo.js` — `app.migrate`: writes in chunks of 100 through `store.write`. Quantities
+  become `opening` movements and balances `opening` entries (note «نقل من الأصيل»), so the books post them
+  against capital and nothing reaches profit. Re-import matches by barcode then name (customers by the saved
+  `external_ref` then name, suppliers by name) and never touches a record the shop already used; the difference is posted, the
+  history is never rewritten. `undo(kind)` reverses the last batch (negative `opening` movements, `void:`
+  entries, soft delete) and skips anything used since.
+- `src/features/tools/migrate.js` — `/tools/migrate` (owner only): three stations (items, customers, suppliers),
+  each with export instructions, a summary to compare with Al-Aseel before saving, column selects, and undo.
+  Deep link `?kind=items|customer|supplier`.
+- `tests/migrate.test.mjs` with real BIFF8 files in `tests/fixtures/`. The column wording comes from Al-Aseel's
+  terminology, not from a customer's export: when a real file is misread, add its header words to the `hints`
+  in `domain/migrate.js` and a case to the test.
+
 ## Usability pass
 
 - Navigation: «المزيد» is a hub of large colored tiles (reports, invoices, drawer, inventory, suppliers,
