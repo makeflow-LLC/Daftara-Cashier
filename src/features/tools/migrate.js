@@ -220,7 +220,7 @@ export async function renderMigrate(el, params = {}) {
       } }, h('option', { value: '-1', selected: info.headerRow < 0 }, 'بلا عناوين'),
       ...file.rows.slice(0, 25).map((r, i) => h('option', { value: String(i), selected: info.headerRow === i }, `السطر ${i + 1}: ${r.filter((x) => x !== '').slice(0, 4).join(' | ').slice(0, 40)}`)));
       fill(body,
-        h('p', { class: 'muted' }, `${file.name} — ${Number(Math.max(0, file.rows.length - info.dataStart)).toLocaleString('en-US')} سطر.`),
+        h('p', { class: 'muted' }, h('bdi', null, file.name), ` — ${Number(Math.max(0, file.rows.length - info.dataStart)).toLocaleString('en-US')} سطر.`),
         summary,
         h('h2', { class: 'section-title' }, info.headerRow >= 0 ? 'الأعمدة كما فهمناها — صحّح ما أخطأنا فيه' : 'لم نجد سطر عناوين — اختر عمود كل حقل'),
         ...shown.map(select),
