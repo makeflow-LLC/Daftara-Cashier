@@ -43,7 +43,14 @@ export function createSaleRepo({ db, store, getContext, clock }) {
       invoice.customer_id ? db.customer_entries.where('customer_id').equals(invoice.customer_id).toArray() : [],
       returnsOf(invoiceId),
     ]);
-    return { invoice, lines: lines.sort((a, b) => (a.position || 0) - (b.position || 0)), payments, entries: entries.filter((e) => e.invoice_id === invoiceId), returns };
+    return {
+      invoice, lines: lines.sort((a, b) => (a.position || 0) - (b.position || 0)), payments, entries: entries.filter((e) => e.invoice_id === invoiceId), returns,
+      backdated: !!(await backdatedLog(invoiceId)),
+    };
+  }
+  /** سطر «أُدخلت بتاريخ قديم» في سجل العمليات لهذه الفاتورة، أو null. */
+  async function backdatedLog(invoiceId) {
+    return (await db.audit_log.toArray()).find((a) => a.action === 'invoice_backdated' && a.entity === 'invoice' && a.entity_id === invoiceId) || null;
   }
   async function returnsOf(invoiceId) {
     return (await db.invoices.where('type').equals('sale_return').toArray()).filter((r) => r.original_invoice_id === invoiceId && !r.deleted && r.status !== 'void');
@@ -56,7 +63,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
   }
   /** داخل معاملة: الحركات العكسية + الفاتورة تصير ملغاة + سطر في سجل العمليات (من ومتى). */
   async function writeVoid(w, d, { now, cashSessionId, action }) {
-    const v = buildVoid(d, { newId: uuid, now, cashSessionId });
+    const v = buildVoid(d, { newId: uuid, now, cashSessionId, at: d.backdated ? d.invoice.created_at : null });
     for (const p of v.payments) await w.append('payments', p);
     for (const m of v.movements) await w.append('movements', m);
     for (const e of v.customerEntries) await w.append('customer_entries', e);
@@ -81,6 +88,9 @@ export function createSaleRepo({ db, store, getContext, clock }) {
       const ctx = getContext();
       const cashSessionId = await openSessionId();
       const old = sale.replaces ? await voidable(sale.replaces) : null;
+      // فاتورة قديمة: sale.at (ISO قبل اليوم). تعديل فاتورة قديمة يبقى بتاريخها.
+      const at = old ? (old.backdated ? old.invoice.created_at : null) : sale.at || null;
+      if (at && !(at < new Date(new Date(clock()).setHours(0, 0, 0, 0)).toISOString())) throw new Error('تاريخ الفاتورة القديمة قبل اليوم');
       return store.write(async (w) => {
         const now = clock();
         if (old) await writeVoid(w, old, { now, cashSessionId, action: 'invoice_edit' });
@@ -88,9 +98,15 @@ export function createSaleRepo({ db, store, getContext, clock }) {
         const r = buildSale(sale, {
           newId: uuid, now, prefix: ctx.prefix || 'A', seq,
           currency: sale.currency || (old ? old.invoice.currency : 'ILS'), cashSessionId, deviceId: ctx.deviceId,
-          replaces: old ? old.invoice : null,
+          replaces: old ? old.invoice : null, at,
         });
         await writeAll(w, r);
+        if (at) {
+          await w.append('audit_log', {
+            user_id: w.ctx.userId ?? null, action: 'invoice_backdated', entity: 'invoice', entity_id: r.invoice.id,
+            data: { number: r.invoice.number, total: r.invoice.total, at }, created_at: now,
+          });
+        }
         await db.meta.delete('cart:current');
         return { invoice: r.invoice, change: r.change, profit: r.profit };
       });
@@ -102,7 +118,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
       const d = await invoiceData(invoiceId);
       const problem = voidProblem(d.invoice, d.returns);
       if (problem) return { problem, invoice: d.invoice, lines: d.lines, refund: 0, credit: 0 };
-      const v = buildVoid(d, { newId: uuid, now: clock(), cashSessionId: null });
+      const v = buildVoid(d, { newId: uuid, now: clock(), cashSessionId: null, at: d.backdated ? d.invoice.created_at : null });
       return { problem: null, invoice: d.invoice, lines: d.lines, refund: v.refund, credit: v.credit };
     },
     /** يلغي فاتورة بيع: البضاعة ترجع، ما دُفع يخرج من الصندوق، ودين الزبون ينزل. يرجع { invoice, refund, credit }. */
@@ -113,7 +129,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
     },
     /** من ألغى الفاتورة أو عدّلها ومتى (من سجل العمليات): { action, user_id, created_at } أو null. */
     async voidInfo(invoiceId) {
-      const rows = (await db.audit_log.toArray()).filter((a) => a.entity === 'invoice' && a.entity_id === invoiceId);
+      const rows = (await db.audit_log.toArray()).filter((a) => a.entity === 'invoice' && a.entity_id === invoiceId && a.action !== 'invoice_backdated');
       return rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] || null;
     },
 
@@ -139,6 +155,12 @@ export function createSaleRepo({ db, store, getContext, clock }) {
       return (await db.invoices.orderBy('created_at').reverse().limit(limit * 3).toArray())
         .filter((i) => i.type === 'sale' && !i.deleted && i.status !== 'void').slice(0, limit);
     },
+    /** فاتورة أُدخلت بتاريخ قديم: { at, entered: متى أُدخلت, user_id } أو null. */
+    async backdated(invoiceId) {
+      const a = await backdatedLog(invoiceId);
+      return a ? { at: a.data?.at || null, entered: a.created_at, user_id: a.user_id ?? null } : null;
+    },
+
     async invoice(id) {
       const inv = await db.invoices.get(id);
       if (!inv) return null;

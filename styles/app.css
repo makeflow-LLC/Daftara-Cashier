@@ -1475,3 +1475,10 @@ select.input{appearance:auto;min-height:48px}
 .migrate-more[open] summary{margin-bottom:var(--space-2)}
 .migrate-foot{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-2);padding-bottom:96px}
 .guide-migrate .guide-dot{background:var(--blue-100);color:var(--blue-700)}
+
+/* فاتورة قديمة بتاريخها (ورقة الدفع) */
+.pay-date-link{display:inline-flex;align-items:center;gap:4px;margin-bottom:var(--space-3);font-size:.9rem}
+.pay-date{border:1px dashed var(--neutral-300);border-radius:var(--radius-md);padding:var(--space-3);margin-bottom:var(--space-3)}
+.pay-date.on{border-style:solid;border-color:var(--warn-500);background:var(--warn-100);color:var(--warn-800)}
+.pay-date .field{margin-bottom:var(--space-2)}
+.pay-date p{margin:0 0 var(--space-2)}

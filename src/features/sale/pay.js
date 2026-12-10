@@ -6,13 +6,16 @@ import { icon } from '../../ui/icons.js';
 import { button, money, input, field } from '../../ui/components.js';
 import { openSheet, toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { paymentSummary, validatePayment } from '../../domain/cart.js';
+import { paymentSummary, validatePayment, backdateAt } from '../../domain/cart.js';
+import { localDay } from '../../domain/offers.js';
 import { parseMoney, formatMoney, CURRENCIES, shopCurrencies, convertToBase, dueInCurrency, rateText } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
 import { pickCustomer } from '../customers/picker.js';
 
 const KIND_ICON = { cash: 'cash', transfer: 'wallet', credit: 'user' };
+// آخر تاريخ اختير لفاتورة قديمة: يُقترح عند «غيّر تاريخها» التالية (من يدخل دفترًا قديمًا يدخل فواتير متتالية)
+let lastDay = '';
 
 /** يفتح ورقة الدفع. onConfirm({ payments, customer }) يحفظ البيع. */
 /**
@@ -27,7 +30,11 @@ const KIND_ICON = { cash: 'cash', transfer: 'wallet', credit: 'user' };
  * name: الاسم على الفاتورة لزبون عابر — خانة مستقلة هنا، اختيارية، لا تنشئ حسابًا ولا تظهر في الديون.
  * تُخفى حين يُختار زبون له حساب (اسمه هو ما يُكتب). تصل onConfirm في name.
  */
-export function openPay({ total, customer, credit = 0, prior = null, name = '', onConfirm, onClose = null }) {
+/**
+ * backdate: يُسمح بفاتورة قديمة (لمن يعدّل الفواتير، بيع جديد بلا تبديل). «تاريخ الفاتورة» يصل onConfirm في at
+ * (ISO) أو null لفاتورة اليوم.
+ */
+export function openPay({ total, customer, credit = 0, prior = null, name = '', backdate = false, onConfirm, onClose = null }) {
   if (prior) credit = prior.reduce((a, p) => a + p.amount, 0);
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
@@ -36,6 +43,8 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
   let rows = [];          // للتقسيم: [{name, p}]
   let busy = false;
   let offDigit = () => {};
+  let day = '';           // فاتورة قديمة: YYYY-MM-DD، أو '' لفاتورة اليوم
+  let dayOpen = false;
   // الدفع بعملة أخرى (دولار، دينار…): عملات المحل التي لها سعر صرف. الباقي يُرد بالعملة الأساسية.
   const rates = app.shop?.settings?.rates || {};
   const foreign = app.feature('multiCurrency') && !prior
@@ -67,6 +76,8 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
   const sheet = openSheet((close) => {
     async function confirm(payments) {
       if (busy) return;
+      const when = day ? backdateAt(day) : { at: null };
+      if (when.error) { feedback.error(); toast(when.error, { kind: 'error' }); return; }
       const err = validatePayment(total, payments, cust?.id);
       if (err) {
         if (err.startsWith('اختر الزبون')) { const c = await pickCustomer({ title: 'البيع بالآجل على…' }); if (!c) return; cust = c; return confirm(payments); }
@@ -75,10 +86,10 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
       busy = true;
       const change = paymentSummary(total, payments).change;
       try {
-        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value });
+        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, at: when.at });
         close();
         // دُفع بعملة أخرى أكثر من المطلوب: الباقي بالعملة الأساسية واضحًا أمام البائع
-        if (change > 0 && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
+        if (change > 0 && !when.at && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
       }
       catch (e) { busy = false; feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); }
     }
@@ -111,6 +122,22 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
       return due > 0 ? [pay(cashM, Math.min(credit, total)), pay(m, due)] : [pay(cashM, total)];
     }
 
+    // تاريخ الفاتورة: اليوم، أو فاتورة قديمة من دفتر سابق تُدخل الآن بتاريخها
+    function dateRow(repaint) {
+      if (!backdate) return null;
+      if (!dayOpen && !day) {
+        return h('button', { class: 'link-btn pay-date-link', type: 'button', onclick: () => { dayOpen = true; day = lastDay; repaint(); } }, icon('calendar', 16), ' فاتورة قديمة؟ غيّر تاريخها');
+      }
+      const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+      const inp = input({ type: 'date', dir: 'ltr', value: day, max: localDay(yesterday), min: '2000-01-01' });
+      inp.addEventListener('change', () => { day = inp.value || ''; if (day) lastDay = day; repaint(); });
+      if (!day) setTimeout(() => { try { inp.showPicker?.(); } catch { /* المتصفح لا يدعمها */ } }, 80);
+      return h('div', { class: `pay-date ${day ? 'on' : ''}` },
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'تاريخ الفاتورة'), inp),
+        day ? h('p', { class: 'small' }, 'فاتورة قديمة: تُحفظ بهذا التاريخ في كشف الزبون والتقارير. لا تدخل درج اليوم ولا تنقص المخزون.') : null,
+        h('button', { class: 'link-btn', type: 'button', onclick: () => { day = ''; dayOpen = false; repaint(); } }, 'فاتورة اليوم'));
+    }
+
     function paintMain() {
       fill(body,
         h('div', { class: 'pay-total' }, h('span', null, prior ? 'الإجمالي بعد التعديل' : credit ? 'ثمن البضاعة الجديدة' : 'المطلوب'), money(total)),
@@ -118,6 +145,7 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
         credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? 'يدفع الزبون الفرق' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
           h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; paintMain(); } }, 'إزالة')) : nameField,
+        dateRow(paintMain),
         foreign.length && !credit ? curChips(paintMain) : null,
         payCur !== base && !credit ? foreignPanel() : credit && !due
           ? button(prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
@@ -169,6 +197,7 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
       const amt = input({ dir: 'ltr', inputmode: 'decimal', value: s.remaining ? formatDecimal(inCur, CURRENCIES[payCur].minor, { trim: true, group: false }) : '' });
       fill(body,
         h('div', { class: 'pay-total' }, h('span', null, 'المطلوب'), money(total)),
+        day ? dateRow(paintSplit) : null,
         rows.length ? h('div', { class: 'list' }, ...rows.map((r, i) => h('div', { class: 'row' },
           h('span', { class: 'row-ic' }, icon(KIND_ICON[r.p.kind], 20)),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.name)),
