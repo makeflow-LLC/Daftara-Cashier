@@ -29,7 +29,7 @@ export function renderSettings(el) {
         row({ icon: 'tag', title: 'التصنيفات', sub: 'ألبان، معلبات، منظفات…', onclick: go('/settings/categories') }),
         f.multiCurrency ? row({ icon: 'coins', title: 'العملات وأسعار الصرف', onclick: go('/settings/currencies') }) : null,
         row({ icon: 'wallet', title: 'طرق الدفع', sub: 'نقدًا، تحويل، محافظ، آجل', onclick: go('/settings/payments') }),
-        row({ icon: 'wallet', title: 'الاستلام بالمحفظة (QR)', sub: shopWallets(app.shop?.settings).map((w) => w.name).join('، ') || 'جوال باي، بال باي — اكتب رقم محفظتك', onclick: go('/settings/wallets') }),
+        row({ icon: 'wallet', title: 'الاستلام بالمحفظة (QR)', sub: shopWallets(app.shop?.settings).map((w) => w.name).join('، ') || 'جوال باي (شخصي أو تاجر)، بال باي، مالتشات — اكتب رقم محفظتك', onclick: go('/settings/wallets') }),
         row({ icon: 'printer', title: 'طابعة الفواتير', sub: 'طابعة حرارية بلوتوث أو USB — طباعة تلقائية بعد البيع', onclick: go('/settings/printer') }),
         row({ icon: 'receipt', title: 'الضريبة', sub: app.shop?.settings?.tax?.enabled ? 'مفعّلة — تظهر في الفواتير وتقرير الضريبة' : 'مطفأة — للمشتغل المرخّص فقط', onclick: go('/settings/tax') }),
         row({ icon: 'scan', title: 'ميزان الباركود', sub: app.shop?.settings?.scale?.enabled ? 'مفعّل — ملصق الميزان يُقرأ بوزنه' : 'مطفأ — امسح ملصق الميزان بوزنه أو سعره', onclick: go('/settings/scale') }),

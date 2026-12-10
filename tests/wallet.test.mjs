@@ -50,7 +50,7 @@ test('USSD code and tel: link — # is written %23, * stays', () => {
 test('shop wallets: only the configured ones, in order', () => {
   assert.deepEqual(shopWallets({}), []);
   assert.deepEqual(shopWallets(null), []);
-  assert.deepEqual(shopWallets({ wallets: { palpay: '0599111222', jawwal: null } }), [{ id: 'palpay', name: 'بال باي', number: '0599111222' }]);
+  assert.deepEqual(shopWallets({ wallets: { palpay: '0599111222', jawwal: null } }), [{ id: 'palpay', name: 'بال باي', number: '0599111222', prefix: '*370*1*1*', methods: ['محفظة بال باي', 'بال باي'] }]);
   assert.deepEqual(shopWallets({ wallets: { palpay: '0599111222', jawwal: '0594989710' } }).map((w) => w.id), ['jawwal', 'palpay']);
 });
 
@@ -128,4 +128,41 @@ test('receive: reuses the shop\'s ready-made wallet method instead of adding a d
   const names = new Map((await db.payment_methods.toArray()).map((m) => [m.id, m.name]));
   assert.equal(names.get(a.method_id), 'محفظة بال باي');
   assert.equal(names.get(b.method_id), 'جوال باي');
+});
+
+test('jawwal pay merchant payment, malchat without a code, and wallets with the shop\'s own code', async () => {
+  const { walletCode, cleanPrefix, customWalletNumber, cleanCustomWallet } = await import('../src/domain/wallet.js');
+  // الدفع لتاجر في جوال باي
+  assert.equal(ussdCode('jawwalMerchant', '0597750343', '20'), '*268*2*0597750343*20#');
+  const ws = shopWallets({ wallets: { jawwalMerchant: '+970597750343', malchat: '0599000000', custom: [
+    { id: 'custom1', name: 'محفظة البنك', prefix: '*267*3', number: '٠٥٩٩١١١٢٢٢' }, { name: 'ناقصة', prefix: 'abc', number: '0599' },
+  ] } });
+  assert.deepEqual(ws.map((w) => [w.id, w.name]), [['jawwalMerchant', 'جوال باي (تاجر)'], ['malchat', 'مالتشات'], ['custom1', 'محفظة البنك']]);
+  assert.equal(walletCode(ws[0], '20'), '*268*2*0597750343*20#');
+  assert.equal(telUri(walletCode(ws[0], '20')), 'tel:*268*2*0597750343*20%23');
+  // مالتشات بلا كود: لا رمز، والدفعة باسمها
+  assert.equal(walletCode(ws[1], '20'), null);
+  assert.equal(ussdCode('malchat', '0599000000', '20'), null);
+  assert.deepEqual(ws[1].methods, ['مالتشات']);
+  assert.equal(walletCode(ws[2], '15.5'), '*267*3*0599111222*15.5#');
+  assert.deepEqual(ws[2].methods, ['محفظة البنك']);
+  assert.equal(walletCode(ws[2], '0'), null);
+  // أول الكود ورقم المحفظة المخصّصة
+  assert.equal(cleanPrefix('*123*1'), '*123*1*');
+  assert.equal(cleanPrefix(' *123*1*# '), '*123*1*');
+  for (const bad of ['', '123*1', '**1*', '*12a*', null]) assert.equal(cleanPrefix(bad), null, String(bad));
+  assert.equal(customWalletNumber('970594989710'), '0594989710');
+  assert.equal(customWalletNumber('1234'), '1234');
+  assert.equal(customWalletNumber('12'), null);
+  assert.equal(cleanCustomWallet({ name: '', prefix: '*1*', number: '1234' }), null);
+});
+
+test('receive: malchat and a custom wallet are recorded under their own names', async () => {
+  const { db, wallet } = setup();
+  const ws = shopWallets({ wallets: { malchat: '0599000000', custom: [{ id: 'custom1', name: 'محفظة البنك', prefix: '*267*3*', number: '1234' }] } });
+  await wallet.receive({ wallet: ws[0], amount: 1000 });
+  await wallet.receive({ wallet: ws[1], amount: 500 });
+  await wallet.receive({ walletId: 'jawwalMerchant', amount: 300 });
+  const names = (await db.payment_methods.toArray()).map((m) => m.name).sort();
+  assert.deepEqual(names, ['جوال باي', 'محفظة البنك', 'مالتشات'].sort());
 });

@@ -992,6 +992,11 @@ body{font-weight:500}
 .wallet-qr svg{width:100%;height:100%;display:block}
 .wallet-qr.empty{border:2px dashed #cfd6d2;border-radius:var(--radius-lg);color:#77807b;font-weight:600;text-align:center;padding:var(--space-4)}
 .wallet-target{font-size:14.5px;color:#555}
+.wallet-qr.wallet-app{border-style:solid;color:var(--color-text)}
+.wallet-number{font-family:var(--font-num);font-size:30px;font-weight:800;letter-spacing:1px;user-select:all}
+.wallet-amount{font-size:20px;font-weight:700}
+.wallet-amount bdo{font-family:var(--font-num)}
+.ltr-code{direction:ltr;unicode-bidi:bidi-override;display:inline-block;font-family:var(--font-num)}
 .wallet-manual{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding-top:var(--space-2);border-top:1.5px dashed #dde3df}
 .wallet-manual[hidden]{display:none}
 .wallet-manual .muted{color:#666}

@@ -4,10 +4,10 @@
 import { loadQr, qrSvg as qrSvgOf } from '../../ui/qr.js';
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, input, button, field, emptyState, iconButton } from '../../ui/components.js';
-import { toast } from '../../ui/overlay.js';
+import { header, input, button, field, emptyState, iconButton, section } from '../../ui/components.js';
+import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { shopWallets, walletAmount, ussdCode, telUri, normalizeWalletNumber, WALLETS } from '../../domain/wallet.js';
+import { shopWallets, walletAmount, walletCode, telUri, normalizeWalletNumber, cleanCustomWallet, cleanPrefix, customWalletNumber, WALLETS, MAX_CUSTOM_WALLETS } from '../../domain/wallet.js';
 import { parseMoney, formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
@@ -16,6 +16,10 @@ const LAST = 'cashier-wallet-last';
 
 // رمز QR من المكتبة المضمَّنة (ui/qr.js) — يعمل بلا إنترنت
 export const qrSvg = (make, text) => qrSvgOf(make, text, 'رمز QR للدفع');
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('نُسخ الرقم', { kind: 'ok' }); } catch { toast(text); }
+}
 
 export async function renderWallet(el, params) {
   const base = app.shop?.base_currency || 'ILS';
@@ -26,7 +30,7 @@ export async function renderWallet(el, params) {
     el.append(
       header('استلام بالمحفظة', { back: true }),
       h('div', { class: 'page' },
-        emptyState('wallet', 'اكتب رقم محفظتك أولًا', 'رقم محفظة جوال باي أو بال باي الذي يستلم عليه المحل، ثم يظهر رمز QR ليمسحه الزبون.',
+        emptyState('wallet', 'اكتب رقم محفظتك أولًا', 'رقم محفظة جوال باي (شخصية أو تاجر) أو بال باي أو مالتشات الذي يستلم عليه المحل، ثم يظهر رمز QR ليمسحه الزبون.',
           button('أرقام المحافظ', { icon: 'wallet', onclick: () => navigate('/settings/wallets') }))),
     );
     return undefined;
@@ -41,6 +45,7 @@ export async function renderWallet(el, params) {
   const codeEl = h('bdo', { dir: 'ltr', class: 'wallet-code' });
   const codeWrap = h('div', { class: 'wallet-manual', hidden: true }, h('span', { class: 'muted small' }, 'أو يكتب الزبون الكود في لوحة الاتصال:'), codeEl);
   const target = h('div', { class: 'wallet-target muted' });
+  const steps = h('ol', { class: 'wallet-steps' });
   const saveBtn = button('سجّل الدفعة', { block: true, size: 'lg', icon: 'check', onclick: record });
   let make = null;
   let alive = true;
@@ -55,8 +60,24 @@ export async function renderWallet(el, params) {
 
   function paint() {
     const a = walletAmount(amt.value);
-    const code = a ? ussdCode(wallet.id, wallet.number, a.cents) : null;
+    const code = a ? walletCode(wallet, a.cents) : null;
     fill(target, `إلى محفظة ${wallet.name} `, h('bdo', { dir: 'ltr', class: 'num' }, wallet.number));
+    // محفظة بلا كود اتصال (مالتشات): الزبون يحوّل من تطبيقها إلى الرقم الظاهر
+    if (!wallet.prefix) {
+      saveBtn.disabled = !a;
+      codeWrap.hidden = true;
+      delete qrBox.dataset.uri;
+      qrBox.classList.add('empty', 'wallet-app');
+      fill(qrBox, icon('wallet', 40),
+        h('span', { class: 'muted small' }, `حوّل من تطبيق ${wallet.name} إلى الرقم`),
+        h('bdo', { dir: 'ltr', class: 'wallet-number' }, wallet.number),
+        a ? h('span', { class: 'wallet-amount' }, 'المبلغ ', h('bdo', { dir: 'ltr' }, a.text)) : h('span', { class: 'muted small' }, 'اكتب المبلغ'),
+        button('انسخ الرقم', { kind: 'outline', icon: 'clipboard', onclick: () => copy(wallet.number) }));
+      fill(steps, h('li', null, `افتح تطبيق ${wallet.name}`), h('li', null, 'حوّل إلى الرقم أعلاه'), h('li', null, 'اكتب المبلغ وأكّد'));
+      return;
+    }
+    qrBox.classList.remove('wallet-app');
+    fill(steps, h('li', null, 'امسح الرمز بكاميرا جوالك'), h('li', null, 'اضغط «اتصال»'), h('li', null, 'أكّد برقمك السري'));
     saveBtn.disabled = !code;
     codeWrap.hidden = !code;
     if (!code) {
@@ -81,7 +102,7 @@ export async function renderWallet(el, params) {
     if (!v) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
     busy = true;
     try {
-      await app.wallet.receive({ walletId: wallet.id, amount: v, customerId: customer?.id || null });
+      await app.wallet.receive({ wallet, amount: v, customerId: customer?.id || null });
       feedback.ok();
       if (customer) {
         app.sms.notify('payment', customer, v);
@@ -106,10 +127,7 @@ export async function renderWallet(el, params) {
       field('المبلغ', amt),
       tabs,
       h('div', { class: 'wallet-card' }, qrBox, target, codeWrap),
-      h('ol', { class: 'wallet-steps' },
-        h('li', null, 'امسح الرمز بكاميرا جوالك'),
-        h('li', null, 'اضغط «اتصال»'),
-        h('li', null, 'أكّد برقمك السري')),
+      steps,
       h('p', { class: 'muted small' }, customer ? `بعد أن يصلك إشعار المحفظة بوصول المبلغ اضغط «سجّل الدفعة» فتُخصم من حساب ${customer.name}.` : 'بعد أن يصلك إشعار المحفظة بوصول المبلغ اضغط «سجّل الدفعة».'),
       h('div', { class: 'sticky-save' }, saveBtn),
     ),
@@ -121,7 +139,19 @@ export async function renderWallet(el, params) {
   return () => { alive = false; };
 }
 
-/** الإعدادات ← أرقام المحافظ: خانتان اختياريتان، تُقبل أي صيغة وتُوحَّد إلى 05XXXXXXXX. */
+/**
+ * الإعدادات ← أرقام المحافظ: خانات اختيارية للمحافظ الجاهزة (تُقبل أي صيغة وتُوحَّد إلى 05XXXXXXXX)،
+ * ومحافظ أخرى بكود يكتبه صاحب المحل (أول الكود قبل الرقم: *123*1*).
+ */
+// الكود مثالًا بأرقام فقط (كلمات عربية داخله تنقلب مواضعها في السطر): رقمك 05XXXXXXXX والمبلغ 20
+const codeHint = (text, code) => ['اختياري — ', text, ' ', h('bdo', { dir: 'ltr', class: 'ltr-code' }, code), ' (لمبلغ 20)'];
+const HINTS = {
+  jawwal: codeHint('محفظة شخصية، الزبون يحوّل بالكود', '*268*1*05XXXXXXXX*20#'),
+  jawwalMerchant: codeHint('حساب تاجر، الزبون «يدفع لتاجر» بالكود', '*268*2*05XXXXXXXX*20#'),
+  palpay: codeHint('الزبون يحوّل بالكود', '*370*1*1*05XXXXXXXX*20#'),
+  malchat: 'اختياري — بلا رمز: تعرض الشاشة الرقم والمبلغ ويحوّل الزبون من تطبيق مالتشات',
+};
+
 export function renderWalletSettings(el) {
   const saved = app.shop?.settings?.wallets || {};
   const inputs = {};
@@ -129,6 +159,48 @@ export function renderWalletSettings(el) {
   for (const w of Object.values(WALLETS)) {
     inputs[w.id] = input({ value: saved[w.id] || '', type: 'tel', inputmode: 'tel', dir: 'ltr', maxlength: 24, placeholder: '05XXXXXXXX' });
     errs[w.id] = h('span', { class: 'field-error', role: 'alert', hidden: true });
+  }
+  // محافظ بكود يكتبه صاحب المحل
+  let custom = (Array.isArray(saved.custom) ? saved.custom : []).map(cleanCustomWallet).filter(Boolean);
+  const customBox = h('div');
+  function paintCustom() {
+    fill(customBox,
+      custom.length ? h('div', { class: 'list' }, ...custom.map((w, i) => h('div', { class: 'row' },
+        h('span', { class: 'row-ic' }, icon('wallet', 20)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, w.name),
+          h('bdo', { dir: 'ltr', class: 'row-sub num' }, `${w.prefix}${w.number}*…#`)),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `حذف ${w.name}`, onclick: () => { custom.splice(i, 1); paintCustom(); } }, icon('x', 18))))) : null,
+      custom.length < MAX_CUSTOM_WALLETS ? button('أضف محفظة بكودها', { kind: 'outline', icon: 'plus', block: true, onclick: addCustom }) : null);
+  }
+  function addCustom() {
+    const name = input({ maxlength: 30, placeholder: 'مثال: محفظة البنك' });
+    const prefix = input({ dir: 'ltr', inputmode: 'tel', maxlength: 20, placeholder: '*123*1*' });
+    const number = input({ type: 'tel', inputmode: 'tel', dir: 'ltr', maxlength: 24, placeholder: '05XXXXXXXX' });
+    const preview = h('bdo', { dir: 'ltr', class: 'wallet-code' });
+    const paintPreview = () => {
+      const p = cleanPrefix(prefix.value), n = customWalletNumber(number.value);
+      preview.textContent = p && n ? `${p}${n}*10#` : '';
+    };
+    prefix.addEventListener('input', paintPreview); number.addEventListener('input', paintPreview);
+    openSheet((close) => h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (!name.value.trim()) { feedback.error(); toast('اكتب اسم المحفظة', { kind: 'error' }); name.focus(); return; }
+        if (!cleanPrefix(prefix.value)) { feedback.error(); toast('اكتب أول الكود قبل الرقم، مثل *123*1*', { kind: 'error', ms: 4000 }); prefix.focus(); return; }
+        if (!customWalletNumber(number.value)) { feedback.error(); toast('رقم المحفظة غير صحيح', { kind: 'error' }); number.focus(); return; }
+        const used = new Set(custom.map((w) => w.id));
+        let k = 1; while (used.has(`custom${k}`)) k += 1;
+        custom.push(cleanCustomWallet({ id: `custom${k}`, name: name.value, prefix: prefix.value, number: number.value }));
+        close();
+        paintCustom();
+      },
+    },
+    field('اسم المحفظة', name),
+    field('أول الكود (قبل الرقم)', prefix, 'كما تكتبه في لوحة الاتصال قبل رقم المستلم، مثل *123*1*'),
+    field('رقم المحفظة أو التاجر', number),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'الكود لمبلغ 10:'), preview),
+    button('أضف', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: 'محفظة بكودها' });
+    setTimeout(() => name.focus(), 150);
   }
   async function save(e) {
     e.preventDefault();
@@ -144,6 +216,7 @@ export function renderWalletSettings(el) {
       next[w.id] = n;
     }
     if (bad) { feedback.error(); toast(errs[bad].textContent, { kind: 'error', ms: 4000 }); inputs[bad].focus(); return; }
+    next.custom = custom;
     await app.updateShopSettings({ wallets: next });
     feedback.ok();
     toast('حُفظت أرقام المحافظ', { kind: 'ok' });
@@ -153,8 +226,10 @@ export function renderWalletSettings(el) {
     header('الاستلام بالمحفظة (QR)', { back: true }),
     h('form', { class: 'page', onsubmit: save },
       h('p', { class: 'muted' }, 'اكتب رقم المحفظة التي يستلم عليها المحل. يعرض التطبيق رمز QR يمسحه الزبون بكاميرا جواله، فيُفتح عنده كود التحويل جاهزًا بالمبلغ. اترك الخانة فارغة إن لم تكن عندك هذه المحفظة.'),
-      ...Object.values(WALLETS).map((w) => h('div', null, field(`رقم محفظة ${w.name}`, inputs[w.id], 'اختياري'), errs[w.id])),
+      ...Object.values(WALLETS).map((w) => h('div', null, field(`رقم محفظة ${w.name}`, inputs[w.id], HINTS[w.id] || 'اختياري'), errs[w.id])),
+      section('محفظة أخرى بكودها', h('p', { class: 'muted small' }, 'محفظة غير موجودة أعلاه؟ اكتب اسمها وأول كود التحويل فيها، فيظهر رمزها QR كالمحافظ الجاهزة.'), customBox),
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
     ),
   );
+  paintCustom();
 }
