@@ -2,7 +2,7 @@
 // تذكير وكشف عبر واتساب، والاستيراد من دفترة.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, iconButton, emptyState, syncBadge, button, money, input, field, dataTable, helpButton } from '../../ui/components.js';
+import { header, iconButton, emptyState, syncBadge, button, money, secretMoney, input, field, dataTable, helpButton } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
@@ -62,7 +62,7 @@ export function renderCustomers(el) {
     // المجموع لمن له صلاحية «يرى مجموع الديون»؛ رصيد كل زبون يبقى ظاهرًا ليُخدم
     fill(totalEl, all.length && app.can('see_debts') ? h('div', { class: 'debt-card' },
       h('div', { class: 'hero-label' }, 'لك عند الزبائن'),
-      h('div', { class: 'hero-value' }, money(total)),
+      h('div', { class: 'hero-value' }, secretMoney(total)),
       h('div', { class: 'hero-mini-label' }, `${owing.length} زبون عليه دين من ${all.length}`)) : null);
     if (!all.length) {
       fill(body, emptyState('users', 'لا زبائن بعد', 'أضف زبونًا، أو انقل زبائنك وديونهم من تطبيق دفترة بضغطة.'));

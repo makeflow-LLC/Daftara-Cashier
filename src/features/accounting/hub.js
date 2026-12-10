@@ -2,7 +2,7 @@
 // لصاحب المحل البسيط: ثلاثة أزرار (قبض، صرف، تحويل) والشيكات والصناديق. وللمحاسب: «أدوات المحاسب» تفتح الدفاتر.
 import { h, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, money, row, switchRow } from '../../ui/components.js';
+import { header, money, secretMoney, row, switchRow } from '../../ui/components.js';
 import { chequesSummary } from '../../domain/cheques.js';
 import { localDay } from '../../domain/offers.js';
 import { app } from '../../core/app.js';
@@ -28,7 +28,7 @@ export function renderAccounting(el) {
   async function load() {
     const [p, due] = await Promise.all([app.accounting.position(), app.accounting.chequesDue(localDay())]);
     const dueSum = chequesSummary(due);
-    const line = (ic, title, value, onclick, tone = '') => row({ icon: ic, title, end: h('span', { class: tone }, money(value)), onclick, tone: '' });
+    const line = (ic, title, value, onclick, tone = '', secret = false) => row({ icon: ic, title, end: h('span', { class: tone }, secret ? secretMoney(value) : money(value)), onclick, tone: '' });
     fill(top,
       // صافي ما يملكه المحل يكشف الربح والتكلفة: لمن يراهما فقط
       books ? h('div', { class: `balance-card ${p.net < 0 ? 'owed' : 'clear'}` },
@@ -40,7 +40,7 @@ export function renderAccounting(el) {
       h('h2', { class: 'section-title' }, 'أين مال المحل؟'),
       h('div', { class: 'list' },
         line('cash', 'النقد في الصناديق والبنوك', p.cash, go('/accounting/boxes')),
-        app.can('see_debts') ? line('users', 'لك عند الزبائن', p.receivables, go('/customers')) : null, // مجموع الديون لمن يراه فقط
+        app.can('see_debts') ? line('users', 'لك عند الزبائن', p.receivables, go('/customers'), '', true) : null, // مجموع الديون لمن يراه فقط
         p.chequesIn ? line('cheque', 'شيكات لك لم تُصرف', p.chequesIn, go('/accounting/cheques')) : null,
         books ? line('box', 'البضاعة بسعر التكلفة', p.inventory, app.can('purchases') ? go('/inventory') : null) : null,
         app.can('purchases') ? line('truck', 'عليك للتجار', p.payables, go('/suppliers'), p.payables > 0 ? 'owed' : '') : null,

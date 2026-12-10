@@ -1,7 +1,7 @@
 // مفتاح «الديون» أعلى القائمتين: لك عند الزبائن / عليك للتجار. كل جهة بمجموعها، فيرى صاحب المحل
 // الصورة كلها من نظرة، وينتقل بضغطة. (قسم التجار كان مدفونًا في «المزيد» فلا يجده أحد.)
 import { h, fill } from '../../ui/dom.js';
-import { money } from '../../ui/components.js';
+import { money, secretMoney } from '../../ui/components.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 
@@ -18,7 +18,8 @@ export function debtTabs(active) {
     tab('suppliers', 'التجار', 'عليك لهم', '/suppliers'));
   async function refresh() {
     const [c, s] = await Promise.all([app.customers.totals(), app.inventory.supplierTotals()]);
-    fill(amounts.customers, money(c.total));
+    // مجموع ديون الزبائن خاص: نجوم حتى تُضغط العين، ولا يظهر أصلًا لمن لا يملك «يرى مجموع الديون»
+    fill(amounts.customers, app.can('see_debts') ? secretMoney(c.total) : null);
     fill(amounts.suppliers, money(s.total));
   }
   refresh();

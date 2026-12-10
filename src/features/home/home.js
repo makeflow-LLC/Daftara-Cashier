@@ -1,7 +1,7 @@
 // الرئيسية: مبيعات اليوم وربحه، عدد الفواتير، النقد في الدرج، وأهم التنبيهات.
 import { h, num, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { money, section, row, syncBadge, emptyState, helpButton } from '../../ui/components.js';
+import { money, secretMoney, section, row, syncBadge, emptyState, helpButton } from '../../ui/components.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { todaySummary } from '../../core/queries.js';
@@ -115,7 +115,7 @@ export function renderHome(el) {
     );
     fill(stats,
       h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/cash') }, h('div', { class: 'stat-label' }, icon('cash', 18), 'النقد في الدرج'), h('div', { class: 'stat-value' }, money(drawer.expectedCash))),
-      debts ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/customers') }, h('div', { class: 'stat-label' }, icon('users', 18), 'لك عند الزبائن'), h('div', { class: 'stat-value' }, money(debts.total))) : null,
+      debts ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/customers') }, h('div', { class: 'stat-label' }, icon('users', 18), 'لك عند الزبائن'), h('div', { class: 'stat-value' }, secretMoney(debts.total))) : null,
       // ما عليك للتجار: ظاهر دائمًا في الرئيسية بجانب ما لك (كان مدفونًا في «المزيد»)
       owed ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/suppliers') }, h('div', { class: 'stat-label' }, icon('truck', 18), 'عليك للتجار'), h('div', { class: 'stat-value' }, money(owed.total))) : null,
     );
