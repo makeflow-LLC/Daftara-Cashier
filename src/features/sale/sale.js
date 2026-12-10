@@ -13,7 +13,7 @@ import { uuid } from '../../core/ids.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
 import { searchProducts, normalizeBarcode } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
-import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
+import { parseMoney, formatMoney, CURRENCIES, productInBase } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
@@ -232,7 +232,17 @@ export function renderSale(el, params = {}) {
   }
 
   // ---------- الإضافة ----------
-  async function addProduct(product, pack = null) {
+  /** صنف مسعّر بعملة أخرى (دولار…): يدخل السلة بسعره بالعملة الأساسية حسب سعر الصرف. null = لا سعر صرف له. */
+  function inBase(product, pack = null) {
+    const r = productInBase(product, { base, rates: app.shop?.settings?.rates, pack });
+    if (r.error) { feedback.error(); toast(r.error, { kind: 'error', ms: 5000 }); return null; }
+    return r;
+  }
+
+  async function addProduct(product0, pack0 = null) {
+    const conv = inBase(product0, pack0);
+    if (!conv) return;
+    const { product, pack } = conv;
     const s = await app.db.stock.get(product.id);
     const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null });
     if (unitOf(product.unit).measured && !pack) return askQty(line);
@@ -319,8 +329,10 @@ export function renderSale(el, params = {}) {
       toast(`«${hit.product.name}» بلا سعر بيع — اكتب سعره في بطاقة الصنف`, { kind: 'error', ms: 4000 });
       return;
     }
+    const conv = inBase(hit.product);
+    if (!conv) return;
     const s = await app.db.stock.get(hit.product.id);
-    const line = makeLine(hit.product, { qty: hit.qty, avgCost: s ? s.avgCost : null, key: `${hit.product.id}:scale:${code}:${Date.now()}` });
+    const line = makeLine(conv.product, { qty: hit.qty, avgCost: s ? s.avgCost : null, key: `${hit.product.id}:scale:${code}:${Date.now()}` });
     cart.lines = addLine(cart.lines, { ...line, discount: hit.discount || 0 });
     changed();
   }

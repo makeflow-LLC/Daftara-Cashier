@@ -1,7 +1,7 @@
 // إغلاق الصندوق (نقي): المتوقع في الدرج = نقد أول اليوم + النقد الداخل − النقد الخارج، ومقارنته بالمعدود فعلًا.
 // وباقي طرق الدفع (تحويل، محافظ، آجل) تُعرض مجاميعها للمراجعة.
 import { sum } from './money.js';
-import { formatMoney } from './currency.js';
+import { formatMoney, convertToBase, currencyOrCode } from './currency.js';
 import { dateTimeText } from './invoice.js';
 
 /**
@@ -9,7 +9,7 @@ import { dateTimeText } from './invoice.js';
  * expenses: مجموع المصاريف التي دُفعت نقدًا من الدرج في الفترة (domain/expenses.js).
  * يرجع { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [{ key, name, kind, total }], credit }.
  */
-export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0 }) {
+export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0, baseCurrency = 'ILS' }) {
   const cash = payments.filter((p) => p.method_kind === 'cash');
   const cashIn = sum(cash.filter((p) => p.direction === 'in'), (p) => p.amount);
   const cashOut = sum(cash.filter((p) => p.direction === 'out'), (p) => p.amount);
@@ -22,8 +22,23 @@ export function sessionSummary({ opening = 0, payments = [], methodNames = new M
     by.set(key, row);
   }
   const credit = sum(payments.filter((p) => p.method_kind === 'credit' && p.direction === 'in'), (p) => p.amount);
+  // نقد بعملات أخرى: الدولار في الدرج دولار. يُعرض كم منه، وقيمته بسعر صرفه (داخلة في المتوقع)،
+  // والباقي الذي رُدّ للزبون بالعملة الأساسية خرج من نقدها (المتوقع بها وحدها = المتوقع − قيمة العملات).
+  const fx = new Map();
+  for (const p of cash) {
+    if (!p.currency || !Number.isSafeInteger(p.amount_currency) || !Number.isSafeInteger(p.rate) || p.rate <= 0) continue;
+    if (p.currency === baseCurrency) continue;
+    const row = fx.get(p.currency) || { code: p.currency, name: currencyOrCode(p.currency).name, amount: 0, base: 0 };
+    const sign = p.direction === 'in' ? 1 : -1;
+    row.amount += sign * p.amount_currency;
+    row.base += sign * convertToBase(p.amount_currency, p.currency, p.rate, baseCurrency);
+    fx.set(p.currency, row);
+  }
+  const foreign = [...fx.values()].filter((r) => r.amount);
   // extraIn / extraOut: ما دخل الدرج وخرج منه بالسندات والتحويلات بين الصناديق والشيكات (domain/accounting.js)
-  return { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash: opening + cashIn - cashOut - expenses + extraIn - extraOut, methods: [...by.values()], credit };
+  const expectedCash = opening + cashIn - cashOut - expenses + extraIn - extraOut;
+  return { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [...by.values()], credit,
+    foreign, expectedBaseCash: expectedCash - sum(foreign, (r) => r.base) };
 }
 
 /** نتيجة العدّ: الفرق موجب = زيادة، سالب = عجز. */
@@ -43,7 +58,9 @@ export function closingText({ shopName, session, summary, currency = 'ILS' }) {
     ...(summary.expenses ? [`مصاريف من الدرج: ${m(summary.expenses)}`] : []),
     ...(summary.extraIn ? [`سندات قبض وتحويلات إلى الدرج: ${m(summary.extraIn)}`] : []),
     ...(summary.extraOut ? [`سندات صرف وتحويلات من الدرج: ${m(summary.extraOut)}`] : []),
-    `المتوقع في الدرج: ${m(summary.expectedCash)}`, `المعدود فعلًا: ${m(session.counted_cash)}`,
+    `المتوقع في الدرج: ${m(summary.expectedCash)}`,
+    ...((summary.foreign || []).length ? [`منها بالعملات: ${summary.foreign.map((r) => `${formatMoney(r.amount, r.code)} (= ${m(r.base)})`).join('، ')}`, `والباقي بالـ${currencyOrCode(currency).name}: ${m(summary.expectedBaseCash)}`] : []),
+    `المعدود فعلًا: ${m(session.counted_cash)}`,
     `*${STATE_LABEL[r.state]}${r.difference ? `: ${m(Math.abs(r.difference))}` : ''}*`];
   for (const x of summary.methods) out.push(`${x.name}: ${m(x.total)}`);
   if (summary.credit) out.push(`بيع آجل: ${m(summary.credit)}`);

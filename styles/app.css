@@ -416,6 +416,9 @@ html.scanning-inline .sale{background:transparent}
 .pay-change .num,.pay-remaining .num,.ret-total .num{font-size:24px}
 .pay-change.ok,.pay-remaining.ok,.ret-total{background:var(--brand-100);color:var(--brand-700)}
 .pay-change.bad,.pay-remaining.bad{background:var(--danger-100);color:var(--danger-700)}
+.pay-currencies{margin-bottom:var(--space-3)}
+.pay-foreign .rc-kv{font-size:16px;font-weight:700;color:var(--color-text);margin-bottom:var(--space-2)}
+.currency-card{margin-bottom:var(--space-3)}
 .done{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
 .done-ic{width:76px;height:76px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--grad-brand);color:#fff;margin-bottom:var(--space-2)}
 .done-title{font-size:22px;font-weight:700}
