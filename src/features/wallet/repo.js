@@ -8,8 +8,9 @@ export function createWalletRepo({ db, store, customers }) {
   const repo = {
     /** طريقة الدفع باسم المحفظة: الموجودة، أو تُنشأ عند أول استلام. */
     async method(walletId) {
-      const w = WALLETS[walletId];
-      if (!w) throw new Error('محفظة غير معروفة');
+      // محفظة من محافظ المحل (فيها methods) أو معرّف محفظة جاهزة
+      const w = walletId && typeof walletId === 'object' ? walletId : WALLETS[walletId];
+      if (!w || !w.methods || !w.methods.length) throw new Error('محفظة غير معروفة');
       const all = (await db.payment_methods.toArray()).filter((m) => !m.deleted && m.kind === 'transfer');
       // الاسم كما في المحافظ الجاهزة (domain/features.js: «محفظة بال باي»، «جوال باي») أو المختصر
       const same = all.find((m) => w.methods.includes(m.name.trim()));
@@ -19,11 +20,11 @@ export function createWalletRepo({ db, store, customers }) {
 
     /**
      * يسجّل المبلغ (بأصغر وحدة للعملة). مع customerId: دفعة على حساب الزبون تنقص دينه.
-     * بلا زبون: استلام حر من أي مشترٍ.
+     * بلا زبون: استلام حر من أي مشترٍ. wallet: محفظة من shopWallets (للمخصّصة)، أو walletId لجاهزة.
      */
-    async receive({ walletId, amount, customerId = null }) {
+    async receive({ walletId = null, wallet = null, amount, customerId = null }) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw Object.assign(new Error('invalid'), { errors: { amount: 'اكتب المبلغ' } });
-      const method = await repo.method(walletId);
+      const method = await repo.method(wallet || walletId);
       if (customerId) return customers.recordPayment(customerId, amount, method);
       return store.append('payments', {
         direction: 'in', method_id: method.id, method_kind: 'transfer', amount, cash_session_id: null, note: WALLET_NOTE,
