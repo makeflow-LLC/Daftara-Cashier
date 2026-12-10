@@ -144,14 +144,36 @@ export function cleanNote(v) {
   return n || null;
 }
 
+// ---------- فاتورة قديمة (تُدخل الآن بتاريخها) ----------
+export const BACKDATE_MIN = '2000-01-01';
+
+/**
+ * وقت الفاتورة القديمة: اليوم المختار (YYYY-MM-DD بتوقيت الجهاز) مع ساعة الإدخال الآن، فتبقى فواتير اليوم الواحد
+ * بترتيب إدخالها. يرجع { at } (ISO) أو { error }. اليوم أو ما بعده ليس قديمًا.
+ */
+export function backdateAt(day, now = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || '').trim());
+  if (!m) return { error: 'اختر تاريخ الفاتورة' };
+  const d = new Date(+m[1], +m[2] - 1, +m[3], now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
+  if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return { error: 'التاريخ غير صحيح' };
+  if (String(day) < BACKDATE_MIN) return { error: 'التاريخ قديم جدًا' };
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (d >= today) return { error: 'تاريخ الفاتورة القديمة قبل اليوم — فاتورة اليوم تُحفظ بلا تاريخ' };
+  return { at: d.toISOString() };
+}
+
 // ---------- بناء الفاتورة ----------
 /**
  * يحوّل السلة والدفع إلى سجلات جاهزة للحفظ في معاملة واحدة (نقي: المعرّفات والوقت من الخارج).
  * env: { newId, now, prefix, seq, currency, cashSessionId, deviceId, userId }
+ * env.at: فاتورة قديمة تُدخل الآن بتاريخها (backdateProblem) — كل سجلاتها بهذا التاريخ، فلا تدخل درج اليوم
+ * ولا تقاريره، ولا حركات مخزون لها (البضاعة خرجت قبل جرد المحل في التطبيق).
  */
 export function buildSale({ lines, discount = null, payments, customerId = null, note = null, tax = null }, env) {
   // env.replaces: فاتورة تُعدَّل — الجديدة تأخذ رقمها وتاريخها وتشير إليها (الأصلية تُلغى في المعاملة نفسها)
   const replaces = env.replaces || null;
+  const at = env.at || null;
+  const stamp = at || env.now;
   if (!lines.length) throw new Error('السلة فارغة');
   for (const l of lines) assertInt(l.qty, 'qty');
   const pre = cartTotals(lines, discount, 0, tax);
@@ -178,14 +200,14 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     paid: totals.total - pay.credit,
     note: cleanNote(note),
     device_id: env.deviceId ?? null,
-    created_at: replaces ? replaces.created_at : env.now,
+    created_at: replaces ? replaces.created_at : stamp,
     // المعدَّلة تبقى باسم من باعها (تقرير «حسب الموظف»)؛ من عدّلها مكتوب في سجل العمليات
     ...(replaces ? { created_by: replaces.created_by ?? null } : {}),
   };
   const invoiceLines = lines.map((l, position) => ({
     id: env.newId(), invoice_id: invoiceId, position, product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit,
     unit_factor: l.factor, qty: l.qty, unit_price: l.unit_price, discount: l.discount || 0, total: lineTotal(l), unit_cost: l.unit_cost,
-    created_at: env.now,
+    created_at: stamp,
   }));
   // الباقي يُخصم من النقد: المحفوظ هو ما دخل الدرج فعلًا
   let changeLeft = pay.change;
@@ -198,15 +220,15 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     }
     return {
       id: env.newId(), invoice_id: invoiceId, customer_id: p.kind === 'credit' ? customerId : null,
-      cash_session_id: p.kind === 'cash' ? env.cashSessionId ?? null : null,
+      cash_session_id: p.kind === 'cash' && !at ? env.cashSessionId ?? null : null,
       direction: 'in', method_id: p.method_id ?? null, method_kind: p.kind, amount,
       fee: p.kind === 'transfer' ? percentOf(p.amount, p.fee_bp || 0) : 0,
       currency: p.currency || env.currency || 'ILS', amount_currency: p.amount_currency ?? null, rate: p.rate ?? null,
-      created_at: env.now,
+      created_at: stamp,
     };
   }).filter((p) => p.amount > 0);
   // سطر بلا صنف (مبلغ فوري) لا حركة مخزون له
-  const movements = lines.filter((l) => l.product_id).map((l) => ({
+  const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(), product_id: l.product_id, type: 'sale', qty: signedQty('sale', packToBase(l.qty, l.factor)),
     unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
   }));
@@ -327,23 +349,25 @@ export function voidProblem(invoice, returns = []) {
 
 /**
  * الحركات العكسية لإلغاء فاتورة بيع (نقي). data: { invoice, lines, payments, entries } كما حُفظت.
- * env: { newId, now, cashSessionId }.
+ * env: { newId, now, cashSessionId }. env.at: فاتورة أُدخلت بتاريخ قديم — العكس بتاريخها، بلا حركات مخزون ولا درج اليوم.
  * يرجع { movements, payments, customerEntries, refund: ما يُرد للزبون (نقدًا وتحويلًا), credit: ما نزل من دينه }.
  */
 export function buildVoid({ invoice, lines, payments = [], entries = [] }, env) {
-  const movements = lines.filter((l) => l.product_id).map((l) => ({
+  const at = env.at || null;
+  const stamp = at || env.now;
+  const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor), ref_type: 'invoice', ref_id: invoice.id, note: `إلغاء ${invoice.number}`, created_at: env.now,
+    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor), ref_type: 'invoice', ref_id: invoice.id, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const back = payments.filter((p) => p.direction === 'in' && p.amount > 0).map((p) => ({
     id: env.newId(), invoice_id: invoice.id, customer_id: p.customer_id ?? null,
-    cash_session_id: p.method_kind === 'cash' ? env.cashSessionId ?? null : null,
+    cash_session_id: p.method_kind === 'cash' && !at ? env.cashSessionId ?? null : null,
     direction: 'out', method_id: p.method_id ?? null, method_kind: p.method_kind, amount: p.amount, fee: 0,
-    currency: p.currency || invoice.currency, note: `إلغاء ${invoice.number}`, created_at: env.now,
+    currency: p.currency || invoice.currency, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const customerEntries = entries.filter((e) => e.invoice_id === invoice.id && e.type === 'sale_credit' && e.amount > 0).map((e) => ({
     id: env.newId(), customer_id: e.customer_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
-    note: `void:${e.id}`, created_at: env.now,
+    note: `void:${e.id}`, created_at: stamp,
   }));
   return {
     movements, payments: back, customerEntries,

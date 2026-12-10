@@ -542,12 +542,12 @@ export function renderSale(el, params = {}) {
     if (scanner) scanner.pause();
     const edit = cart.edit;
     const raffOrder = cart.raff;
-    const save = async ({ payments, customer, name = null }) => {
+    const save = async ({ payments, customer, name = null, at = null }) => {
       const r = await app.sales.checkout({
         lines: pr.lines, discount: cart.discount, payments, customerId: customer ? customer.id : null, currency: base, tax,
-        note: customer ? null : name, replaces: edit ? edit.id : null,
+        note: customer ? null : name, replaces: edit ? edit.id : null, at: edit ? null : at,
       });
-      if (raffOrder && !edit) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
+      if (raffOrder && !edit && !at) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       if (edit) {
         cart = empty();
         changed();
@@ -555,6 +555,15 @@ export function renderSale(el, params = {}) {
         const diff = r.invoice.total - edit.total;
         toast(`عُدّلت الفاتورة ${r.invoice.number}${diff ? ` — ${diff > 0 ? 'زادت' : 'نقصت'} ${formatMoney(Math.abs(diff), base)}` : ''}`, { kind: 'ok', ms: 4500 });
         done(r, { doneLabel: 'تم', doneIcon: 'check' });
+        return;
+      }
+      if (at) {
+        // فاتورة قديمة من دفتر سابق: لا رسالة للزبون، ولا طلب أونلاين يُغلق بها
+        cart = empty();
+        changed();
+        feedback.ok();
+        toast(`حُفظت الفاتورة ${r.invoice.number} بتاريخ ${new Date(at).toLocaleDateString('en-GB')}`, { kind: 'ok', ms: 4500 });
+        done(r, { doneLabel: 'تم', doneIcon: 'check', noPrint: true });
         return;
       }
       if (customer) {
@@ -577,6 +586,7 @@ export function renderSale(el, params = {}) {
       prior: edit && edit.prior.length ? edit.prior : null,
       customer: cart.customer,
       name: cart.name,
+      backdate: !edit && !cart.exchange && !raffOrder && app.can('invoices'),
       onConfirm: save,
       onClose,
     });
@@ -673,8 +683,9 @@ export function renderSale(el, params = {}) {
   function done(r, opts = {}) {
     if (scanner) scanner.pause();
     // الطباعة التلقائية إن فعّلها صاحب المحل لهذا الجهاز
-    printer.settings().then(async (s) => { if (s.auto && (await printer.ready())) printReceipt(r.invoice.id); });
-    showReceipt(r.invoice.id, { ...opts, onClose: () => { if (scanner) scanner.resume(); search.blur(); } });
+    const { noPrint = false, ...show } = opts;
+    if (!noPrint) printer.settings().then(async (s) => { if (s.auto && (await printer.ready())) printReceipt(r.invoice.id); });
+    showReceipt(r.invoice.id, { ...show, onClose: () => { if (scanner) scanner.resume(); search.blur(); } });
   }
 
   // ---------- البدء ----------

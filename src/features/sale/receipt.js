@@ -99,10 +99,14 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
   const infoLine = invoice.status !== 'void' ? null : h('p', { class: 'muted small rc-void-info' },
     info ? [info.action === 'invoice_edit' ? 'عُدّلت' : 'أُلغيت', ' ', num(dateTimeText(info.created_at)), app.staff ? ` — ${staffName(app.staff, info.user_id)}` : ''] : 'ملغاة',
     ' · لا تدخل في التقارير');
+  // فاتورة قديمة أُدخلت لاحقًا من دفتر سابق: متى أُدخلت ومن أدخلها
+  const back = invoice.type === 'sale' && invoice.status !== 'void' ? await app.sales.backdated(invoiceId) : null;
+  const backLine = back ? h('p', { class: 'muted small rc-void-info' },
+    'فاتورة قديمة أُدخلت في ', num(dateTimeText(back.entered)), app.staff ? ` — ${staffName(app.staff, back.user_id)}` : '', ' · لم تُنقص المخزون ولم تدخل درج يومها') : null;
   // زر الطباعة: يظهر حين تكون الطابعة جاهزة (بلوتوث مختارة، أو حاسوب/متصفح)
   const printBtn = (await printer.ready()) ? h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'اطبع', onclick: () => printReceipt(invoiceId) }, icon('printer', 22)) : null;
   const done = (close) => { const b = button(doneLabel, { block: true, size: 'lg', icon: doneIcon, onclick: close }); if (isWide()) setTimeout(() => b.focus(), 220); return b; }; // الحاسوب: Enter يكمل
-  return openSheet((close) => h('div', null, receiptElement(model, logoUrl), infoLine,
+  return openSheet((close) => h('div', null, receiptElement(model, logoUrl), infoLine, backLine,
     h('div', { class: 'rc-actions' },
       h('div', { class: 'rc-share' },
         h('button', { class: 'btn btn-wa', type: 'button', onclick: () => sendInvoice(invoiceId, 'image') }, icon('receipt', 22), h('span', null, 'أرسل واتساب')),
