@@ -18,6 +18,16 @@ import { navigate } from '../../core/router.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 
+/** نقد بعملات أخرى في الدرج (دولار، دينار…): كم منها، وقيمتها بسعر صرفها، وما يبقى بالعملة الأساسية. */
+function foreignCard(s) {
+  if (!s.foreign || !s.foreign.length) return null;
+  const kv = (label, value) => h('div', { class: 'rc-kv' }, h('span', null, label), value);
+  return h('div', { class: 'card' },
+    h('div', { class: 'field-label' }, 'منها في الدرج بعملات أخرى'),
+    ...s.foreign.map((r) => kv(`${r.name}: ${formatMoney(r.amount, r.code)}`, money(r.base))),
+    kv(`والباقي بالـ${CURRENCIES[cur()].name}`, money(s.expectedBaseCash)));
+}
+
 export function renderCash(el) {
   const top = h('div');
   const hist = h('div');
@@ -38,6 +48,7 @@ export function renderCash(el) {
         s.extraOut ? kv('سندات صرف وتحويلات من الدرج', money(s.extraOut)) : null,
         ...s.methods.map((m) => kv(m.name, money(m.total))),
         s.credit ? kv('بيع آجل', money(s.credit)) : null),
+      foreignCard(s),
       button('أغلق الصندوق', { block: true, size: 'lg', icon: 'check', onclick: () => closeSheet(s) }),
       s.virtual ? button('ابدأ اليوم بنقد في الدرج', { kind: 'outline', icon: 'cash', block: true, onclick: openSheetDay }) : null,
       button('المصاريف (كهرباء، إيجار، مواصلات…)', { kind: 'outline', icon: 'coins', block: true, onclick: () => navigate('/expenses') }),
@@ -100,7 +111,8 @@ export function renderCash(el) {
         catch (err) { busy = false; feedback.error(); toast(err.message, { kind: 'error' }); }
       },
     }, h('div', { class: 'pay-total' }, h('span', null, 'المتوقع'), money(s.expectedCash)),
-      field('عُدّ النقد في الدرج واكتب المبلغ', amt), live,
+      foreignCard(s),
+      field(s.foreign?.length ? `عُدّ النقد في الدرج واكتب المبلغ بالـ${CURRENCIES[cur()].name} (العملات بقيمتها أعلاه)` : 'عُدّ النقد في الدرج واكتب المبلغ', amt), live,
       button('أغلق الصندوق', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: 'إغلاق الصندوق' });
     setTimeout(() => amt.focus(), 150);
   }

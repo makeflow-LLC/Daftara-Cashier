@@ -5,7 +5,7 @@ import { header, section, row, switchRow, field, input, button, card } from '../
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback, configureFeedback } from '../../ui/feedback.js';
 import { FEATURES, SHOP_TYPES, missingWallets } from '../../domain/features.js';
-import { CURRENCIES, EXTRA_CURRENCIES, parseRate } from '../../domain/currency.js';
+import { CURRENCIES, PRESET_CURRENCIES, MAX_SHOP_CURRENCIES, parseRate, shopCurrencies, cleanCurrency, customCode, rateText } from '../../domain/currency.js';
 import { shopWallets } from '../../domain/wallet.js';
 import { formatDecimal, normalizeDigits, parseDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
@@ -128,35 +128,95 @@ export function renderFeatures(el) {
 
 export function renderCurrencies(el) {
   const rates = { ...(app.shop.settings?.rates || {}) };
-  const base = CURRENCIES[app.shop.base_currency || 'ILS'];
+  const baseCode = app.shop.base_currency || 'ILS';
+  const base = CURRENCIES[baseCode];
+  // كل العملات المعرّفة (مع المخفية: تبقى ليُقرأ بها ما سُجّل قديمًا)
+  let list = shopCurrencies(app.shop.settings, baseCode).all.map((c) => ({ ...c }));
   const inputs = {};
-  el.append(
-    header('العملات', { back: true }),
-    h('form', { class: 'page', onsubmit: save },
-      h('p', { class: 'muted' }, `العملة الأساسية: ${base.name} (${base.symbol}). كل الحسابات والتقارير بها.`),
-      ...EXTRA_CURRENCIES.map((code) => {
-        const c = CURRENCIES[code];
-        inputs[code] = input({ inputmode: 'decimal', dir: 'ltr', placeholder: '0.00', value: rates[code] ? formatDecimal(rates[code], 6, { trim: true, group: false }) : '' });
-        return field(`سعر 1 ${c.name} (${c.symbol}) بالـ${base.name}`, inputs[code]);
-      }),
-      button('حفظ الأسعار', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
-    ),
+  const body = h('div');
+  const form = h('form', { class: 'page', onsubmit: save },
+    h('p', { class: 'muted' }, `العملة الأساسية: ${base.name} (${base.symbol}) — كل الحسابات والتقارير بها. الصنف المسعّر بعملة أخرى يُباع بالـ${base.name} حسب سعر الصرف، والزبون يدفع بأي عملة هنا ويُرد له الباقي بالـ${base.name}.`),
+    body,
+    button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
   );
+  el.append(header('العملات وأسعار الصرف', { back: true }), form);
+
+  function paint() {
+    // ما كُتب في الخانات يبقى بعد إضافة عملة أو إزالتها
+    for (const [code, inp] of Object.entries(inputs)) rates[code] = parseRate(inp.value.trim()) || (inp.value.trim() ? rates[code] : null);
+    const active = list.filter((c) => !c.off);
+    const addable = [...PRESET_CURRENCIES.filter((p) => p.code !== baseCode && !active.some((c) => c.code === p.code)),
+      ...list.filter((c) => c.off && !PRESET_CURRENCIES.some((p) => p.code === c.code))];
+    fill(body,
+      section('عملات المحل', active.length ? h('div', null, ...active.map((c) => {
+        inputs[c.code] = inputs[c.code] || input({ inputmode: 'decimal', dir: 'ltr', placeholder: '0.00', value: rates[c.code] ? rateText(rates[c.code]) : '' });
+        return h('div', { class: 'card currency-card' },
+          field(`سعر 1 ${c.name} (${c.symbol}) بالـ${base.name}`, inputs[c.code]),
+          button(`إزالة ${c.name}`, { kind: 'text', icon: 'x', onclick: () => remove(c) }));
+      })) : h('p', { class: 'muted' }, `لا عملات غير ال${base.name}. أضف من الأسفل.`)),
+      active.length < MAX_SHOP_CURRENCIES ? section('أضف عملة',
+        h('div', { class: 'chips' },
+          ...addable.map((c) => h('button', { class: 'chip', type: 'button', onclick: () => add(c) }, icon('plus', 16), ' ', `${c.name} ${c.symbol}`)),
+          h('button', { class: 'chip', type: 'button', onclick: customSheet }, icon('plus', 16), ' عملة أخرى…'))) : null,
+    );
+  }
+
+  function add(c) {
+    const i = list.findIndex((x) => x.code === c.code);
+    if (i >= 0) list[i] = { ...list[i], off: false }; else list.push({ code: c.code, symbol: c.symbol, name: c.name, minor: c.minor, off: false });
+    paint();
+    setTimeout(() => inputs[c.code]?.focus(), 50);
+  }
+
+  async function remove(c) {
+    const used = (await app.db.products.toArray()).filter((p) => !p.deleted && p.currency === c.code).length;
+    if (used) { feedback.error(); toast(`${used} صنف مسعّر بالـ${c.name} — غيّر عملة سعرها أولًا`, { kind: 'error', ms: 5000 }); return; }
+    list = list.map((x) => (x.code === c.code ? { ...x, off: true } : x));
+    delete inputs[c.code];
+    paint();
+  }
+
+  function customSheet() {
+    const name = input({ maxlength: 24, placeholder: 'مثال: ريال يمني' });
+    const symbol = input({ maxlength: 6, placeholder: 'مثال: ر.ي' });
+    let minor = 2;
+    const minorChips = h('div', { class: 'chips' });
+    const paintMinor = () => fill(minorChips, ...[[0, 'بلا كسور'], [2, 'خانتان (0.00)'], [3, 'ثلاث خانات (0.000)']].map(([v, label]) =>
+      h('button', { class: `chip ${minor === v ? 'on' : ''}`, type: 'button', onclick: () => { minor = v; paintMinor(); } }, label)));
+    paintMinor();
+    openSheet((close) => h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        const c = cleanCurrency({ code: customCode(list) || '', name: name.value, symbol: symbol.value, minor });
+        if (!c) { feedback.error(); toast('اكتب اسم العملة ورمزها', { kind: 'error' }); return; }
+        if (c.name === base.name || list.some((x) => !x.off && x.name === c.name)) { feedback.error(); toast('هذه العملة موجودة', { kind: 'error' }); return; }
+        close();
+        add(c);
+      },
+    }, field('اسم العملة', name), field('رمزها (يظهر بجانب المبلغ)', symbol), h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'الكسور'), minorChips),
+    button('أضف', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: 'عملة أخرى' });
+    setTimeout(() => name.focus(), 150);
+  }
+
   async function save(e) {
     e.preventDefault();
     const next = {};
-    for (const code of EXTRA_CURRENCIES) {
-      const v = inputs[code].value.trim();
-      if (!v) { next[code] = null; continue; }
+    for (const c of list) {
+      const inp = inputs[c.code];
+      if (c.off || !inp) { next[c.code] = rates[c.code] ?? null; continue; }
+      const v = inp.value.trim();
+      if (!v) { next[c.code] = null; continue; }
       const r = parseRate(v);
-      if (!r) { feedback.error(); toast(`سعر ${CURRENCIES[code].name} غير صحيح`, { kind: 'error' }); return; }
-      next[code] = r;
+      if (!r) { feedback.error(); toast(`سعر ${c.name} غير صحيح`, { kind: 'error' }); return; }
+      next[c.code] = r;
     }
-    await app.updateShopSettings({ rates: next, ratesUpdatedAt: new Date().toISOString() });
+    await app.updateShopSettings({ currencies: list, rates: next, ratesUpdatedAt: new Date().toISOString() });
     feedback.ok();
-    toast('حُفظت أسعار الصرف', { kind: 'ok' });
+    toast('حُفظت العملات وأسعار الصرف', { kind: 'ok' });
     history.back();
   }
+
+  paint();
 }
 
 export function renderPayments(el) {

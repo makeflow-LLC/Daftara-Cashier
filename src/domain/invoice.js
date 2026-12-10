@@ -1,6 +1,6 @@
 // الفاتورة (نقي): نموذج واحد تُبنى منه الفاتورة على الشاشة، وصورتها، ونصها لواتساب، وملف PDF.
 // لا تكلفة ولا ربح في النموذج أبدًا: هذه نسخة الزبون. والبحث في سجل الفواتير.
-import { formatMoney } from './currency.js';
+import { formatMoney, convertToBase, currencyOrCode, rateText } from './currency.js';
 import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
 import { normalizeArabic } from './product.js';
@@ -49,7 +49,16 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
   if (invoice.type === 'purchase' && invoice.paid < invoice.total) totals.push({ label: 'على الحساب', value: m(invoice.total - invoice.paid) });
   // فاتورة بيع ملغاة: ما خرج عند إلغائها (direction = out) ليس طريقة دفع تُعرض للزبون
   for (const p of invoice.type === 'sale' ? payments.filter((x) => x.direction !== 'out') : payments) {
-    totals.push({ label: p.method_kind === 'credit' ? 'آجل (على الحساب)' : (methodNames.get(p.method_id) || 'نقدًا'), value: m(p.amount) });
+    const label = p.method_kind === 'credit' ? 'آجل (على الحساب)' : (methodNames.get(p.method_id) || 'نقدًا');
+    // دُفع بعملة أخرى: المبلغ بها وسعر الصرف، وما رُدّ للزبون بالعملة الأساسية
+    if (p.currency && p.currency !== cur && Number.isSafeInteger(p.amount_currency) && Number.isSafeInteger(p.rate) && p.rate > 0) {
+      const eq = convertToBase(p.amount_currency, p.currency, p.rate, cur);
+      totals.push({ label: `${label} (${currencyOrCode(p.currency).name})`, value: formatMoney(p.amount_currency, p.currency) });
+      totals.push({ label: `بسعر صرف ${rateText(p.rate)}`, value: m(eq) });
+      if (p.direction !== 'out' && eq > p.amount) totals.push({ label: 'الباقي للزبون', value: m(eq - p.amount) });
+      continue;
+    }
+    totals.push({ label, value: m(p.amount) });
   }
   const voided = invoice.status === 'void';
   // فاتورة فيها ضريبة تحمل رقم المشتغل المرخّص تحت اسم المحل

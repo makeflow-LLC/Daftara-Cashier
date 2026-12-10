@@ -9,7 +9,7 @@ import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { smsLink } from '../../domain/sms.js';
-import { entryLabel, entryNote, isDiscountEntry, editableEntry, normalizePhone, whatsappLink, reminderText, statementText, parseDaftaraBackup } from '../../domain/ledger.js';
+import { entryLabel, entryNote, isDiscountEntry, editableEntry, normalizePhone, whatsappLink, reminderText, parseDaftaraBackup } from '../../domain/ledger.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -17,6 +17,7 @@ import { showReceipt } from '../sale/receipt.js';
 import { debtTabs } from './tabs.js';
 import { showVoucher } from './voucher.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
+import { statementSheet } from './statement.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 // من يبيع أو يسجّل ديونًا يضيف زبونًا ويستلم دفعة؛ المراقب يرى فقط
@@ -133,7 +134,7 @@ export async function renderCustomer(el, params) {
         app.can('credit') ? h('button', { class: 'big-btn debt', type: 'button', onclick: () => amountSheet('debt') }, icon('plus', 26), h('span', null, 'دين جديد')) : null) : null,
       h('div', { class: 'mini-actions' },
         miniBtn('alert', 'تذكير واتساب', () => send(reminderText({ shopName: app.shop.name, customerName: c.name, balance: c.balance, currency: cur() })), !owes),
-        miniBtn('receipt', 'كشف واتساب', () => send(statementText({ shopName: app.shop.name, customerName: c.name, entries: c.raw, currency: cur(), formatDate: dateText })), !c.entries.length),
+        miniBtn('receipt', 'كشف حساب', () => statementSheet(c, { openLink }), !c.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
         miniBtn('chat', 'رسالة SMS', async () => openLink(smsLink(phone, await app.sms.text('reminder', c))), !phone)),
     );

@@ -6,7 +6,7 @@ import { header, field, input, button, switchRow, section, iconButton } from '..
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { scanOnce } from '../../ui/scanner.js';
-import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
+import { parseMoney, formatMoney, CURRENCIES, shopCurrencies } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { parseQty, formatQty, UNITS, unit as unitOf, QTY_SCALE, mainPack, splitByPack, lineAmount } from '../../domain/units.js';
 import { linkSheet, mergeFrom } from './link.js';
@@ -480,7 +480,11 @@ export async function renderProductForm(el, params) {
 
 function currencyPicker(get, set) {
   const chips = h('div', { class: 'chips' });
-  const paint = () => fill(chips, ...Object.values(CURRENCIES).map((c) => h('button', { class: `chip ${get() === c.code ? 'on' : ''}`, type: 'button', onclick: () => { set(c.code); paint(); } }, `${c.name} ${c.symbol}`)));
+  const baseCode = app.shop?.base_currency || 'ILS';
+  const start = get();
+  // الأساسية وعملات المحل المفعّلة (والعملة الحالية للصنف وإن أُخفيت)
+  const options = () => [CURRENCIES[baseCode], ...shopCurrencies(app.shop?.settings, baseCode).all.filter((c) => !c.off || c.code === start)].filter(Boolean);
+  const paint = () => fill(chips, ...options().map((c) => h('button', { class: `chip ${get() === c.code ? 'on' : ''}`, type: 'button', onclick: () => { set(c.code); paint(); } }, `${c.name} ${c.symbol}`)));
   paint();
   return h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'عملة السعر'), chips);
 }

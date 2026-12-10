@@ -4,7 +4,7 @@
 //   * كيف: نقارن ما نريده بما في المتجر الآن ونرسل الفرق فقط (خطة النشر).
 //   * الطلبات: طلب المتجر يصير سطور سلة جاهزة للدفع.
 import { unit as unitOf, QTY_SCALE } from './units.js';
-import { convertToBase, currency as currencyOf } from './currency.js';
+import { convertToBase, currency as currencyOf, productInBase } from './currency.js';
 import { makeLine, makeCustomLine } from './cart.js';
 
 export const RAFF_ORIGIN = 'https://raffy.sbs';
@@ -167,7 +167,7 @@ export function orderLabel(order) {
  *   - رسوم التوصيل: سطر مبلغ باسم «توصيل».
  * يرجع { lines, name, raff: { id, number }, discount (خصم الكوبون أو null), unpriced: [أسماء], unknown: عدد }.
  */
-export function orderCart(order, { productById = new Map(), avgCost = new Map(), base = 'ILS' } = {}) {
+export function orderCart(order, { productById = new Map(), avgCost = new Map(), base = 'ILS', rates = {} } = {}) {
   const lines = [];
   const unpriced = [];
   let unknown = 0;
@@ -177,7 +177,9 @@ export function orderCart(order, { productById = new Map(), avgCost = new Map(),
     const price = toMinor(it.price, base);
     const p = it.ref ? productById.get(it.ref) : null;
     if (p && !p.deleted) {
-      const line = makeLine(p, { qty: qty * QTY_SCALE, avgCost: avgCost.get(p.id) ?? null, key: `${p.id}:raff${i}` });
+      // صنف مسعّر بعملة أخرى: تكلفته بالعملة الأساسية (السعر نفسه من الطلب)
+      const conv = productInBase(p, { base, rates });
+      const line = makeLine(conv.error ? { ...p, cost_price: 0 } : conv.product, { qty: qty * QTY_SCALE, avgCost: avgCost.get(p.id) ?? null, key: `${p.id}:raff${i}` });
       // سعر الطلب هو ما وُعد به الزبون: ‎:custom يمنع العروض من إعادة تسعيره
       lines.push({ ...line, unit_price: price, key: `${line.key}:custom` });
     } else if (price > 0) {

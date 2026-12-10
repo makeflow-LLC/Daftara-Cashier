@@ -3,11 +3,11 @@
 import { h, fill } from '../../ui/dom.js';
 import { kbd } from '../../ui/shortcuts.js';
 import { icon } from '../../ui/icons.js';
-import { button, money, input } from '../../ui/components.js';
+import { button, money, input, field } from '../../ui/components.js';
 import { openSheet, toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { paymentSummary, validatePayment } from '../../domain/cart.js';
-import { parseMoney, CURRENCIES } from '../../domain/currency.js';
+import { parseMoney, formatMoney, CURRENCIES, shopCurrencies, convertToBase, dueInCurrency, rateText } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
 import { pickCustomer } from '../customers/picker.js';
@@ -36,6 +36,29 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
   let rows = [];          // للتقسيم: [{name, p}]
   let busy = false;
   let offDigit = () => {};
+  // الدفع بعملة أخرى (دولار، دينار…): عملات المحل التي لها سعر صرف. الباقي يُرد بالعملة الأساسية.
+  const rates = app.shop?.settings?.rates || {};
+  const foreign = app.feature('multiCurrency') && !prior
+    ? shopCurrencies(app.shop?.settings, base).active.filter((c) => Number.isSafeInteger(rates[c.code]) && rates[c.code] > 0)
+    : [];
+  let payCur = base;
+  const curChips = (onPick) => h('div', { class: 'chips pay-currencies' },
+    ...[CURRENCIES[base], ...foreign].map((c) => h('button', { class: `chip ${payCur === c.code ? 'on' : ''}`, type: 'button', onclick: () => { payCur = c.code; onPick(); } }, `${c.name} ${c.symbol}`)));
+  /**
+   * دفعة بعملة أخرى: received بأصغر وحدة فيها، baseLeft ما بقي بالعملة الأساسية.
+   * نقدًا: يُقبل أكثر من المطلوب (الباقي يُرد بالأساسية). تحويل: لا يزيد عن المطلوب، ويُسجَّل بالمطلوب نفسه (فروق التقريب).
+   */
+  function foreignPay(m, received, baseLeft) {
+    const rate = rates[payCur];
+    const c = CURRENCIES[payCur];
+    if (!Number.isSafeInteger(received) || received <= 0) return { error: 'المبلغ غير صحيح' };
+    const need = dueInCurrency(baseLeft, payCur, rate, base);
+    let amount = convertToBase(received, payCur, rate, base);
+    if (m.kind !== 'cash' && received > need) return { error: `المحوَّل أكثر من المطلوب (${formatMoney(need, payCur)})` };
+    if (amount > baseLeft) amount = m.kind === 'cash' ? amount : baseLeft;
+    if (received >= need && amount < baseLeft) amount = baseLeft; // تقريب: المطلوب كاملًا بالعملة الأخرى = دفع كامل
+    return { p: { method_id: m.id, kind: m.kind, amount, fee_bp: 0, currency: payCur, amount_currency: received, rate }, name: `${m.name} (${c.name})` };
+  }
   const body = h('div', { class: 'pay' });
   const nameInput = input({ value: name || '', maxlength: 60, placeholder: 'اكتب اسمه لتجد الفاتورة لاحقًا', autocomplete: 'off', enterkeyhint: 'done' });
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nameInput.blur(); } });
@@ -50,7 +73,13 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
         feedback.error(); toast(err, { kind: 'error' }); return;
       }
       busy = true;
-      try { await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value }); close(); }
+      const change = paymentSummary(total, payments).change;
+      try {
+        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value });
+        close();
+        // دُفع بعملة أخرى أكثر من المطلوب: الباقي بالعملة الأساسية واضحًا أمام البائع
+        if (change > 0 && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
+      }
       catch (e) { busy = false; feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); }
     }
 
@@ -89,7 +118,8 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
         credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? 'يدفع الزبون الفرق' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
           h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; paintMain(); } }, 'إزالة')) : nameField,
-        credit && !due
+        foreign.length && !credit ? curChips(paintMain) : null,
+        payCur !== base && !credit ? foreignPanel() : credit && !due
           ? button(prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
           : h('div', { class: 'pay-methods' }, ...methods.map((m, i) => h('button', {
             class: `pay-method pay-${m.kind}`, type: 'button', onclick: () => confirm(build(m)),
@@ -98,31 +128,75 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
       );
     }
 
+    // الدفع كله بعملة أخرى: المطلوب بها، والمستلم، والباقي للزبون بالعملة الأساسية
+    function foreignPanel() {
+      const c = CURRENCIES[payCur];
+      const rate = rates[payCur];
+      const need = dueInCurrency(total, payCur, rate, base);
+      const got = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: formatDecimal(need, c.minor, { trim: true, group: false }) });
+      const backEl = h('div', { class: 'pay-change ok' });
+      const paintBack = () => {
+        const v = got.value.trim() ? parseMoney(got.value, payCur) : need;
+        if (v === null || v <= 0) { fill(backEl, h('span', null, 'المبلغ غير صحيح')); backEl.className = 'pay-change bad'; return; }
+        const diff = convertToBase(v, payCur, rate, base) - total;
+        backEl.className = `pay-change ${v < need ? 'bad' : 'ok'}`;
+        fill(backEl, ...(v < need
+          ? [h('span', null, 'ناقص'), money(need - v, payCur)]
+          : [h('span', null, 'الباقي للزبون'), money(Math.max(0, diff), base)]));
+      };
+      got.addEventListener('input', paintBack);
+      paintBack();
+      setTimeout(() => got.focus(), 60);
+      const go = (m) => {
+        const v = got.value.trim() ? parseMoney(got.value, payCur) : need;
+        if (v !== null && v < need) { feedback.error(); toast(`المستلم أقل من المطلوب (${formatMoney(need, payCur)})${app.feature('splitPayment') ? ' — للباقي بطريقة أخرى: «تقسيم الدفع»' : ''}`, { kind: 'error', ms: 5000 }); return; }
+        const r = foreignPay(m, v, total);
+        if (r.error) { feedback.error(); toast(r.error, { kind: 'error' }); return; }
+        confirm([r.p]);
+      };
+      return h('div', { class: 'pay-foreign' },
+        h('div', { class: 'rc-kv' }, h('span', null, `المطلوب بالـ${c.name} (سعر ${rateText(rate)})`), money(need, payCur)),
+        field(`المستلم من الزبون (${c.symbol})`, got),
+        backEl,
+        h('div', { class: 'pay-methods' }, ...methods.filter((m) => m.kind !== 'credit').map((m, i) => h('button', {
+          class: `pay-method pay-${m.kind}`, type: 'button', onclick: () => go(m),
+        }, i < 9 ? kbd(String(i + 1)) : null, icon(KIND_ICON[m.kind], 26), h('span', null, m.name)))));
+    }
+
     function paintSplit() {
       const s = paymentSummary(total, rows.map((r) => r.p));
-      const amt = input({ dir: 'ltr', inputmode: 'decimal', value: s.remaining ? formatDecimal(s.remaining, CURRENCIES[base].minor, { trim: true, group: false }) : '' });
+      const inCur = payCur !== base && s.remaining ? dueInCurrency(s.remaining, payCur, rates[payCur], base) : s.remaining;
+      const amt = input({ dir: 'ltr', inputmode: 'decimal', value: s.remaining ? formatDecimal(inCur, CURRENCIES[payCur].minor, { trim: true, group: false }) : '' });
       fill(body,
         h('div', { class: 'pay-total' }, h('span', null, 'المطلوب'), money(total)),
         rows.length ? h('div', { class: 'list' }, ...rows.map((r, i) => h('div', { class: 'row' },
           h('span', { class: 'row-ic' }, icon(KIND_ICON[r.p.kind], 20)),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.name)),
-          money(r.p.amount),
+          r.p.currency && r.p.currency !== base ? h('span', { class: 'row-end' }, money(r.p.amount_currency, r.p.currency), h('small', { class: 'muted' }, ' = ', money(r.p.amount))) : money(r.p.amount),
           h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'حذف', onclick: () => { rows.splice(i, 1); paintSplit(); } }, icon('x', 18)),
         ))) : null,
         h('div', { class: `pay-remaining ${s.remaining ? 'bad' : 'ok'}` }, h('span', null, s.remaining ? 'المتبقي' : 'اكتمل الدفع'), money(s.remaining)),
         s.remaining ? h('div', null,
-          h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'المبلغ ثم اختر الطريقة'), amt),
-          h('div', { class: 'pay-methods pay-methods-sm' }, ...methods.map((m) => h('button', {
+          foreign.length ? curChips(paintSplit) : null,
+          h('label', { class: 'field' }, h('span', { class: 'field-label' }, payCur === base ? 'المبلغ ثم اختر الطريقة' : `المبلغ بالـ${CURRENCIES[payCur].name} (${CURRENCIES[payCur].symbol}) ثم اختر الطريقة`), amt),
+          h('div', { class: 'pay-methods pay-methods-sm' }, ...methods.filter((m) => payCur === base || m.kind !== 'credit').map((m) => h('button', {
             class: `pay-method pay-${m.kind}`, type: 'button',
             onclick: () => {
-              const v = parseMoney(amt.value, base);
+              const v = parseMoney(amt.value, payCur);
+              if (payCur !== base) {
+                const r = foreignPay(m, v, s.remaining);
+                if (r.error) { feedback.error(); toast(r.error, { kind: 'error' }); return; }
+                rows.push(r);
+                paintSplit();
+                return;
+              }
               if (!v || v <= 0 || v > s.remaining) { feedback.error(); toast('المبلغ أكبر من المتبقي أو غير صحيح', { kind: 'error' }); return; }
               rows.push({ name: m.name, p: pay(m, v) });
               paintSplit();
             },
           }, icon(KIND_ICON[m.kind], 22), h('span', null, m.name)))),
         ) : button('تم الدفع', { block: true, size: 'lg', icon: 'check', onclick: () => confirm(rows.map((r) => r.p)) }),
-        button('رجوع', { kind: 'text', onclick: () => { split = false; paintMain(); } }),
+        button('رجوع', { kind: 'text', onclick: () => { split = false; payCur = base; paintMain(); } }),
       );
     }
 

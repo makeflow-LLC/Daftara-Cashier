@@ -1,5 +1,6 @@
 // سياق التطبيق: قاعدة البيانات، طبقة الكتابة، المزامنة، المحل الحالي وميزاته.
 // تستورده كل الوحدات: import { app } from '../../core/app.js'
+import { setShopCurrencies } from '../domain/currency.js';
 import { createDb } from './db.js';
 import { createStore } from './store.js';
 import { uuid } from './ids.js';
@@ -134,7 +135,7 @@ export const app = {
     app.sales = createSaleRepo({ ...deps, clock });
     app.customers = createCustomerRepo(deps);
     app.inventory = createInventoryRepo({ ...deps, clock });
-    app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {} });
+    app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
     app.wallet = createWalletRepo({ ...deps, customers: app.customers });
     app.accounting = createAccountingRepo({
@@ -171,6 +172,8 @@ export const app = {
   async loadShop() {
     app.shop = await app.db.shops.get(app.ctx.shopId);
     app.features = resolveFeatures(app.shop?.shop_type, app.shop?.settings?.features);
+    // العملات التي عرّفها صاحب المحل بنفسه تُعرف في كل مكان (عرض المبالغ وتحويلها)
+    setShopCurrencies(app.shop?.settings, app.shop?.base_currency || 'ILS');
     // الموظف الحالي: من الجهاز، ويُعاد من إعداد المحل (صلاحياته تتغير من جهاز صاحب المحل)
     const id = await app.meta.get('staff:current');
     app.user = app.staff ? userById(app.staff, id) : null;

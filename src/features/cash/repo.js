@@ -5,7 +5,7 @@ import { startOfDay } from '../../core/queries.js';
 import { drawerExpenses } from '../../domain/expenses.js';
 import { makeChart, shopBoxes, drawerExtras } from '../../domain/accounting.js';
 
-export function createCashRepo({ db, store, getContext, clock, getSettings = () => ({}) }) {
+export function createCashRepo({ db, store, getContext, clock, getSettings = () => ({}), getCurrency = () => 'ILS' }) {
   const repo = {
     async openSession() {
       return (await db.cash_sessions.orderBy('opened_at').reverse().limit(10).toArray()).find((s) => !s.deleted && !s.closed_at) || null;
@@ -36,7 +36,7 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
       const boxes = shopBoxes(getSettings());
       const extra = drawerExtras({ vouchers, cheques }, makeChart({ methods, boxes }), cur.since);
       const names = new Map([...methods.map((m) => [m.id, m.name]), ...boxes.map((b) => [b.id, b.name])]);
-      return { ...cur, ...sessionSummary({ opening: cur.opening, payments, methodNames: names, expenses: drawerExpenses(expenses, cashIds, cur.since), extraIn: extra.in, extraOut: extra.out }) };
+      return { ...cur, ...sessionSummary({ opening: cur.opening, payments, methodNames: names, expenses: drawerExpenses(expenses, cashIds, cur.since), extraIn: extra.in, extraOut: extra.out, baseCurrency: getCurrency() }) };
     },
     async open(openingCash) {
       if (!Number.isSafeInteger(openingCash) || openingCash < 0) throw new Error('اكتب المبلغ الموجود في الدرج');
