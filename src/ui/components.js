@@ -40,6 +40,35 @@ export function money(minor, code = app.shop?.base_currency || 'ILS', cls = '') 
   return num(formatMoney(minor, code), cls);
 }
 
+// ---------- مبلغ خاص (مجموع الديون) ----------
+// يظهر نجومًا حتى يضغط صاحبه العين، فلا يراه الزبون الواقف أمام الشاشة. الاختيار يُحفظ لهذا الجهاز،
+// وكل المبالغ الخاصة في الشاشة تظهر أو تختفي معًا.
+const SECRET_KEY = 'daftara:show-debts';
+export function secretShown() {
+  try { return localStorage.getItem(SECRET_KEY) === '1'; } catch { return false; }
+}
+function setSecretShown(on) {
+  try { if (on) localStorage.setItem(SECRET_KEY, '1'); else localStorage.removeItem(SECRET_KEY); } catch { /* وضع خاص */ }
+  for (const el of document.querySelectorAll('.secret')) if (el._paint) el._paint();
+}
+export function secretMoney(minor, code = app.shop?.base_currency || 'ILS') {
+  const val = h('span', { class: 'secret-val' });
+  const eye = h('span', { class: 'secret-eye', role: 'button', tabindex: '0' });
+  const el = h('span', { class: 'secret' }, val, eye);
+  el._paint = () => {
+    const on = secretShown();
+    fill(val, on ? money(minor, code) : h('span', { class: 'secret-stars', 'aria-label': 'مخفي' }, '••••••'));
+    fill(eye, icon(on ? 'eyeOff' : 'eye', 20));
+    eye.setAttribute('aria-label', on ? 'أخفِ المبلغ' : 'أظهر المبلغ');
+    el.classList.toggle('on', on);
+  };
+  const toggle = (e) => { e.preventDefault(); e.stopPropagation(); setSecretShown(!secretShown()); };
+  eye.addEventListener('click', toggle);
+  eye.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
+  el._paint();
+  return el;
+}
+
 export function emptyState(ic, title, text = '', action = null) {
   return h('div', { class: 'empty' },
     h('div', { class: 'empty-ic' }, icon(ic, 34)),

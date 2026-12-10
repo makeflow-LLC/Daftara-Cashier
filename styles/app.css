@@ -1482,3 +1482,11 @@ select.input{appearance:auto;min-height:48px}
 .pay-date.on{border-style:solid;border-color:var(--warn-500);background:var(--warn-100);color:var(--warn-800)}
 .pay-date .field{margin-bottom:var(--space-2)}
 .pay-date p{margin:0 0 var(--space-2)}
+
+/* مبلغ خاص (مجموع الديون): نجوم وعين لإظهاره */
+.secret{display:inline-flex;align-items:center;gap:8px;direction:rtl}
+.secret-stars{letter-spacing:2px;font-family:var(--font-num)}
+.secret-eye{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:var(--radius-pill);cursor:pointer;opacity:.85;background:rgba(127,127,127,.14)}
+.secret-eye:hover,.secret-eye:focus-visible{opacity:1;outline:none;background:rgba(127,127,127,.26)}
+.debt-card .secret-eye{background:rgba(255,255,255,.2)}
+.debt-tab-amt .secret{gap:6px}.debt-tab-amt .secret-eye{width:28px;height:28px}.debt-tab-amt .secret-eye svg{width:17px;height:17px}
