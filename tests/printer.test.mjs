@@ -37,3 +37,12 @@ test('ESC/POS raster: init, GS v 0 bands with sizes, feed and cut', () => {
   assert.equal(PAPER[58], 384);
   assert.equal(toBase64(new Uint8Array([0x1b, 0x40, 0xff])), 'G0D/');
 });
+
+test('printPace: Bluetooth bytes per second follow the print speed of the paper width', async () => {
+  const { printPace } = await import('../src/domain/printer.js');
+  assert.deepEqual(printPace(48), { rate: 19200, lead: 4096 });     // 58 ملم: 48 بايت للسطر × 400 سطر/ث
+  assert.deepEqual(printPace(72), { rate: 28800, lead: 4096 });     // 80 ملم
+  assert.equal(printPace(1).rate, 2048);                             // حد أدنى
+  // فاتورة 40 صنفًا (~2,250 سطر نقاط على 58 ملم) تُرسل في نحو 5–6 ثوانٍ — زمن طباعتها أصلًا
+  assert.ok(Math.abs(2250 * 48 / printPace(48).rate - 5.6) < 0.1);
+});

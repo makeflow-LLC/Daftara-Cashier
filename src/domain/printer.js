@@ -5,6 +5,15 @@
 export const PAPER = Object.freeze({ 58: 384, 80: 576 });
 
 /**
+ * سرعة الإرسال للطابعة البلوتوث: لا نسبقها بأكثر مما تطبع، وإلا امتلأت ذاكرتها وانقطعت الفاتورة الطويلة.
+ * نحسبها لطابعة بطيئة (50 ملم/ث = 400 سطر نقاط/ث)؛ الأسرع تنتظر قليلًا فقط. lead: ما نرسله مقدّمًا (ذاكرتها).
+ * يرجع { rate بايت/ث، lead بايت }.
+ */
+export function printPace(bytesPerRow, { mmPerSec = 50, lead = 4096 } = {}) {
+  return { rate: Math.max(2048, Math.round(bytesPerRow * mmPerSec * 8)), lead };
+}
+
+/**
  * rgba: Uint8ClampedArray (من getImageData)، width و height بالبكسل.
  * يرجع { bytesPerRow, height, bits: Uint8Array } — 1 = نقطة سوداء، كل سطر مكمّل لمضاعف 8.
  * threshold: أغمق من هذا يُطبع (0–255). الشفاف أبيض.
