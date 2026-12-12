@@ -7,11 +7,10 @@ import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { scanOnce } from '../../ui/scanner.js';
-import { suggestedOrderQty, reorderText } from '../../domain/inventory.js';
+import { suggestedOrderQty, reorderText, stockWorth } from '../../domain/inventory.js';
 import { searchProducts } from '../../domain/product.js';
 import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { whatsappLink } from '../../domain/ledger.js';
-import { stockValue } from '../../domain/stock.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
@@ -163,6 +162,22 @@ export function renderInventory(el, params) {
     openReorder(list.map((p) => ({ p, qty: plan.get(p.id) || suggestedOrderQty(p) })));
   }
 
+  // الأصناف التي تجعل «قيمة المخزون بالتكلفة» أكبر من «قيمته بسعر البيع»: لكل صنف تكلفة الوحدة المحسوبة
+  // (متوسط المشتريات) وسعر بيعها، والفرق في قيمة الموجود منه. الضغط يفتح الصنف لتصحيحه.
+  function costAbove(above) {
+    const unitText = (p) => unitOf(p.unit).short;
+    openSheet((close) => h('div', null,
+      h('p', { class: 'muted small' }, 'قيمتها بالتكلفة أكبر من قيمتها بسعر البيع. غالبًا: سعر البيع صفر، أو تكلفة كرتونة كُتبت للقطعة، أو شراء سُجّل بسعر خطأ، أو صنف يُباع فعلًا بأقل من تكلفته. اضغط الصنف لتصحيحه.'),
+      h('div', { class: 'list picker-list' }, ...above.map(({ p, gap: g }) => h('button', { class: 'row row-tap', type: 'button', onclick: () => { close(); navigate(`/products/edit?id=${p.id}`); } },
+        productThumb(p, 36),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name),
+          h('span', { class: 'row-sub' }, 'عندك ', num(formatQty(p.qty)), ' ', unitText(p), ' · التكلفة ', money(p.avg_cost, p.currency), ' · البيع ',
+            p.sell_price ? money(p.sell_price, p.currency) : h('strong', null, 'بلا سعر'),
+            p.cost_price && p.cost_price !== p.avg_cost ? [' · في البطاقة ', money(p.cost_price, p.currency)] : null)),
+        h('span', { class: 'row-end' }, money(g, p.currency)))))),
+    { title: 'تكلفته أعلى من سعر بيعه' });
+  }
+
   async function damage() {
     const p = await pickProduct({ title: 'أي صنف تلف؟' });
     if (!p) return;
@@ -188,11 +203,16 @@ export function renderInventory(el, params) {
     whNames = new Map(whs.map((w) => [w.id, w.name]));
     whQty = whs.length ? await app.inventory.warehouseQty() : new Map();
     if (tab !== 'all' && !alerts[tab].length) tab = (tabs.find((t) => t.key !== 'all' && alerts[t.key].length) || tabs[0]).key;
-    const cost = products.reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
-    const sell = products.reduce((a, p) => a + stockValue(p.qty, p.sell_price), 0);
+    const { cost, sell, above } = stockWorth(products);
+    const gap = above.reduce((a, x) => a + x.gap, 0);
     fill(valueEl, app.can('see_cost') ? h('div', { class: 'stats inv-value' },
       h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, 'قيمة المخزون بالتكلفة'), h('div', { class: 'stat-value' }, money(cost))),
       h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, 'قيمته بسعر البيع'), h('div', { class: 'stat-value' }, money(sell)))) : null,
+      app.can('see_cost') && above.length ? h('button', { class: 'beta-banner helper-banner', type: 'button', onclick: () => costAbove(above) },
+        icon('alert', 26),
+        h('span', { class: 'row-main' }, h('strong', null, `${above.length} صنف تكلفته أعلى من سعر بيعه`),
+          h('span', null, 'تزيد قيمة التكلفة ', num(formatMoney(gap, app.shop?.base_currency || 'ILS')), ' — راجعها')),
+        icon('chevron', 20)) : null,
       whs.length ? h('button', { class: 'beta-banner helper-banner', type: 'button', onclick: () => navigate('/inventory/warehouses') },
         icon('warehouse', 26),
         h('span', { class: 'row-main' }, h('strong', null, whs.length === 1 ? whs[0].name : `${whs.length} مخازن`),

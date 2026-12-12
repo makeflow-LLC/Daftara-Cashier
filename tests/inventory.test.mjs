@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { purchaseLine, purchaseTotal, buildPurchase, stockAlerts, suggestedOrderQty, reorderText, countSummary } from '../src/domain/inventory.js';
+import { purchaseLine, purchaseTotal, buildPurchase, stockAlerts, suggestedOrderQty, reorderText, countSummary, stockWorth } from '../src/domain/inventory.js';
 
 let n = 0;
 const env = (x = {}) => ({ newId: () => `i${++n}`, now: '2026-11-13T10:00:00.000Z', prefix: 'A', seq: 3, ...x });
@@ -58,4 +58,19 @@ test('reorder message and stock count differences', () => {
   assert.deepEqual(s.rows.map((r) => [r.diff, r.value]), [[-2000, -800], [0, 0], [1500, 300]]);
   assert.equal(s.changed.length, 2);
   assert.equal(s.diffValue, -500);
+});
+
+test('stock worth: totals at cost and at sell, and the items that make cost the bigger one', () => {
+  const r = stockWorth([
+    { id: 'a', name: 'ارز', qty: 10000, avg_cost: 500, sell_price: 700 },          // سليم
+    { id: 'b', name: 'خل', qty: 4000, avg_cost: 900, sell_price: 0 },              // بلا سعر بيع
+    { id: 'c', name: 'زيت', qty: 2000, avg_cost: 12000, sell_price: 1500 },        // تكلفة كرتونة للقطعة
+    { id: 'd', name: 'سكر', qty: 1000, avg_cost: 600, sell_price: 550 },           // يُباع بخسارة
+    { id: 'e', name: 'ملح', qty: -3000, avg_cost: 900, sell_price: 100 },          // كمية سالبة: لا تُحسب
+    { id: 'f', name: 'محذوف', qty: 5000, avg_cost: 900, sell_price: 0, deleted: true },
+  ]);
+  assert.equal(r.cost, 5000 + 3600 + 24000 + 600);
+  assert.equal(r.sell, 7000 + 0 + 3000 + 550);
+  assert.deepEqual(r.above.map((x) => [x.p.id, x.cost, x.sell, x.gap]), [['c', 24000, 3000, 21000], ['b', 3600, 0, 3600], ['d', 600, 550, 50]]);
+  assert.equal(r.cost - r.sell, r.above.reduce((a, x) => a + x.gap, 0) - 2000);
 });

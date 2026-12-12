@@ -219,6 +219,26 @@ export function stockAlerts(products, { now = Date.now(), expiry = true } = {}) 
   return { out, low, expiring, dead };
 }
 
+/**
+ * قيمة المخزون بالتكلفة وبسعر البيع، والأصناف التي تجعل التكلفة أكبر: كل صنف عليه كمية
+ * وقيمته بتكلفته (qty × avg_cost) أكبر من قيمته بسعر بيعه (qty × sell_price) — سعر بيع صفر،
+ * تكلفة كرتونة كُتبت للقطعة، أو صنف يُباع بخسارة. الأكبر فرقًا أولًا.
+ * products: [{..., qty, avg_cost, sell_price}]. يرجع { cost, sell, above: [{ p, cost, sell, gap }] }.
+ */
+export function stockWorth(products) {
+  let cost = 0, sell = 0;
+  const above = [];
+  for (const p of products) {
+    if (p.deleted) continue;
+    const c = stockValue(p.qty, p.avg_cost || 0);
+    const s = stockValue(p.qty, p.sell_price || 0);
+    cost += c; sell += s;
+    if (c > s) above.push({ p, cost: c, sell: s, gap: c - s });
+  }
+  above.sort((a, b) => b.gap - a.gap || a.p.name.localeCompare(b.p.name, 'ar'));
+  return { cost, sell, above };
+}
+
 /** كمية مقترحة للطلب: حتى ضعف حدّ التنبيه (بوحدات كاملة). */
 export function suggestedOrderQty(p) {
   const t = Math.max(thresholdOf(p), QTY_SCALE);
