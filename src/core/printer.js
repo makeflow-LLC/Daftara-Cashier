@@ -1,6 +1,6 @@
 // طابعة الفواتير: أندرويد ← طابعة حرارية بلوتوث (ThermalPrinterPlugin)، والحاسوب والمتصفح ← نافذة الطباعة
 // (طابعة USB أو أي طابعة معرّفة في ويندوز). الإعداد لكل جهاز (meta 'printer'): { address, name, paper, auto }.
-import { PAPER, toMono, trimBottom, escposRaster, toBase64 } from '../domain/printer.js';
+import { PAPER, toMono, trimBottom, escposRaster, toBase64, printPace } from '../domain/printer.js';
 import { loadInvoiceData, renderInvoiceCanvas } from '../features/invoices/render.js';
 import { app } from './app.js';
 
@@ -64,7 +64,8 @@ async function printCanvas(src) {
   g.imageSmoothingQuality = 'high';
   g.drawImage(src, 0, 0, width, height);
   const mono = trimBottom(toMono(g.getImageData(0, 0, width, height).data, width, height, 170));
-  try { await native().print({ address: s.address, data: toBase64(escposRaster(mono)) }); } catch (e) { throw friendly(e); }
+  // rate و lead: تُرسل بسرعة الطباعة ولا يُغلق الاتصال قبل أن تُطبع كلها (الفواتير الطويلة كانت تنقطع)
+  try { await native().print({ address: s.address, data: toBase64(escposRaster(mono)), ...printPace(mono.bytesPerRow) }); } catch (e) { throw friendly(e); }
 }
 
 /** الحاسوب والمتصفح: الفاتورة صورةً في إطار مخفي ثم نافذة الطباعة. */

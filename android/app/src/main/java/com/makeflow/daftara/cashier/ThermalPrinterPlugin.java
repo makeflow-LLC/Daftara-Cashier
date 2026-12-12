@@ -28,11 +28,18 @@ import java.util.UUID;
  * (فالعربية سليمة على أي طابعة) وتحوّلها إلى أوامر طباعة، وهذه الإضافة ترسلها فقط.
  * نستعمل الطابعات المقترنة في إعدادات بلوتوث بالجوال فقط: لا بحث عن أجهزة، فلا إذن موقع.
  *  - list(): الأجهزة المقترنة → {devices: [{name, address, major}]}
- *  - print({address, data (base64)}): يتصل ويرسل ويغلق
+ *  - print({address, data (base64), rate, lead}): يتصل ويرسل بسرعة الطباعة ثم ينتظر حتى تُطبع ويغلق
+ *
+ * لماذا السرعة؟ write() على مقبس بلوتوث يرجع حين تدخل البايتات ذاكرة الجوال، لا حين تصل الطابعة. كنا نرسل
+ * كل الفاتورة دفعة واحدة ثم نغلق بعد 0.4 ثانية، فيُرمى ما لم يصل بعد وتخرج الفاتورة مقطوعة (نحو 12 صنفًا
+ * على ورق 58). الآن لا نسبق الطابعة بأكثر من lead بايت (ذاكرتها)، ولا نغلق حتى يكون كل شيء قد طُبع.
  */
 @CapacitorPlugin(name = "ThermalPrinter", permissions = { @Permission(alias = "bt", strings = { Manifest.permission.BLUETOOTH_CONNECT }) })
 public class ThermalPrinterPlugin extends Plugin {
     private static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    /** بايت/ثانية تطبعها طابعة 58 ملم بطيئة (48 بايت للسطر × 400 سطر/ث = 50 ملم/ث) إن لم تُرسل الصفحة rate. */
+    private static final int DEFAULT_RATE = 19200;
+    private static final int DEFAULT_LEAD = 4096;
 
     /** قبل أندرويد 12 إذن بلوتوث يُعطى عند التثبيت. */
     private boolean granted() {
@@ -91,6 +98,8 @@ public class ThermalPrinterPlugin extends Plugin {
         if (a == null) { call.reject("no bluetooth", "NO_BT"); return; }
         if (!a.isEnabled()) { call.reject("bluetooth off", "BT_OFF"); return; }
         final byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+        final int rate = Math.max(2048, call.getInt("rate", DEFAULT_RATE));
+        final int lead = Math.max(512, call.getInt("lead", DEFAULT_LEAD));
         // الاتصال يحجب حتى ثوانٍ: خارج خيط الواجهة
         new Thread(() -> {
             BluetoothSocket s = null;
@@ -106,13 +115,17 @@ public class ThermalPrinterPlugin extends Plugin {
                     s.connect();
                 }
                 OutputStream out = s.getOutputStream();
-                // أجزاء صغيرة: ذاكرة الطابعات الرخيصة محدودة
+                // أجزاء صغيرة بسرعة الطباعة: لا نسبق الطابعة بأكثر من lead بايت، فلا تمتلئ ذاكرتها ولا ذاكرة الجوال
+                final long start = System.currentTimeMillis();
                 for (int i = 0; i < bytes.length; i += 512) {
+                    long ahead = (long) i - lead - (System.currentTimeMillis() - start) * rate / 1000;
+                    if (ahead > 0) Thread.sleep(ahead * 1000 / rate);
                     out.write(bytes, i, Math.min(512, bytes.length - i));
                     out.flush();
-                    Thread.sleep(15);
                 }
-                Thread.sleep(400);
+                // ننتظر حتى تخرج كل البايتات وتُطبع قبل الإغلاق (الإغلاق يرمي ما بقي في ذاكرة الجوال)
+                long printedBy = start + (long) bytes.length * 1000 / rate;
+                Thread.sleep(Math.max(0, printedBy - System.currentTimeMillis()) + 800);
                 call.resolve();
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "print failed", "PRINT_FAILED");
