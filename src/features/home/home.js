@@ -18,6 +18,7 @@ import { daysLeftText } from '../../domain/inventory.js';
 import { supplierDues, dueText } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
 import { formatMoney } from '../../domain/currency.js';
+import { ordersDue, orderDueText } from '../../domain/orders.js';
 import { formatQty } from '../../domain/units.js';
 import { shouldShowInstallHint, dismissInstallHint, isIos } from '../../core/pwa.js';
 
@@ -131,7 +132,10 @@ export function renderHome(el) {
     const cur0 = app.shop?.base_currency || 'ILS';
     // الشيكات: ما حان موعده أو اقترب (لك أو عليك)
     const cheques = app.feature('accounting') && app.can('cash') ? await app.accounting.chequesDue(localDay()) : [];
+    // الطلبيات: ما تأخر تسليمه أو موعده اليوم وغدًا
+    const orders = app.feature('orders') ? ordersDue(await app.orders.list(), localDay()) : [];
     const items = [
+      ...orders.slice(0, 3).map((x) => row({ icon: 'clipboard', title: `طلبية ${x.order.customer_name || x.order.number}${x.order.title ? ` — ${x.order.title}` : ''}`, sub: `${orderDueText(x.order, localDay())}${x.order.status === 'ready' ? ' · جاهزة' : ''}`, tone: x.due.state === 'late' ? 'danger' : 'warn', onclick: () => navigate(`/orders?id=${x.order.id}`) })),
       ...cheques.slice(0, 3).map((x) => row({ icon: 'cheque', title: `${x.cheque.direction === 'in' ? 'شيك لك' : 'شيك عليك'}${x.cheque.party_name ? ` — ${x.cheque.party_name}` : ''}: ${formatMoney(x.cheque.amount, cur0)}`, sub: `موعده ${dueText(x.days)}`, tone: x.state === 'soon' ? 'warn' : 'danger', onclick: () => navigate(`/accounting/cheques${x.cheque.direction === 'out' ? '?dir=out' : ''}`) })),
       ...salaries.slice(0, 3).map((st) => row({ icon: 'users', title: `راتب ${st.employee.name}: ${formatMoney(st.remaining, cur0)}`, sub: `موعده ${dueText(st.days)}`, tone: st.state === 'soon' ? 'warn' : 'danger', onclick: () => navigate('/payroll') })),
       ...dues.slice(0, 3).map((d) => row({ icon: 'truck', title: `ادفع لـ ${d.supplier.name}: ${formatMoney(d.supplier.balance, app.shop?.base_currency || 'ILS')}`, sub: `موعد الدفع ${dueText(d.days)}`, tone: d.state === 'overdue' || d.state === 'today' ? 'danger' : 'warn', onclick: () => navigate(`/suppliers/view?id=${d.supplier.id}`) })),

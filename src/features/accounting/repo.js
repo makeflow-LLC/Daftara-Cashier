@@ -278,6 +278,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       if (!contra) return null;
       if (contra === 'customer') return 'دفعة من دين زبون';
       if (contra === 'supplier') return 'دفعة لتاجر';
+      if (contra === 'deposits') return 'عربون طلبية';
       if (contra === 'capital') return 'رصيد كان موجودًا (أول المدة)';
       if (contra.startsWith('exp:')) return `مصروف: ${categoryName(contra.slice(4))}`;
       const c = contraChoices(type, repo.accounts(), { tax: true }).find((x) => x.key === contra);

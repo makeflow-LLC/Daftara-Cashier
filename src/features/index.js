@@ -30,6 +30,7 @@ import { renderVouchers } from './accounting/vouchers.js';
 import { renderCheques } from './accounting/cheques.js';
 import { renderTrial, renderLedger, renderJournal, renderStatements } from './accounting/books.js';
 import { renderCenters } from './accounting/centers.js';
+import { renderOrders } from './orders/orders.js';
 import { renderTaxSettings, renderTaxReport } from './accounting/tax.js';
 import { renderMore } from './more/more.js';
 import { renderHelp, renderHelpTopic } from './help/help.js';
@@ -119,6 +120,8 @@ export const MODULES = [
       { path: '/accounting/tax', perm: 'reports', tab: 'settings', chrome: false, render: renderTaxReport },
     ],
   },
+  // دفتر الطلبيات: يراه الجميع، والكتابة (طلبية جديدة، دفعة، تسليم) لمن يبيع
+  { id: 'orders', routes: [{ path: '/orders', tab: 'settings', chrome: false, render: renderOrders }] },
   {
     // متجر رفّ: الربط والنشر (من له الإعدادات)، والطلبات (من يبيع)
     id: 'raff',

@@ -82,6 +82,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
 
     /**
      * يحفظ البيع. يرجع { invoice, change, profit }.
+     * sale.inTx(w, r): خطوة إضافية داخل المعاملة بعد كتابة الفاتورة (تسليم طلبية).
      * sale.replaces = رقم فاتورة تُعدَّل: تُلغى الأصلية وتُحفظ هذه مكانها برقمها وتاريخها — في المعاملة نفسها.
      */
     async checkout(sale) {
@@ -101,6 +102,8 @@ export function createSaleRepo({ db, store, getContext, clock }) {
           replaces: old ? old.invoice : null, at,
         });
         await writeAll(w, r);
+        // تسليم طلبية من دفتر الطلبيات: تُغلق على هذه الفاتورة في المعاملة نفسها (فشلها يلغي البيع)
+        if (sale.inTx) await sale.inTx(w, r);
         if (at) {
           await w.append('audit_log', {
             user_id: w.ctx.userId ?? null, action: 'invoice_backdated', entity: 'invoice', entity_id: r.invoice.id,

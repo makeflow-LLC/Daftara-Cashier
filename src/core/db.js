@@ -46,5 +46,7 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(3).stores({ messages: 'id, created_at, kind', wh_stock: '[branch_id+product_id], branch_id, product_id' });
   // 4: السندات (قبض، صرف، تحويل، قيد) والشيكات
   db.version(4).stores({ vouchers: 'id, type, voucher_at', cheques: 'id, due_date, status' });
+  // 5: دفتر الطلبيات
+  db.version(5).stores({ orders: 'id, status, due_date' });
   return db;
 }

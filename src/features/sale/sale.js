@@ -38,9 +38,9 @@ export function renderSale(el, params = {}) {
   // exchange: تبديل — { amount, number } رصيد مرتجع يُخصم مما يدفعه الزبون في هذه الفاتورة
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
   // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null });
+  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null });
   let cart = empty();
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null });
+  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null });
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
   let byId = new Map();         // للعروض على التصنيفات
   let scanner = null;
@@ -95,7 +95,7 @@ export function renderSale(el, params = {}) {
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
   }
 
   // العروض تُحسب من جديد مع كل تغيير: السطور كما في السلة + خصم العرض (domain/offers.js)
@@ -119,6 +119,9 @@ export function renderSale(el, params = {}) {
       // طلب من متجر رفّ: شريط ظاهر حتى يُدفع — إزالته تُبقي الطلب في «طلبات المتجر»
       cart.raff ? h('div', { class: 'cust-chip raff-chip' }, icon('store', 16), h('span', null, 'طلب رفّ ', num(String(cart.raff.number))),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'فصل الطلب عن السلة', onclick: () => { cart.raff = null; changed(); toast('فُصل الطلب عن السلة — يبقى في «طلبات المتجر»', { kind: 'info', ms: 3500 }); } }, icon('x', 16))) : null,
+      // تسليم طلبية من دفتر الطلبيات: شريط ظاهر حتى تُدفع — إزالته تُبقي الطلبية جارية في الدفتر
+      cart.order ? h('div', { class: 'cust-chip raff-chip' }, icon('clipboard', 16), h('span', null, 'تسليم طلبية ', num(String(cart.order.number))),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'فصل الطلبية عن السلة', onclick: () => { cart.order = null; changed(); toast('فُصلت الطلبية عن السلة — تبقى جارية في دفتر الطلبيات', { kind: 'info', ms: 3500 }); } }, icon('x', 16))) : null,
       cart.customer ? h('div', { class: 'cust-chip' }, icon('user', 16), h('span', null, cart.customer.name),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الزبون', onclick: () => { cart.customer = null; customerDiscount(); changed(); } }, icon('x', 16))) : null,
       !cart.customer && cart.name ? h('div', { class: 'cust-chip' }, icon('edit', 16), h('span', null, 'على الفاتورة: ', cart.name),
@@ -539,18 +542,26 @@ export function renderSale(el, params = {}) {
   }
 
   // ---------- الدفع ----------
-  function pay() {
+  async function pay() {
     const pr = priced();
     const t = cartTotals(pr.lines, cart.discount, 0, tax);
     if (!t.count) return;
-    if (scanner) scanner.pause();
     const edit = cart.edit;
     const raffOrder = cart.raff;
+    // تسليم طلبية: عربونها (بحاله الآن) يُسجَّل في الفاتورة والزبون يدفع الباقي. لم تعد جارية ← تُفصل عن السلة
+    const order = edit ? null : cart.order;
+    let deposit = null;
+    if (order) {
+      deposit = await app.orders.prior(order.id);
+      if (!deposit) { cart.order = null; changed(); feedback.error(); toast(`الطلبية ${order.number} لم تعد جارية — السلة صارت بيعًا عاديًّا`, { kind: 'error', ms: 5000 }); return; }
+    }
+    if (scanner) scanner.pause();
     // contact غير مذكور (تعديل فاتورة آجلة بلا نافذة دفع): يبقى ما على السلة
     const save = async ({ payments, customer, name = null, contact = cart.contact, at = null }) => {
       const r = await app.sales.checkout({
         lines: pr.lines, discount: cart.discount, payments, customerId: customer ? customer.id : null, currency: base, tax,
         note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
+        inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : null,
       });
       if (raffOrder && !edit && !at) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       if (edit) {
@@ -588,11 +599,12 @@ export function renderSale(el, params = {}) {
     openPay({
       total: t.total,
       credit: cart.exchange ? cart.exchange.amount : 0,
-      prior: edit && edit.prior.length ? edit.prior : null,
+      prior: edit && edit.prior.length ? edit.prior : deposit && deposit.length ? deposit : null,
+      order: !!order,
       customer: cart.customer,
       name: cart.name,
       contact: cart.contact,
-      backdate: !edit && !cart.exchange && !raffOrder && app.can('invoices'),
+      backdate: !edit && !cart.exchange && !raffOrder && !order && app.can('invoices'),
       onConfirm: save,
       onClose,
     });
@@ -605,7 +617,7 @@ export function renderSale(el, params = {}) {
     const pr = priced();
     const t = cartTotals(pr.lines, cart.discount, 0, tax);
     if (!t.count) return;
-    if (cart.edit || cart.exchange || t.total <= 0) { pay(); return; }
+    if (cart.edit || cart.exchange || cart.order || t.total <= 0) { pay(); return; }
     directBusy = true;
     try {
       const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
@@ -674,6 +686,17 @@ export function renderSale(el, params = {}) {
     changed();
   }
 
+  // طلبية من دفتر الطلبيات ← سلة للتسليم: سطر بسعرها، واسم الزبون وجواله وعنوانه. السلة الجارية (إن وُجدت) تُعلَّق
+  async function startOrder(id) {
+    if (cart.order && cart.order.id === id) return;
+    const c = await app.orders.cartFor(id);
+    if (!c) { toast('الطلبية لم تعد جارية — افتح دفتر الطلبيات', { kind: 'error', ms: 4500 }); return; }
+    if (cart.lines.length) { await app.sales.hold(serialize(), cart.customer ? cart.customer.name : cart.name || null); paintHeld(); toast('عُلّقت السلة الجارية — تجدها في «معلّقة»', { kind: 'info', ms: 3500 }); }
+    cart = { ...empty(), lines: c.lines, name: c.customer ? null : c.name, contact: c.contact, customer: c.customer, order: c.order };
+    changed(); // السعر متفق عليه: خصم الزبون الدائم لا يُطبَّق وحده
+    if (!c.lines.length) toast('الطلبية بلا سعر — أضف ما تبيعه ثم ادفع', { kind: 'info', ms: 5000 });
+  }
+
   // طلب من متجر رفّ ← سلة: أصنافه بأسعار الطلب، واسم الزبون على الفاتورة. السلة الجارية (إن وُجدت) تُعلَّق
   async function startRaffOrder(id) {
     if (cart.raff && cart.raff.id === id) return;
@@ -709,6 +732,8 @@ export function renderSale(el, params = {}) {
     if (params.edit) { history.replaceState(null, '', '#/sale'); await startEdit(params.edit); }
     // قادم من «حوّله إلى فاتورة» في طلبات متجر رفّ
     if (params.raff) { history.replaceState(null, '', '#/sale'); await startRaffOrder(params.raff); }
+    // قادم من «سلّمها واقبض الباقي» في دفتر الطلبيات
+    if (params.order) { history.replaceState(null, '', '#/sale'); await startOrder(params.order); }
     paint();
   });
   setTimeout(async () => {

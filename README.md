@@ -368,6 +368,26 @@ drift from the rest of the app, and nothing is stored as a balance.
   (LWW tables). On pull, a row from an older server no longer wipes local values of columns it does not return.
 - **Run `supabase/setup.sql` after releasing 1.10.0** (`0011_tax_cost_centers.sql`).
 
+## Orders book (دفتر الطلبيات) (1.23.0)
+
+For shops that take an order now and hand it over later (print shops, tailors, repairs). Feature flag `orders`
+(`domain/features.js`; on by default for every shop type except grocery and pharmacy).
+
+- `src/domain/orders.js` — pure: cleaning and validation, due dates, tabs/search, home alerts, the customer card
+  (`orderDoc`, same model as a receipt: screen, image, print), WhatsApp texts, and the order → cart mapping.
+- `src/features/orders/repo.js` — table `orders` (`cashier_orders`, lww, migration `0014`), numbers `A-D0007`.
+- `src/features/orders/orders.js` — list (`/orders`), new/edit form, order sheet, customer card.
+- **Money.** An order is not a sale. A deposit is a receipt voucher whose contra is the fixed liability account
+  `deposits` (2401 «عربون الطلبيات»); `orders.deposits` only references those vouchers, and what is paid is always
+  computed from the live ones (`orderPaid`) — voiding a voucher on the vouchers screen lowers it by itself.
+- **Delivery** is an ordinary sale invoice: «سلّمها» opens `/sale?order=<id>` with one custom line at the agreed price;
+  the pay sheet gets the deposit as `prior` (the invoice-edit mechanism: re-recorded by its own method, the customer
+  pays the rest). Inside the checkout transaction (`sales.checkout({ inTx })` → `orders.settle`) a payment voucher takes
+  the deposit out of `deposits` and the order is closed on the invoice — both or nothing. So the drawer and the books
+  are right on both days, and revenue/profit land on the delivery day.
+- **Cancelling** with a deposit: refund (payment voucher from the account it entered) or keep (journal voucher
+  `deposits` → `other_income`).
+
 ## Windows (desktop) and releases
 
 - `desktop/` — Electron wrapper (same `www`, flavor `desktop`): pages served from `app://cashier` (ES modules,
@@ -432,6 +452,7 @@ a web activation code still match. A 23505 is reported as "phone taken" only whe
    (1.9.0 adds `0010_accounting.sql`: vouchers and cheques sync only after this is run.)
    (1.10.0 adds `0011_tax_cost_centers.sql`: invoice tax and cost centres reach the server only after this is run; the app re-sends them by itself.)
    (1.22.0 adds `0013_invoice_contact.sql`: the delivery phone and address on a sale invoice reach the server only after this is run; the app re-sends them by itself.)
+   (1.23.0 adds `0014_orders.sql`: the orders book syncs only after this is run; until then orders wait in the outbox.)
 2. Auth settings: enable **anonymous sign-ins** (`GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`).
 3. GitHub → Settings → Secrets and variables → Actions: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
    Without them the app builds and works fully on the device, with sync off.

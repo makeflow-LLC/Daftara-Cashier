@@ -31,6 +31,9 @@ let lastDay = '';
  * تُخفى حين يُختار زبون له حساب (اسمه هو ما يُكتب). تصل onConfirm في name.
  */
 /**
+ * order (تسليم طلبية): prior هو عربونها — نفس الحساب (يُسجَّل بطريقته والزبون يدفع الباقي) بكلمات التسليم لا التعديل.
+ */
+/**
  * contact: { phone, address } جوال الزبون وعنوانه على الفاتورة (اختياريان، لفاتورة التوصيل) — يُفتحان بضغطة حتى لا
  * يزحما البيع العادي، ويظهران لزبون عابر ولزبون له حساب (جواله من بطاقته يُكتب وحده). يصلان onConfirm في contact.
  */
@@ -38,7 +41,7 @@ let lastDay = '';
  * backdate: يُسمح بفاتورة قديمة (لمن يعدّل الفواتير، بيع جديد بلا تبديل). «تاريخ الفاتورة» يصل onConfirm في at
  * (ISO) أو null لفاتورة اليوم.
  */
-export function openPay({ total, customer, credit = 0, prior = null, name = '', contact = null, backdate = false, onConfirm, onClose = null }) {
+export function openPay({ total, customer, credit = 0, prior = null, order = false, name = '', contact = null, backdate = false, onConfirm, onClose = null }) {
   if (prior) credit = prior.reduce((a, p) => a + p.amount, 0);
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
@@ -168,16 +171,16 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
 
     function paintMain() {
       fill(body,
-        h('div', { class: 'pay-total' }, h('span', null, prior ? 'الإجمالي بعد التعديل' : credit ? 'ثمن البضاعة الجديدة' : 'المطلوب'), money(total)),
-        credit ? h('div', { class: 'rc-kv' }, h('span', null, prior ? 'دفعه الزبون من قبل' : 'رصيد المرتجع'), money(-credit)) : null,
-        credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? 'يدفع الزبون الفرق' : 'متساويان — لا فرق'), money(back || due)) : null,
+        h('div', { class: 'pay-total' }, h('span', null, order ? 'سعر الطلبية' : prior ? 'الإجمالي بعد التعديل' : credit ? 'ثمن البضاعة الجديدة' : 'المطلوب'), money(total)),
+        credit ? h('div', { class: 'rc-kv' }, h('span', null, order ? 'العربون المدفوع' : prior ? 'دفعه الزبون من قبل' : 'رصيد المرتجع'), money(-credit)) : null,
+        credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? (order ? 'يدفع الزبون الباقي' : 'يدفع الزبون الفرق') : order ? 'مدفوعة كاملة — لا باقي' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
           h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; paintMain(); } }, 'إزالة')) : nameField,
         contactRow(paintMain),
         dateRow(paintMain),
         foreign.length && !credit ? curChips(paintMain) : null,
         payCur !== base && !credit ? foreignPanel() : credit && !due
-          ? button(prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
+          ? button(order ? 'سلّم الطلبية' : prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
           : h('div', { class: 'pay-methods' }, ...methods.map((m, i) => h('button', {
             class: `pay-method pay-${m.kind}`, type: 'button', onclick: () => confirm(build(m)),
           }, i < 9 ? kbd(String(i + 1)) : null, icon(KIND_ICON[m.kind], 26), h('span', null, m.name)))),
@@ -273,6 +276,6 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
     document.addEventListener('keydown', onDigit);
     offDigit = () => document.removeEventListener('keydown', onDigit);
     return body;
-  }, { title: prior ? 'حفظ التعديل' : 'الدفع', onClose: () => { offDigit(); if (onClose) onClose(); } });
+  }, { title: order ? 'تسليم الطلبية' : prior ? 'حفظ التعديل' : 'الدفع', onClose: () => { offDigit(); if (onClose) onClose(); } });
   return sheet;
 }

@@ -78,6 +78,11 @@ export const TABLES = [
     id: null, shop_id: null, direction: 'in', number: null, bank: null, amount: 0, due_date: null, party_type: 'other',
     party_id: null, party_name: null, status: 'pending', status_at: null, account: null, endorsed_to: null, endorsed_name: null,
     note: null, device_id: null, created_by: null, ...LWW } },
+  // دفتر الطلبيات: طلبية تُستلم الآن وتُسلَّم لاحقًا. العربون سندات في vouchers (deposits مراجعها)، والتسليم فاتورة بيع (invoice_id)
+  { name: 'orders', remote: 'cashier_orders', mode: 'lww', columns: {
+    id: null, shop_id: null, number: '', seq: 0, status: 'new', status_at: null, customer_id: null, customer_name: null,
+    phone: null, address: null, channel: null, title: null, details: null, due_date: null, delivery: 'pickup', total: 0,
+    deposits: [], invoice_id: null, note: null, device_id: null, created_by: null, ...LWW } },
 ];
 
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.name, t]));

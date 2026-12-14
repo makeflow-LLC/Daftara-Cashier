@@ -140,7 +140,7 @@ export function invoiceText(model) {
   if (model.party) out.push(model.party);
   for (const c of model.contact || []) out.push(`${c.label}: ${c.value}`);
   out.push('——————');
-  for (const r of model.rows) out.push(`${r.name}\n   ${r.calc} = ${r.total}`);
+  for (const r of model.rows) out.push(r.calc || r.total ? `${r.name}\n   ${r.calc} = ${r.total}` : r.name);
   if (model.rows.length) out.push('——————');
   for (const t of model.totals) out.push(t.strong ? `*${t.label}: ${t.value}*` : `${t.label}: ${t.value}`);
   if (model.foot) out.push(model.foot);
