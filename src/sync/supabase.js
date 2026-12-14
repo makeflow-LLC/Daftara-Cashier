@@ -17,7 +17,18 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
   const base = url.replace(/\/+$/, '');
   let session = null;
 
-  async function request(path, { method = 'GET', headers = {}, body, auth = true, raw = false } = {}) {
+  async function request(path, opts = {}) {
+    try {
+      return await send(path, opts);
+    } catch (e) {
+      // الخادم يقول إن الجلسة انتهت (ساعة الجوال متأخرة، أو انتهت أثناء رفع طويل): نجدّدها ونعيد الطلب مرة واحدة
+      if (!(e instanceof HttpError) || e.status !== 401 || opts.auth === false || !session || !session.refresh_token) throw e;
+      try { await refresh(); } catch (r) { if (r instanceof HttpError && r.transient) throw r; throw e; }
+      return send(path, opts);
+    }
+  }
+
+  async function send(path, { method = 'GET', headers = {}, body, auth = true, raw = false } = {}) {
     const h = { apikey: anonKey, ...headers };
     if (auth) {
       const s = await getSession();
@@ -53,15 +64,16 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
     }
     return session;
   }
+  // وقت الانتهاء يُحسب بساعة الجهاز (الآن + expires_in) لا بساعة الخادم: جوال ساعته متأخرة كان يظن الجلسة سارية وهي منتهية
   async function setSession(s) {
     session = s
-      ? { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at || Math.floor(Date.now() / 1000) + (s.expires_in || 3600), user_id: s.user?.id || s.user_id, anonymous: s.user ? !!s.user.is_anonymous : !!s.anonymous }
+      ? { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_in ? Math.floor(Date.now() / 1000) + s.expires_in : s.expires_at || Math.floor(Date.now() / 1000) + 3600, user_id: s.user?.id || s.user_id, anonymous: s.user ? !!s.user.is_anonymous : !!s.anonymous }
       : null;
     if (saveSession) await saveSession(session);
     return session;
   }
   async function refresh() {
-    const r = await request('/auth/v1/token?grant_type=refresh_token', { method: 'POST', auth: false, body: { refresh_token: session.refresh_token } });
+    const r = await send('/auth/v1/token?grant_type=refresh_token', { method: 'POST', auth: false, body: { refresh_token: session.refresh_token } });
     return setSession(r);
   }
 

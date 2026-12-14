@@ -8,6 +8,7 @@ import { createSyncEngine, rejectionInfo } from '../src/sync/engine.js';
 import { makeClock } from '../src/domain/merge.js';
 import { uuid } from '../src/core/ids.js';
 import { createFakeServer } from './helpers/fake-server.mjs';
+import { createSupabase, HttpError } from '../src/sync/supabase.js';
 
 let n = 0;
 function device(server, { shopId, prefix = 'A', session = { current: null }, clockMs } = {}) {
@@ -243,4 +244,62 @@ test('rejectionInfo: code and message from the stored error text, even when cut 
   assert.deepEqual(rejectionInfo('POST /rest/v1/x: HTTP 403 {"code":"42501","message":"new row violates row-level secur'), { status: '403', code: '42501', message: 'new row violates row-level secur' });
   assert.deepEqual(rejectionInfo('POST /rest/v1/x: HTTP 413 too large'), { status: '413', code: '', message: 'too large' });
   assert.deepEqual(rejectionInfo(undefined), { status: '', code: '', message: '' });
+});
+
+test('an expired session (HTTP 401) never isolates records, and records an older version isolated for it come back', async () => {
+  const server = createFakeServer();
+  const a = device(server, { shopId: uuid() });
+  await newShop(a);
+  await a.sync.run();
+  await a.store.put('products', { name: 'سكر' });
+  await a.store.put('products', { name: 'أرز' });
+  const api = server.api(a.session);
+  const real = api.rest.upsert;
+  const expired = () => { throw new HttpError(401, { code: 'PGRST303', message: 'JWT expired' }, 'POST /rest/v1/cashier_products'); };
+  const sync = (upsert) => { api.rest.upsert = upsert; return createSyncEngine({ db: a.db, api, getContext: () => a.ctx }); };
+  let s = sync(expired);
+  for (let i = 0; i < 7; i++) await s.run();
+  let left = await a.db.outbox.toArray();
+  assert.equal(left.length, 2);
+  assert.ok(left.every((e) => !e.dead && !e.tries));
+  assert.equal(s.status.state, 'error');
+  assert.ok(!s.status.dead);
+  // جهاز عزلتها عليه النسخة السابقة
+  for (const e of left) await a.db.outbox.update(e.seq, { dead: true, tries: 5, error: 'POST /rest/v1/cashier_products?on_conflict=id: HTTP 401 {"code":"PGRST303","message":"JWT expired"}' });
+  s = sync(real);
+  await s.run();
+  assert.equal(server.tables.get('cashier_products').size, 2);
+  assert.equal(await a.store.pendingCount(), 0);
+  assert.equal(s.status.state, 'synced');
+});
+
+test('supabase client: a 401 renews the session and repeats the request once; expiry is counted on the device clock', async () => {
+  const calls = [];
+  let saved = null;
+  const res = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, o) => {
+    calls.push([o.method, url.replace('https://x.test', ''), o.headers.Authorization || '']);
+    if (url.includes('grant_type=refresh_token')) return res(200, { access_token: 'new', refresh_token: 'r2', expires_in: 3600, expires_at: 1, user: { id: 'u1', is_anonymous: true } });
+    if (o.headers.Authorization === 'Bearer old') return res(401, { code: 'PGRST303', message: 'JWT expired' });
+    return res(200, [{ ok: true }]);
+  };
+  // ساعة الجوال متأخرة: الجلسة المحفوظة تبدو سارية وهي منتهية عند الخادم
+  const stored = { access_token: 'old', refresh_token: 'r1', expires_at: Math.floor(Date.now() / 1000) + 3000, user_id: 'u1', anonymous: true };
+  const api = createSupabase({ url: 'https://x.test', anonKey: 'anon', fetchImpl, loadSession: async () => stored, saveSession: async (x) => { saved = x; } });
+  assert.deepEqual(await api.rest.select('cashier_products', { select: '*' }), [{ ok: true }]);
+  assert.deepEqual(calls.map((c) => c[2]), ['Bearer old', '', 'Bearer new']);
+  assert.equal(saved.access_token, 'new');
+  assert.equal(saved.user_id, 'u1');
+  // expires_at من الخادم (1) يُهمل: الآن + expires_in بساعة الجهاز
+  assert.ok(Math.abs(saved.expires_at - (Math.floor(Date.now() / 1000) + 3600)) < 5);
+});
+
+test('supabase client: when the session cannot be renewed the 401 comes back as it is, and the session is kept', async () => {
+  let saved = 'untouched';
+  const res = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url) => (url.includes('grant_type=refresh_token') ? res(400, { error: 'invalid_grant' }) : res(401, { code: 'PGRST303', message: 'JWT expired' }));
+  const stored = { access_token: 'old', refresh_token: 'r1', expires_at: Math.floor(Date.now() / 1000) + 3000, user_id: 'u1', anonymous: true };
+  const api = createSupabase({ url: 'https://x.test', anonKey: 'anon', fetchImpl, loadSession: async () => stored, saveSession: async (x) => { saved = x; } });
+  await assert.rejects(api.rest.select('cashier_products', { select: '*' }), (e) => e instanceof HttpError && e.status === 401);
+  assert.equal(saved, 'untouched');
 });
