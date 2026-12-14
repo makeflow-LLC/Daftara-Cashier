@@ -31,6 +31,19 @@ const directOn = async () => {
   const pick = (n, qty) => { const p = all.find((x) => x.name.startsWith(n)); return makeLine(p, { qty: qty * 1000, avgCost: p.cost_price }); };
   await app.sales.saveCurrent({ lines: [pick('حليب', 1), pick('خبز', 2)], discount: null });
 };
+// دفتر الطلبيات: يُشغَّل (المحل التجريبي بقالة) وتُضاف ثلاث طلبيات مرة واحدة
+const ordersOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.updateShopSettings({ features: { ...app.features, orders: true } });
+  if ((await app.orders.list()).length) return;
+  const ms = await app.sales.paymentMethods();
+  const cash = ms.find((m) => m.kind === 'cash'), bank = ms.find((m) => m.kind === 'transfer');
+  const day = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  await app.orders.save({ customer_name: 'أم علي', phone: '0599123456', channel: 'whatsapp', title: 'كروت شخصية 1000', details: 'ورق 350 غم، وجهان\nالشعار مرسل على واتساب', due_date: day(0), total: 10000 }, { deposit: { amount: 3000, account: cash.id } });
+  await app.orders.save({ customer_name: 'مدرسة النور', phone: '0598000111', channel: 'shop', title: 'دفاتر فواتير 20', due_date: day(-2), total: 40000 }, { deposit: { amount: 10000, account: bank.id } });
+  const c = await app.orders.save({ customer_name: 'محمود', channel: 'facebook', title: 'بنر محل 3×1', due_date: day(4), total: 15000, delivery: 'delivery', address: 'الرمال، شارع الشهداء' });
+  await app.orders.setStatus(c.order.id, 'ready');
+};
 const SHOTS = [
   { name: 'home', path: '/' }, { name: 'more', path: '/more' },
   { name: 'sale', path: '/sale', before: cart },
@@ -62,6 +75,9 @@ const SHOTS = [
   { name: 'purchase-return', path: '/inventory/purchase-return', steps: [{ click: '.page .list .row' }, { click: '.sheet .stepper button:last-child' }, { click: '.sheet .stepper button:last-child' }] },
   { name: 'tax-settings', path: '/settings/tax', before: taxOn },
   { name: 'sale-direct', path: '/sale', before: directOn },
+  { name: 'orders', path: '/orders', before: ordersOn },
+  { name: 'order-new', path: '/orders', before: ordersOn, steps: [{ text: 'طلبية جديدة' }] },
+  { name: 'order', path: '/orders', before: ordersOn, steps: [{ text: 'أم علي' }] },
 ];
 const only = process.argv.slice(2);
 const PORT = 8097;

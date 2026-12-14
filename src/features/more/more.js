@@ -20,6 +20,9 @@ export function renderMore(el) {
   // متجر رفّ: المربوط يفتح الطلبات لمن يبيع، والإعداد لمن له الإعدادات؛ والشارة بعدد الطلبات الجديدة
   const raffTile = tile('store', 'متجر رفّ', 'teal', go(app.raff.linked && !can('settings') ? '/raff/orders' : '/raff'), app.raff.ready && (can('settings') || (app.raff.linked && can('sell'))));
   if (raffTile && app.raff.linked && app.raff.status.newOrders) raffTile.append(h('span', { class: 'badge' }, String(app.raff.status.newOrders)));
+  // دفتر الطلبيات: الشارة بعدد الجاهزة للتسليم
+  const ordersTile = tile('clipboard', 'دفتر الطلبيات', 'teal', go('/orders'), app.feature('orders'));
+  if (ordersTile) app.orders.list().then((list) => { const n = list.filter((o) => o.status === 'ready').length; if (n) ordersTile.append(h('span', { class: 'badge' }, String(n))); });
   const shopCard = h('button', { class: 'shop-card', type: 'button', onclick: go('/settings/shop') },
     h('span', { class: 'shop-logo' }, (app.shop?.name || '؟').trim().charAt(0)),
     h('span', { class: 'row-main' }, h('span', { class: 'shop-name' }, app.shop?.name || ''), h('span', { class: 'shop-sub' }, SHOP_TYPES[app.shop?.shop_type]?.name || '')),
@@ -32,6 +35,7 @@ export function renderMore(el) {
     h('div', { class: 'hub' },
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
       tile('receipt', 'الفواتير', 'blue', go('/invoices')),
+      ordersTile,
       tile('cash', 'الصندوق', 'amber', go('/cash'), can('cash')),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),

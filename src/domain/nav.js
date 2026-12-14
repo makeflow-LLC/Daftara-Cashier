@@ -5,6 +5,7 @@ export const SIDE = [
   { path: '/products', icon: 'box', label: 'الأصناف', match: ['/products', '/settings/categories', '/tools', '/offers'] },
   { path: '/customers', icon: 'users', label: 'الديون', match: ['/customers', '/suppliers'] },
   { path: '/invoices', icon: 'receipt', label: 'الفواتير', match: ['/invoices', '/sale/returns'] },
+  { path: '/orders', icon: 'clipboard', label: 'الطلبيات', match: ['/orders'], feature: 'orders' },
   { path: '/inventory', icon: 'truck', label: 'المخزون', match: ['/inventory'], perm: 'purchases' },
   { path: '/reports', icon: 'chart', label: 'التقارير', match: ['/reports'], perm: 'reports' },
   { path: '/cash', icon: 'cash', label: 'الصندوق', match: ['/cash'], perm: 'cash' },

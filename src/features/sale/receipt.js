@@ -44,8 +44,9 @@ export function receiptElement(model, logoUrl = null) {
     ...(model.contact || []).map((c) => h('div', { class: 'rc-cust rc-contact' }, `${c.label}: `, c.ltr ? num(c.value) : c.value)),
     // سند القبض بلا سطور أصناف: خط فاصل واحد
     h('div', { class: 'rc-lines' }, ...model.rows.map((r) => h('div', { class: 'rc-line' },
-      h('div', { class: 'rc-name' }, r.name),
-      h('div', { class: 'rc-calc' }, num(r.calc), num(r.total))))),
+      h('div', { class: r.plain ? 'rc-detail' : 'rc-name' }, r.name),
+      // سطر وصف بلا حساب (تفاصيل طلبية): الاسم وحده
+      r.calc || r.total ? h('div', { class: 'rc-calc' }, num(r.calc), num(r.total)) : null))),
     h('div', { class: 'rc-totals' }, ...model.totals.map((t) => h('div', { class: `rc-kv ${t.strong ? 'rc-total' : ''}` }, h('span', null, t.label), num(t.value)))),
     model.foot ? h('div', { class: 'rc-foot' }, model.foot) : null,
     promo,

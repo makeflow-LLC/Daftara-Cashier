@@ -64,7 +64,8 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   const contactLines = (model.contact || []).flatMap((ct) => wrap(g0, `${ct.label}: ${ct.ltr ? `\u2066${ct.value}\u2069` : ct.value}`, W - PAD * 2));
   g0.font = `600 30px ${FONT}`;
   let H = PAD + (logo ? 110 : 0) + 56 + (model.shopPhone ? 36 : 0) + (model.shopAddress ? 36 : 0) + 30 + 50 + (model.party ? 44 : 0) + contactLines.length * 44 + 20;
-  nameLines.forEach((ls) => { H += ls.length * 40 + 40 + 14; });
+  const hasCalc = (r) => !!(r.calc || r.total); // سطر وصف بلا حساب (تفاصيل طلبية): الاسم وحده
+  nameLines.forEach((ls, i) => { H += ls.length * 40 + (hasCalc(model.rows[i]) ? 40 : 0) + 14; });
   H += 20 + model.totals.reduce((a, t) => a + (t.strong ? 64 : 42), 0) + (model.foot ? 70 : 20) + PAD;
   g0.font = `600 26px ${FONT}`;
   const promoLines = qr ? wrap(g0, model.promo.text, W - PAD * 2) : [];
@@ -90,7 +91,8 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   for (const ln of contactLines) { text(ln, R, y, { size: 28 }); y += 44; }
   dash(y); y += 20;
   model.rows.forEach((r, i) => {
-    for (const ln of nameLines[i]) { text(ln, R, y, { size: 30, weight: 600 }); y += 40; }
+    for (const ln of nameLines[i]) { text(ln, R, y, { size: 30, weight: r.plain ? 400 : 600 }); y += 40; }
+    if (!hasCalc(r)) { y += 14; return; }
     text(r.calc, R, y, { size: 26, color: '#605d5d', dir: 'ltr', align: 'right' });
     text(r.total, L, y, { size: 28, weight: 700, align: 'left', dir: 'ltr' }); y += 40 + 14;
   });

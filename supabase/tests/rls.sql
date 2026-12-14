@@ -119,6 +119,17 @@ values ('00000000-0000-0000-0000-0000000000c3', :S1, 'A-0001', 1, 'sale', 11600,
 update cashier_expenses set cost_center = '00000000-0000-0000-0000-0000000000c9', updated_at = '2026-01-04T10:00:00Z';
 update cashier_vouchers set cost_center = '00000000-0000-0000-0000-0000000000c9', updated_at = '2026-01-04T10:00:00Z';
 do $$ begin assert (select tax from cashier_invoices where number = 'A-0001') = 1600 and (select cost_center from cashier_expenses) is not null and (select cost_center from cashier_vouchers) is not null, 'invoice tax and cost centres stored'; end $$;
+-- دفتر الطلبيات (0014) والجوال والعنوان على الفاتورة (0013)
+insert into cashier_orders (id, shop_id, number, seq, customer_name, phone, title, due_date, total, deposits, updated_at)
+values ('00000000-0000-0000-0000-0000000000d1', :S1, 'A-D0001', 1, 'أم علي', '0599123456', 'كروت شخصية', '2026-12-20', 10000, '[{"voucher_id":"00000000-0000-0000-0000-0000000000c1","amount":3000,"dir":"in"}]', '2026-01-01T10:00:00Z');
+update cashier_orders set status = 'ready', status_at = now(), updated_at = '2026-01-02T10:00:00Z';
+update cashier_invoices set contact_phone = '0599123456', contact_address = 'الرمال', updated_at = '2026-01-05T10:00:00Z' where number = 'A-0001';
+do $$ begin assert (select status = 'ready' and delivery = 'pickup' and jsonb_array_length(deposits) = 1 from cashier_orders), 'order stored and its status changes'; end $$;
+do $$ begin assert (select heads ? 'cashier_orders' from cashier_shop_heads where shop_id = '11111111-1111-1111-1111-111111111111'), 'order head tracked for pull'; end $$;
+do $$ begin assert (select contact_address from cashier_invoices where number = 'A-0001') = 'الرمال', 'invoice contact stored'; end $$;
+select pg_temp.expect_error($q$delete from cashier_orders$q$, 'order hard delete');
+select pg_temp.expect_error($q$insert into cashier_orders (id, shop_id, number, seq, status) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'A-D2', 2, 'lost')$q$, 'bad order status');
+select pg_temp.expect_error($q$insert into cashier_orders (id, shop_id, number, seq, total) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'A-D3', 3, -5)$q$, 'order total cannot be negative');
 select pg_temp.expect_error($q$delete from cashier_vouchers$q$, 'voucher hard delete');
 select pg_temp.expect_error($q$delete from cashier_cheques$q$, 'cheque hard delete');
 select pg_temp.expect_error($q$insert into cashier_vouchers (id, shop_id, number, seq, type, amount) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'A-X1', 1, 'gift', 1)$q$, 'bad voucher type');

@@ -12,6 +12,7 @@ export const FEATURES = Object.freeze({
   stockCount:   { name: 'جرد المخزون', hint: 'عدّ البضاعة ومقارنتها بالمسجّل' },
   quickItems:   { name: 'أزرار البيع السريع', hint: 'أصناف بلا باركود بضغطة واحدة' },
   directSale:   { name: 'البيع المباشر (نقدًا بضغطة)', hint: 'زر «نقدًا» في شاشة البيع يحفظ الفاتورة فورًا: بلا نافذة دفع ولا انتظار — للزحمة' },
+  orders:       { name: 'دفتر الطلبيات', hint: 'طلبية تُستلم الآن وتُسلَّم لاحقًا: تفاصيلها وعربونها وموعدها، ومتابعتها حتى التسليم — للمطابع والخياطة والصيانة' },
   accounting:   { name: 'المحاسبة والصناديق والشيكات', hint: 'سندات قبض وصرف، خزنة وحسابات بنك، شيكات بمواعيدها، وميزان المراجعة للمحاسب' },
 });
 
@@ -19,15 +20,15 @@ export const SHOP_TYPES = Object.freeze({
   grocery:     { name: 'بقالة وسوبرماركت', icon: 'basket',
                  on: ['units', 'expiry', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting'] },
   clothing:    { name: 'ملابس وأحذية', icon: 'shirt',
-                 on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting'] },
+                 on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders'] },
   fabrics:     { name: 'أقمشة', icon: 'ruler',
-                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting'] },
+                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders'] },
   accessories: { name: 'إكسسوارات جوالات', icon: 'phone',
-                 on: ['images', 'multiCurrency', 'splitPayment', 'labels', 'stockCount', 'accounting'] },
+                 on: ['images', 'multiCurrency', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders'] },
   pharmacy:    { name: 'صيدلية', icon: 'pill',
                  on: ['units', 'expiry', 'splitPayment', 'stockCount', 'accounting'] },
   other:       { name: 'محل آخر', icon: 'store',
-                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting'] },
+                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders'] },
 });
 
 /** خريطة الميزات الافتراضية لنوع محل: { units: true, expiry: false, ... } */
