@@ -113,6 +113,10 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     let pushed = 0;
     skipTables = new Set();
     held = new Set();
+    // سجلات عزلتها نسخة أقدم لأن جلسة الدخول انتهت (HTTP 401 «JWT expired»): الخطأ في الجلسة لا فيها، فتعود إلى الطابور
+    for (const e of await db.outbox.filter((x) => !!x.dead && /HTTP 401\b/.test(String(x.error || ''))).toArray()) {
+      await db.outbox.update(e.seq, { dead: false, tries: 0, error: null });
+    }
     for (let round = 0; round < 50; round++) {
       const entries = await db.outbox.orderBy('seq').filter((e) => !e.dead && !skipTables.has(e.table) && !held.has(e.seq)).limit(PUSH_BATCH).toArray();
       if (!entries.length) break;
@@ -193,7 +197,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
         if (t.mode === 'lww') await rememberStripped(name, t, live);
         return live.length;
       } catch (err) {
-        if (!(err instanceof HttpError) || err.transient) throw err;
+        if (!(err instanceof HttpError) || err.transient || err.status === 401) throw err; // 401: الجلسة لا السجل
         const gap = schemaGap(err);
         const miss = missingCols.get(name) || new Set();
         if (gap && gap.column && gap.column in t.columns && !miss.has(gap.column)) {
@@ -214,7 +218,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
         await db.outbox.delete(e.seq);
         ok++;
       } catch (one) {
-        if (!(one instanceof HttpError) || one.transient) throw one;
+        if (!(one instanceof HttpError) || one.transient || one.status === 401) throw one;
         if (serverBehind(one)) { held.add(e.seq); continue; }
         const tries = (e.tries || 0) + 1;
         await db.outbox.update(e.seq, { tries, dead: tries >= MAX_TRIES, error: String(one.message).slice(0, 300) });
