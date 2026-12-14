@@ -1482,6 +1482,8 @@ select.input{appearance:auto;min-height:48px}
 .pay-date.on{border-style:solid;border-color:var(--warn-500);background:var(--warn-100);color:var(--warn-800)}
 .pay-date .field{margin-bottom:var(--space-2)}
 .pay-date p{margin:0 0 var(--space-2)}
+.pay-contact .field:last-of-type{margin-bottom:var(--space-2)}
+.rc-contact{padding-top:0;overflow-wrap:anywhere}
 
 /* مبلغ خاص (مجموع الديون): نجوم وعين لإظهاره */
 .secret{display:inline-flex;align-items:center;gap:8px;direction:rtl}

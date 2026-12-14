@@ -248,6 +248,7 @@ create table if not exists public.cashier_invoices (
   paid bigint not null default 0,
   tax bigint not null default 0,                  -- ضريبة القيمة المضافة ضمن total (0011)
   note text, attachment_path text,
+  contact_phone text, contact_address text,       -- جوال الزبون وعنوانه على فاتورة التوصيل (0013)
   created_by uuid,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz

@@ -11,7 +11,7 @@ import { createInventoryRepo } from '../src/features/inventory/repo.js';
 import { purchaseLine } from '../src/domain/inventory.js';
 import { createCashRepo } from '../src/features/cash/repo.js';
 import { sessionSummary, closingResult, closingText } from '../src/domain/cash.js';
-import { makeLine } from '../src/domain/cart.js';
+import { makeLine, cleanContact } from '../src/domain/cart.js';
 import { makeClock } from '../src/domain/merge.js';
 import { uuid } from '../src/core/ids.js';
 
@@ -322,4 +322,26 @@ test('trader statement text for WhatsApp', async () => {
   assert.match(text, /دفعة له\s+−500\.00/);
   assert.match(text, /الباقي لك عندي: 1,500\.00 ₪/);
   assert.match(supplierStatementText({ shopName: 'م', supplierName: 'ت', entries: [{ type: 'payment', amount: -700, created_at: '2026-11-01T08:00:00.000Z' }] }), /لي عندك: 7\.00/);
+});
+
+test('delivery sale: phone and address are saved on the invoice, cleaned, and survive an edit', async () => {
+  const { db, sales, product } = await setup();
+  const r = await sales.checkout({
+    lines: [makeLine(product)], payments: [{ kind: 'cash', amount: 500 }], note: 'أم علي',
+    contact: { phone: ' ٠٥٩٩-123 456 abc', address: '  الرمال،   شارع الشهداء ' },
+  });
+  const saved = await db.invoices.get(r.invoice.id);
+  assert.equal(saved.contact_phone, '0599-123 456');
+  assert.equal(saved.contact_address, 'الرمال، شارع الشهداء');
+  // فاتورة عادية: الخانتان فارغتان
+  const plain = await sales.checkout({ lines: [makeLine(product)], payments: [{ kind: 'cash', amount: 500 }], contact: { phone: 'abc', address: ' ' } });
+  assert.equal(plain.invoice.contact_phone, null);
+  assert.equal(plain.invoice.contact_address, null);
+  assert.deepEqual(cleanContact(null), { phone: null, address: null });
+  assert.deepEqual(cleanContact({ phone: '+970 599 111 222', address: 'x'.repeat(200) }), { phone: '+970 599 111 222', address: 'x'.repeat(120) });
+  // تعديل الفاتورة: المعدَّلة تحمل ما أُرسل معها (السلة تعيد جوال الأصلية وعنوانها)
+  const e = await sales.checkout({ lines: [makeLine(product, { qty: 2000 })], payments: [{ kind: 'cash', amount: 1000 }], note: 'أم علي', contact: { phone: saved.contact_phone, address: 'النصر' }, replaces: r.invoice.id });
+  assert.equal(e.invoice.number, r.invoice.number);
+  assert.equal(e.invoice.contact_phone, '0599-123 456');
+  assert.equal(e.invoice.contact_address, 'النصر');
 });

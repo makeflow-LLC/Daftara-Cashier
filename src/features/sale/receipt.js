@@ -41,6 +41,7 @@ export function receiptElement(model, logoUrl = null) {
     model.voided ? h('div', { class: 'rc-void' }, 'ملغاة') : null,
     h('div', { class: 'rc-meta' }, h('span', null, model.title, ' ', num(model.number)), num(model.date)),
     model.party ? h('div', { class: 'rc-cust' }, model.party) : null,
+    ...(model.contact || []).map((c) => h('div', { class: 'rc-cust rc-contact' }, `${c.label}: `, c.ltr ? num(c.value) : c.value)),
     // سند القبض بلا سطور أصناف: خط فاصل واحد
     h('div', { class: 'rc-lines' }, ...model.rows.map((r) => h('div', { class: 'rc-line' },
       h('div', { class: 'rc-name' }, r.name),

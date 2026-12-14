@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -253,6 +253,7 @@ create table if not exists public.cashier_invoices (
   paid bigint not null default 0,
   tax bigint not null default 0,                  -- ضريبة القيمة المضافة ضمن total (0011)
   note text, attachment_path text,
+  contact_phone text, contact_address text,       -- جوال الزبون وعنوانه على فاتورة التوصيل (0013)
   created_by uuid,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz
@@ -1562,5 +1563,11 @@ end $$;
 
 revoke all on function public.cashier_admin_shop_password(uuid, text, text) from public, anon;
 grant execute on function public.cashier_admin_shop_password(uuid, text, text) to authenticated;
+
+-- ===== 0013_invoice_contact.sql =====
+-- جوال الزبون وعنوانه على فاتورة البيع (اختياريان): فاتورة التوصيل يأخذها المندوب بدل ورقة ثانية.
+-- يُكتبان على الفاتورة نفسها ولا يغيّران بطاقة الزبون. لمن شغّل 0001 قبل إضافة العمودين. آمن لإعادة التشغيل.
+alter table public.cashier_invoices add column if not exists contact_phone text;
+alter table public.cashier_invoices add column if not exists contact_address text;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

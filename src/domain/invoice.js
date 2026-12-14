@@ -70,6 +70,8 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
     voided,
     // زبون عابر بلا حساب: اسمه المكتوب على الفاتورة (invoice.note لفاتورة البيع)
     party: customer ? `الزبون: ${customer.name}` : supplier ? `التاجر: ${supplier.name}` : invoiceName(invoice) ? `الاسم: ${invoiceName(invoice)}` : '',
+    // فاتورة توصيل: جوال الزبون وعنوانه تحت اسمه، في كل شكل للفاتورة
+    contact: invoiceContact(invoice),
     rows: lines.map((l) => ({
       name: l.name,
       calc: `${formatQty(l.qty)} × ${formatMoney(l.unit_price, cur, { symbol: false })}${l.discount ? ` − ${formatMoney(l.discount, cur, { symbol: false })}` : ''}`,
@@ -84,6 +86,17 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
 /** الاسم المكتوب على فاتورة بيع لزبون عابر (بلا حساب)، أو ''. */
 export function invoiceName(invoice) {
   return invoice && invoice.type === 'sale' && !invoice.customer_id && invoice.note ? String(invoice.note) : '';
+}
+
+/**
+ * جوال الزبون وعنوانه المكتوبان على فاتورة بيع (للتوصيل): [{ label, value, ltr }] بترتيب ظهورهما، أو [].
+ */
+export function invoiceContact(invoice) {
+  if (!invoice || invoice.type !== 'sale') return [];
+  const out = [];
+  if (invoice.contact_phone) out.push({ label: 'الجوال', value: String(invoice.contact_phone), ltr: true });
+  if (invoice.contact_address) out.push({ label: 'العنوان', value: String(invoice.contact_address), ltr: false });
+  return out;
 }
 
 /** الفاتورة ملغاة؟ والتي حلّت مكانها فاتورة معدَّلة تُسمّى «عُدّلت». replacedIds: أرقام الفواتير التي عُدّلت. */
@@ -125,6 +138,7 @@ export function invoiceText(model) {
   if (model.shopPhone) out.push(model.shopPhone);
   out.push(`${model.title} ${model.number}`.trim(), model.date);
   if (model.party) out.push(model.party);
+  for (const c of model.contact || []) out.push(`${c.label}: ${c.value}`);
   out.push('——————');
   for (const r of model.rows) out.push(`${r.name}\n   ${r.calc} = ${r.total}`);
   if (model.rows.length) out.push('——————');
@@ -136,7 +150,7 @@ export function invoiceText(model) {
 
 /**
  * بحث في سجل الفواتير. filter: { query, type ('' = الكل، 'void' = الملغاة), from (ISO أو null) }.
- * الملغاة لا تظهر إلا في تبويبها: السجل يعرض ما هو قائم فعلًا. والبحث يطابق أيضًا الاسم المكتوب على الفاتورة.
+ * الملغاة لا تظهر إلا في تبويبها: السجل يعرض ما هو قائم فعلًا. والبحث يطابق أيضًا الاسم والجوال والعنوان المكتوبة على الفاتورة.
  * extra: { customerNames: Map(id→اسم), supplierNames, productHits: Set(invoice_id) — فواتير فيها صنف يطابق البحث }.
  */
 export function filterInvoices(invoices, { query = '', type = '', from = null } = {}, { customerNames = new Map(), supplierNames = new Map(), productHits = new Set() } = {}) {
@@ -149,7 +163,11 @@ export function filterInvoices(invoices, { query = '', type = '', from = null } 
     if (!q) return true;
     if (matchesInvoiceNumber(i.number, query)) return true;
     const party = normalizeArabic(customerNames.get(i.customer_id) || supplierNames.get(i.supplier_id) || invoiceName(i));
-    return (party && party.includes(q)) || productHits.has(i.id);
+    if ((party && party.includes(q)) || productHits.has(i.id)) return true;
+    // الجوال أو العنوان المكتوب على فاتورة التوصيل
+    const digits = String(query).replace(/\D/g, '');
+    if (digits.length >= 3 && i.contact_phone && String(i.contact_phone).replace(/\D/g, '').includes(digits)) return true;
+    return !!i.contact_address && normalizeArabic(i.contact_address).includes(q);
   }).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 }
 
