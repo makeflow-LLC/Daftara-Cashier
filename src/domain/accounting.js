@@ -1,7 +1,8 @@
 // المحاسبة (نقي): دفاتر المحل تُشتق من عمله اليومي — لا أحد يكتب قيدًا ليبيع.
 // كل فاتورة ودفعة ومصروف وشيك وسند يتحوّل هنا إلى قيد مزدوج متوازن (مدين = دائن)، ومنها:
 //   قيود اليومية، دفتر الأستاذ لكل حساب، ميزان المراجعة، قائمة الدخل، والميزانية العمومية.
-// الأرصدة لا تُحفظ في أي مكان: تُحسب من السجلات نفسها، فلا «ترحيل» ولا إقفال ولا دفاتر تخرج عن الواقع.
+// الأرصدة لا تُحفظ في أي مكان: تُحسب من السجلات نفسها، فلا «ترحيل» ولا دفاتر تخرج عن الواقع.
+// إقفال السنة المالية (domain/closing.js) تاريخ فقط: قيوده تُكتب هنا وحدها من أرصدة ذلك التاريخ.
 //
 // المطابقة مع باقي التطبيق (يتحقق منها tests/accounting.test.mjs):
 //   حساب الزبائن  = مجموع كشوف الزبائن          حساب التجار = مجموع كشوف التجار
@@ -12,6 +13,7 @@ import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
 import { isVoidEntry, isDiscountEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
 import { dateTimeText } from './invoice.js';
+import { closingLabel } from './closing.js';
 
 export const DRAWER = 'drawer';
 
@@ -255,6 +257,7 @@ function chequeMemo(c, entry, name, supplierSide = false) {
 /**
  * data: { invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques,
  *         boxes, stockValue (قيمة المخزون الآن بالتكلفة، أو null), now (ISO),
+ *         closings: إقفالات السنة المالية من shopClosings() — [{ id, date, end }],
  *         customerNames / supplierNames: Map(id → اسم) لبيان القيد (اختياري) }
  * يرجع القيود مرتبة بالتاريخ: [{ id, date, kind, memo, number, ref: { type, id } | null, lines: [{ account, debit, credit }] }]
  * كل قيد متوازن دائمًا: ما لا يجد مقابله (سجل لم يصل من جهاز آخر بعد) يذهب إلى «فروقات تحتاج مراجعة».
@@ -262,7 +265,7 @@ function chequeMemo(c, entry, name, supplierSide = false) {
 export function buildJournal(data, chart) {
   const {
     invoices = [], payments = [], customerEntries = [], supplierEntries = [], movements = [], expenses = [],
-    sessions = [], vouchers = [], cheques = [], boxes = [], stockValue = null, now = null,
+    sessions = [], vouchers = [], cheques = [], boxes = [], stockValue = null, now = null, closings = [],
     customerNames = new Map(), supplierNames = new Map(),
   } = data;
   const cn = (id) => customerNames.get(id) || 'زبون';
@@ -524,7 +527,29 @@ export function buildJournal(data, chart) {
     }
   }
 
-  return entries.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+  const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1);
+  entries.sort(byDate);
+
+  // ----- إقفال السنة المالية: في آخر لحظة من يوم الإقفال تُصفَّر الإيرادات والمصاريف وجاري صاحب المحل في رأس المال -----
+  // كل إقفال يرى ما قبله (ومنه قيود الإقفالات الأسبق)، فالسنة الجديدة تبدأ أرباحها من صفر.
+  for (const c of [...closings].sort((a, b) => (a.end < b.end ? -1 : 1))) {
+    const bal = balances(entries, c.end);
+    const at = new Date(Date.parse(c.end) - 1).toISOString();
+    const label = closingLabel(c.date);
+    let net = 0; // مدين موجب: خسارة
+    const pl = [];
+    for (const [key, v] of bal) { const t = chart.info(key).type; if (v && (t === 'income' || t === 'expense')) { pl.push([key, v]); net += v; } }
+    const e = entry(`close:${c.id}:1`, at, 'closing', `قيد إقفال ${label}: ترحيل ${net > 0 ? 'الخسارة' : 'الربح'} إلى رأس المال`);
+    for (const [key, v] of pl) e.cr(key, v);
+    e.dr('capital', net);
+    e.done();
+    const own = bal.get('owner') || 0;
+    const o = entry(`close:${c.id}:2`, at, 'closing', `قيد إقفال ${label}: جاري صاحب المحل (مسحوبات وإيداعات) إلى رأس المال`);
+    o.cr('owner', own).dr('capital', own);
+    o.done();
+    entries.sort(byDate);
+  }
+  return entries;
 }
 
 // ---------- الدفاتر ----------
@@ -540,15 +565,17 @@ export function balances(entries, until = null) {
 
 /**
  * ميزان المراجعة لفترة [from, to) — to غير شاملة، وكلاهما اختياري.
+ * closing: false = قبل قيود الإقفال التي داخل الفترة (ما قبل الفترة يدخل دائمًا في الرصيد السابق).
  * rows: [{ key, code, name, type, opening, debit, credit, closing }] (opening و closing: مدين موجب، دائن سالب)
  * totals: { debit, credit, closingDebit, closingCredit, openingDebit, openingCredit }, balanced
  */
-export function trialBalance(entries, chart, { from = null, to = null } = {}) {
+export function trialBalance(entries, chart, { from = null, to = null, closing = true } = {}) {
   const acc = new Map();
   const row = (k) => { if (!acc.has(k)) acc.set(k, { opening: 0, debit: 0, credit: 0 }); return acc.get(k); };
   for (const e of entries) {
     if (to && e.date >= to) continue;
     const before = from && e.date < from;
+    if (!closing && !before && e.kind === 'closing') continue;
     for (const l of e.lines) {
       const r = row(l.account);
       if (before) r.opening += l.debit - l.credit; else { r.debit += l.debit; r.credit += l.credit; }
@@ -590,9 +617,9 @@ export function accountLedger(entries, key, { from = null, to = null } = {}) {
   return { opening, rows, debit, credit, closing: run };
 }
 
-/** قائمة الدخل لفترة: { income: [{…, amount}], expenses: [{…, amount}], totalIncome, totalExpenses, net }. */
+/** قائمة الدخل لفترة (قبل قيود الإقفال، وإلا ظهرت السنة المقفلة صفرًا): { income: [{…, amount}], expenses: [{…, amount}], totalIncome, totalExpenses, net }. */
 export function incomeStatement(entries, chart, range = {}) {
-  const tb = trialBalance(entries, chart, range);
+  const tb = trialBalance(entries, chart, { ...range, closing: false });
   const income = tb.rows.filter((r) => r.type === 'income').map((r) => ({ ...r, amount: r.credit - r.debit })).filter((r) => r.amount);
   const expenses = tb.rows.filter((r) => r.type === 'expense').map((r) => ({ ...r, amount: r.debit - r.credit })).filter((r) => r.amount);
   const totalIncome = income.reduce((a, r) => a + r.amount, 0);
@@ -602,7 +629,7 @@ export function incomeStatement(entries, chart, range = {}) {
 
 /**
  * الميزانية العمومية حتى تاريخ (غير شامل؛ null = الآن): الأصول = الالتزامات + حقوق الملكية.
- * أرباح كل ما مضى تدخل في حقوق الملكية سطرًا واحدًا «الأرباح المتراكمة» (لا إقفال سنوي).
+ * أرباح ما لم يُقفل تدخل في حقوق الملكية سطرًا واحدًا: «الأرباح المتراكمة»، وبعد إقفال سنة «ربح الفترة الحالية» (ربح المقفل صار في رأس المال).
  */
 export function balanceSheet(entries, chart, to = null) {
   const bal = balances(entries, to);
@@ -616,7 +643,9 @@ export function balanceSheet(entries, chart, to = null) {
   const equity = pick('equity', -1);
   let profit = 0;
   for (const [key, v] of bal) { const t = chart.info(key).type; if (t === 'income' || t === 'expense') profit -= v; }
-  if (profit) equity.push({ key: 'profit', code: '3999', name: profit >= 0 ? 'الأرباح المتراكمة' : 'الخسائر المتراكمة', type: 'equity', amount: profit, computed: true });
+  const closed = entries.some((e) => e.kind === 'closing' && (!to || e.date < to));
+  const pname = closed ? (profit >= 0 ? 'ربح الفترة الحالية (لم تُقفل بعد)' : 'خسارة الفترة الحالية (لم تُقفل بعد)') : profit >= 0 ? 'الأرباح المتراكمة' : 'الخسائر المتراكمة';
+  if (profit) equity.push({ key: 'profit', code: '3999', name: pname, type: 'equity', amount: profit, computed: true });
   const total = (rows) => rows.reduce((a, r) => a + r.amount, 0);
   const totals = { assets: total(assets), liabilities: total(liabilities), equity: total(equity) };
   return { assets, liabilities, equity, totals, balanced: totals.assets === totals.liabilities + totals.equity };

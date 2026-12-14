@@ -46,19 +46,25 @@ function openSource(ref, reload) {
 }
 
 // ---------- ميزان المراجعة ----------
-export function renderTrial(el) {
+export function renderTrial(el, params = {}) {
   if (guard(el, 'ميزان المراجعة')) return undefined;
   const top = h('div');
   const body = h('div');
-  let range = { from: null, to: null, label: 'كل المدة' };
+  const mode = h('div');
   let tb = null;
-  const picker = periodPicker((r) => { range = r; load(); });
-  el.append(header('ميزان المراجعة', { back: true }), h('div', { class: 'page' }, picker.el, top, body));
+  let closing = false; // سنة مقفلة: الميزان قبل قيود الإقفال (أرصدة السنة) أو بعدها (الإيرادات والمصاريف صفر)
+  const picker = periodPicker((r) => { range = r; load(); }, 'all', params.from && params.to ? { from: params.from, to: params.to } : null);
+  let range = picker.range();
+  el.append(header('ميزان المراجعة', { back: true }), h('div', { class: 'page' }, picker.el, mode, top, body));
 
   const link = (r) => `/accounting/ledger?account=${encodeURIComponent(r.key)}${range.from ? `&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : ''}`;
   async function load() {
     const b = await app.accounting.books();
-    tb = trialBalance(b.entries, b.chart, range);
+    const hasClosing = b.entries.some((e) => e.kind === 'closing' && (!range.from || e.date >= range.from) && (!range.to || e.date < range.to));
+    fill(mode, hasClosing ? h('div', { class: 'chips' },
+      h('button', { class: `chip ${closing ? '' : 'on'}`, type: 'button', onclick: () => { closing = false; load(); } }, 'قبل قيود الإقفال'),
+      h('button', { class: `chip ${closing ? 'on' : ''}`, type: 'button', onclick: () => { closing = true; load(); } }, 'بعد قيود الإقفال')) : null);
+    tb = trialBalance(b.entries, b.chart, { ...range, closing: closing || !hasClosing });
     const t = tb.totals;
     fill(top,
       h('div', { class: `balance-card ${tb.balanced ? 'clear' : 'owed'}` },
@@ -99,10 +105,11 @@ export function renderTrial(el) {
     const kv = (label, a, b) => h('div', { class: 'rc-kv' }, h('span', null, label), h('span', null, num(plainMoney(a)), ' = ', num(plainMoney(b))));
     return h('div', { class: 'card acc-totals' }, kv('مجموع الحركة (مدين = دائن)', t.debit, t.credit), kv('مجموع الأرصدة (مدين = دائن)', t.closingDebit, t.closingCredit));
   }
+  const fillLabel = () => (mode.firstChild ? (closing ? ' — بعد قيود الإقفال' : ' — قبل قيود الإقفال') : '');
   function doExport(type) {
     const rows = tb.rows.map((r) => [`${r.code} ${r.name}`, plainMoney(r.debit), plainMoney(r.credit), r.closing > 0 ? plainMoney(r.closing) : '', r.closing < 0 ? plainMoney(-r.closing) : '']);
     rows.push(['المجموع', plainMoney(tb.totals.debit), plainMoney(tb.totals.credit), plainMoney(tb.totals.closingDebit), plainMoney(tb.totals.closingCredit)]);
-    exportSections({ type, title: 'ميزان المراجعة', sub: `${app.shop.name} — ${range.label}`, name: 'trial-balance', sections: [{ title: 'ميزان المراجعة', head: ['الحساب', 'مدين', 'دائن', 'رصيد مدين', 'رصيد دائن'], rows }] });
+    exportSections({ type, title: 'ميزان المراجعة', sub: `${app.shop.name} — ${range.label}${fillLabel()}`, name: 'trial-balance', sections: [{ title: 'ميزان المراجعة', head: ['الحساب', 'مدين', 'دائن', 'رصيد مدين', 'رصيد دائن'], rows }] });
   }
   load();
   return bus.on('data', load);

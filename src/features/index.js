@@ -30,6 +30,7 @@ import { renderVouchers } from './accounting/vouchers.js';
 import { renderCheques } from './accounting/cheques.js';
 import { renderTrial, renderLedger, renderJournal, renderStatements } from './accounting/books.js';
 import { renderCenters } from './accounting/centers.js';
+import { renderClosing } from './accounting/closing.js';
 import { renderOrders } from './orders/orders.js';
 import { renderTaxSettings, renderTaxReport } from './accounting/tax.js';
 import { renderMore } from './more/more.js';
@@ -117,6 +118,7 @@ export const MODULES = [
       { path: '/accounting/journal', perm: 'reports', tab: 'settings', chrome: false, render: renderJournal },
       { path: '/accounting/statements', perm: 'reports', tab: 'settings', chrome: false, render: renderStatements },
       { path: '/accounting/centers', perm: 'reports', tab: 'settings', chrome: false, render: renderCenters },
+      { path: '/accounting/closing', perm: 'reports', tab: 'settings', chrome: false, render: renderClosing },
       { path: '/accounting/tax', perm: 'reports', tab: 'settings', chrome: false, render: renderTaxReport },
     ],
   },

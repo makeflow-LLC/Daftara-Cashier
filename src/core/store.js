@@ -4,8 +4,10 @@
 import { TABLE, SYNCED, blank } from '../sync/tables.js';
 import { applyMovement } from '../domain/stock.js';
 import { uuid } from './ids.js';
+import { touchesLocked, lockedError } from '../domain/closing.js';
 
-export function createStore({ db, clock, getContext, emit = () => {}, guard = () => {} }) {
+/** lock(): حدّ إقفال السنة المالية { day, end } أو null — ما تاريخه قبله لا يُكتب ولا يُعدَّل (domain/closing.js). */
+export function createStore({ db, clock, getContext, emit = () => {}, guard = () => {}, lock = () => null }) {
   const TX_TABLES = [...SYNCED, 'outbox', 'stock', 'wh_stock', 'meta', 'files'];
 
   async function enqueue(table, id) {
@@ -17,6 +19,8 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
 
   function writer(changed) {
     const ctx = getContext();
+    const locked = lock();
+    const checkLock = (table, row, existing) => { if (locked && touchesLocked(table, row, existing, locked.end)) throw lockedError(locked.day); };
     return {
       ctx,
       /** إنشاء أو استبدال سجل كامل في جدول «آخر تعديل يفوز». */
@@ -38,6 +42,7 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
           created_at: existing?.created_at || row.created_at || now,
           updated_at: now,
         });
+        checkLock(table, full, existing);
         await db.table(table).put(full);
         await enqueue(table, id);
         changed.add(table);
@@ -67,6 +72,7 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
           created_at: row.created_at || clock(),
         });
         if (await db.table(table).get(full.id)) throw new Error(`append: ${table}/${full.id} exists`);
+        checkLock(table, full, null);
         await db.table(table).add(full);
         await enqueue(table, full.id);
         if (table === 'movements') await bumpStock(full);

@@ -43,6 +43,8 @@ async function start() {
     return route && route.write && app.license.compute().readOnly ? '/subscribe' : null;
   });
   window.addEventListener('unhandledrejection', (e) => {
+    // سنة مالية مقفلة: السبب يظهر أينما حاول (حذف مصروف قديم، إلغاء سند قديم…)
+    if (e.reason && e.reason.locked) { e.preventDefault(); toast(e.reason.message, { kind: 'error', ms: 8000 }); return; }
     if (!e.reason || !e.reason.license) return;
     e.preventDefault();
     toast(e.reason.message, { kind: 'error', ms: 5000 });

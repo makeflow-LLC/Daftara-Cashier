@@ -368,6 +368,25 @@ drift from the rest of the app, and nothing is stored as a balance.
   (LWW tables). On pull, a row from an older server no longer wipes local values of columns it does not return.
 - **Run `supabase/setup.sql` after releasing 1.10.0** (`0011_tax_cost_centers.sql`).
 
+## Fiscal-year closing (إقفال السنة المالية) (1.24.0)
+
+The books stay derived (`buildJournal`); a closing is only a date kept in shop settings
+(`settings.closings: [{ id, date, closed_at, by, snap }]`, synced with the shop row — no migration).
+
+- `src/domain/closing.js` — pure: `shopClosings`, `lockOf` (latest closing → `{ day, end }`), `touchesLocked`
+  (does this write touch a closed period?), `closingFigures`, `closingDrift`, `auditSections` (the auditor copy).
+- **Closing entries** are generated in `buildJournal` from `data.closings` (kind `closing`, ids `close:<id>:1|2`,
+  dated the last millisecond of the closing day): every income/expense balance and the owner current account
+  (`owner`) move to `capital`. `incomeStatement` ignores them; `trialBalance(…, { closing: false })` gives the
+  pre-closing balances of a period (entries before `from` always count as opening).
+- **The lock** lives in the single write layer (`core/store.js`, `lock` dep): a new row dated before the lock, or an
+  edit of an old row that changes what the books show (amount, status, deleted…), throws `lockedError` — its
+  `errors` proxy returns the message for any field, and `main.js` toasts it for handlers that do not catch.
+  Rows applied by sync bypass the store; `snap` (pre-closing balances at closing time) lets the screen report such
+  drift (`closingDrift`) and the owner accept it.
+- `src/features/accounting/closing.js` — `/accounting/closing`: preview, close, auditor copy (PDF/Excel), reopen
+  (latest only, owner only).
+
 ## Orders book (دفتر الطلبيات) (1.23.0)
 
 For shops that take an order now and hand it over later (print shops, tailors, repairs). Feature flag `orders`

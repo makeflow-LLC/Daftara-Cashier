@@ -1,6 +1,7 @@
 // المصاريف: كهرباء، إيجار، رواتب، مواصلات… كل مصروف بمبلغه وبنده وتاريخه، ومجموع الشهر حسب البند.
 // المدفوع نقدًا يخرج من الدرج. ومجموع المصاريف يُطرح من ربح البضاعة في التقارير ← صافي الربح.
 import { h, fill, num } from '../../ui/dom.js';
+import { lockOf } from '../../domain/closing.js';
 import { icon } from '../../ui/icons.js';
 import { header, emptyState, button, input, field, money, dataTable } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
@@ -38,7 +39,7 @@ export async function expenseSheet(expense = null, { onSaved = null } = {}) {
   const minor = CURRENCIES[cur()].minor;
   const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', value: expense ? formatDecimal(expense.amount, minor, { trim: true, group: false }) : '' });
   const note = input({ maxlength: 120, placeholder: 'مثال: فاتورة شهر 10 (اختياري)', value: expense ? expense.note || '' : '' });
-  const date = input({ type: 'date', dir: 'ltr', value: expense ? localDay(new Date(expense.spent_at)) : localDay(), max: localDay() });
+  const date = input({ type: 'date', dir: 'ltr', value: expense ? localDay(new Date(expense.spent_at)) : localDay(), max: localDay(), min: lockOf(app.shop?.settings) ? localDay(new Date(lockOf(app.shop.settings).end)) : undefined });
   // طرق الدفع، ومعها صناديق المحل الإضافية (خزنة، حساب بنك) إن وُجدت
   const methods = [...await app.sales.paymentMethods(), ...(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => m.box) : [])];
   const pick = methodPicker(methods, expense ? expense.method_id : undefined);
