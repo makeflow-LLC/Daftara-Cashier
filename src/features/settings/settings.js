@@ -284,6 +284,25 @@ export function renderPayments(el) {
   );
 }
 
+const SYNC_TABLE_NAMES = {
+  shops: 'بيانات المحل', branches: 'الفروع', categories: 'التصنيفات', payment_methods: 'طرق الدفع', products: 'الأصناف',
+  product_units: 'وحدات الأصناف', product_images: 'صور الأصناف', price_history: 'سجل الأسعار', customers: 'الزبائن',
+  suppliers: 'الموردون', invoices: 'الفواتير', invoice_lines: 'أصناف الفواتير', payments: 'الدفعات',
+  customer_entries: 'حركات ديون الزبائن', supplier_entries: 'حركات حساب الموردين', movements: 'حركات المخزون',
+  stock_counts: 'الجرد', cash_sessions: 'الصندوق', expenses: 'المصاريف', audit_log: 'سجل العمليات', messages: 'الرسائل',
+  vouchers: 'السندات', cheques: 'الشيكات', orders: 'الطلبيات',
+};
+
+/** سبب الرفض بكلام صاحب المحل، من رمز خطأ الخادم. */
+export function rejectionHint({ status, code }) {
+  if (code === '23514' || code === '22P02' || code === 'PGRST204' || code === '42703') return 'الخادم أقدم من التطبيق: فيها قيمة أو خانة لا يعرفها بعد. شغّل supabase/setup.sql الأحدث على الخادم ثم اضغط «أعد المحاولة».';
+  if (code === '42501' || status === '403' || status === '401') return 'الخادم منع هذا الجهاز من الكتابة (الاشتراك أو صلاحية الجهاز في المحل).';
+  if (code === '23505') return 'سجل بالرقم نفسه موجود على الخادم (رقم مكرر).';
+  if (code === '23503') return 'سجل مرتبط بها غير موجود على الخادم.';
+  if (code === '23502') return 'خانة لازمة وصلت فارغة.';
+  return 'الخادم رفضها. أرسل السبب المكتوب تحتها للدعم.';
+}
+
 export function renderSync(el) {
   const box = h('div');
   const states = {
@@ -294,8 +313,37 @@ export function renderSync(el) {
     idle: ['cloud', 'جاهز', ''],
     error: ['alert', 'تعذّرت المزامنة', 'سنحاول مجددًا تلقائيًا.'],
   };
+  let groups = [];
+  let seen = null;
+  let last = null;
+  function rejectedBox() {
+    if (!groups.length) return null;
+    const text = groups.map((g) => `${g.remote} × ${g.count}\n${g.error}`).join('\n\n');
+    return h('div', { class: 'list' },
+      ...groups.map((g) => h('div', { class: 'row' }, h('span', { class: 'row-main' },
+        h('span', { class: 'row-title' }, `${SYNC_TABLE_NAMES[g.table] || g.table}: ${g.count}`),
+        h('span', { class: 'row-sub' }, rejectionHint(g)),
+        h('span', { class: 'row-sub', dir: 'ltr', style: 'user-select:text;overflow-wrap:anywhere' }, [g.code, g.message].filter(Boolean).join(' — ') || g.error)))),
+      h('div', { class: 'row' }, h('span', { class: 'row-main' },
+        button('أعد المحاولة', { kind: 'outline', icon: 'refresh', block: true, onclick: () => app.sync.retryRejected() }),
+        button('انسخ السبب للدعم', { kind: 'text', icon: 'clipboard', block: true, onclick: async () => {
+          try { await navigator.clipboard.writeText(text); toast('نُسخ سبب الرفض', { kind: 'ok' }); } catch { toast(text, { ms: 8000 }); }
+        } }))),
+    );
+  }
   function paint(s) {
-    const [ic, title, sub] = states[s.state] || states.idle;
+    last = s;
+    const dead = s.state === 'error' && s.dead > 0;
+    const [ic, title, sub] = dead
+      ? ['alert', `الخادم رفض ${s.dead} سجلًا`, 'هي محفوظة على هذا الجوال ولا تضيع، وباقي بياناتك يُرفع كالمعتاد. السبب في الأسفل.']
+      : states[s.state] || states.idle;
+    // قائمة المرفوض تُقرأ من الجهاز عند تغيّر عددها فقط
+    const key = dead ? s.dead : 0;
+    if (key !== seen && s.state !== 'syncing') {
+      seen = key;
+      if (!key) groups = [];
+      else app.sync.rejected().then((g) => { groups = g; paint(last); });
+    }
     fill(box, card(
       h('div', { class: `sync-card sync-${s.state}` }, icon(ic, 32), h('div', null, h('strong', null, title), sub ? h('p', { class: 'muted' }, sub) : null)),
       h('div', { class: 'list' },
@@ -303,7 +351,8 @@ export function renderSync(el) {
         row({ title: 'آخر مزامنة', end: s.lastSyncAt ? num(new Date(s.lastSyncAt).toLocaleString('en-GB', { hour12: false })) : 'لم تتم بعد' }),
         row({ title: 'حرف هذا الجهاز في أرقام الفواتير', end: num(app.ctx.prefix) }),
       ),
-      s.error && s.state === 'error' ? h('p', { class: 'muted small', dir: 'ltr' }, s.error) : null,
+      dead ? rejectedBox() : null,
+      s.error && s.state === 'error' && !dead ? h('p', { class: 'muted small', dir: 'ltr' }, s.error) : null,
       s.state !== 'disabled' ? button('زامن الآن', { kind: 'outline', icon: 'refresh', block: true, onclick: () => app.sync.run() }) : null,
     ));
   }
