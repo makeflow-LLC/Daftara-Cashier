@@ -431,6 +431,7 @@ a web activation code still match. A 23505 is reported as "phone taken" only whe
    (1.4.0 adds `0007_expenses_chat_warehouses.sql`: chat, announcements, salary links and voucher numbers sync only after this is run.)
    (1.9.0 adds `0010_accounting.sql`: vouchers and cheques sync only after this is run.)
    (1.10.0 adds `0011_tax_cost_centers.sql`: invoice tax and cost centres reach the server only after this is run; the app re-sends them by itself.)
+   (1.22.0 adds `0013_invoice_contact.sql`: the delivery phone and address on a sale invoice reach the server only after this is run; the app re-sends them by itself.)
 2. Auth settings: enable **anonymous sign-ins** (`GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`).
 3. GitHub → Settings → Secrets and variables → Actions: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
    Without them the app builds and works fully on the device, with sync off.

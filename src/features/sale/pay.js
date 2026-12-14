@@ -31,10 +31,14 @@ let lastDay = '';
  * تُخفى حين يُختار زبون له حساب (اسمه هو ما يُكتب). تصل onConfirm في name.
  */
 /**
+ * contact: { phone, address } جوال الزبون وعنوانه على الفاتورة (اختياريان، لفاتورة التوصيل) — يُفتحان بضغطة حتى لا
+ * يزحما البيع العادي، ويظهران لزبون عابر ولزبون له حساب (جواله من بطاقته يُكتب وحده). يصلان onConfirm في contact.
+ */
+/**
  * backdate: يُسمح بفاتورة قديمة (لمن يعدّل الفواتير، بيع جديد بلا تبديل). «تاريخ الفاتورة» يصل onConfirm في at
  * (ISO) أو null لفاتورة اليوم.
  */
-export function openPay({ total, customer, credit = 0, prior = null, name = '', backdate = false, onConfirm, onClose = null }) {
+export function openPay({ total, customer, credit = 0, prior = null, name = '', contact = null, backdate = false, onConfirm, onClose = null }) {
   if (prior) credit = prior.reduce((a, p) => a + p.amount, 0);
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
@@ -72,6 +76,14 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
   const nameInput = input({ value: name || '', maxlength: 60, placeholder: 'اكتب اسمه لتجد الفاتورة لاحقًا', autocomplete: 'off', enterkeyhint: 'done' });
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nameInput.blur(); } });
   const nameField = h('label', { class: 'field pay-name' }, h('span', { class: 'field-label' }, 'الاسم على الفاتورة (اختياري — بلا حساب ولا دين)'), nameInput);
+  // فاتورة توصيل: جوال الزبون وعنوانه يُطبعان عليها للمندوب
+  const blurOnEnter = (el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
+  const phoneInput = input({ type: 'tel', dir: 'ltr', inputmode: 'tel', value: contact?.phone || '', maxlength: 20, placeholder: '059…', autocomplete: 'off', enterkeyhint: 'next' });
+  const addressInput = input({ value: contact?.address || '', maxlength: 120, placeholder: 'المنطقة، الشارع، أقرب معلم', autocomplete: 'off', enterkeyhint: 'done' });
+  blurOnEnter(addressInput);
+  phoneInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addressInput.focus(); } });
+  let contactOpen = !!(contact && (contact.phone || contact.address));
+  const contactNow = () => (contactOpen ? { phone: phoneInput.value, address: addressInput.value } : null);
 
   const sheet = openSheet((close) => {
     async function confirm(payments) {
@@ -86,7 +98,7 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
       busy = true;
       const change = paymentSummary(total, payments).change;
       try {
-        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, at: when.at });
+        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), at: when.at });
         close();
         // دُفع بعملة أخرى أكثر من المطلوب: الباقي بالعملة الأساسية واضحًا أمام البائع
         if (change > 0 && !when.at && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
@@ -138,6 +150,22 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
         h('button', { class: 'link-btn', type: 'button', onclick: () => { day = ''; dayOpen = false; repaint(); } }, 'فاتورة اليوم'));
     }
 
+    // جوال الزبون وعنوانه: رابط صغير يفتح الخانتين. زبون له حساب: جواله من بطاقته يُكتب وحده (ويُعدَّل هنا)
+    function contactRow(repaint) {
+      if (!contactOpen) {
+        return h('button', { class: 'link-btn pay-date-link', type: 'button', onclick: () => {
+          contactOpen = true;
+          if (!phoneInput.value && cust && cust.phone) phoneInput.value = cust.phone;
+          repaint();
+          setTimeout(() => (phoneInput.value ? addressInput : phoneInput).focus(), 80);
+        } }, icon('truck', 16), ' توصيل؟ اكتب الجوال والعنوان على الفاتورة');
+      }
+      return h('div', { class: 'pay-date pay-contact' },
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'جوال الزبون (اختياري)'), phoneInput),
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'العنوان (اختياري)'), addressInput),
+        h('button', { class: 'link-btn', type: 'button', onclick: () => { contactOpen = false; repaint(); } }, 'بلا جوال ولا عنوان'));
+    }
+
     function paintMain() {
       fill(body,
         h('div', { class: 'pay-total' }, h('span', null, prior ? 'الإجمالي بعد التعديل' : credit ? 'ثمن البضاعة الجديدة' : 'المطلوب'), money(total)),
@@ -145,6 +173,7 @@ export function openPay({ total, customer, credit = 0, prior = null, name = '', 
         credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? 'يدفع الزبون الفرق' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
           h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; paintMain(); } }, 'إزالة')) : nameField,
+        contactRow(paintMain),
         dateRow(paintMain),
         foreign.length && !credit ? curChips(paintMain) : null,
         payCur !== base && !credit ? foreignPanel() : credit && !due

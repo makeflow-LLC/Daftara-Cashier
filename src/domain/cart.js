@@ -144,6 +144,19 @@ export function cleanNote(v) {
   return n || null;
 }
 
+/**
+ * جوال الزبون وعنوانه على فاتورة البيع (اختياريان): لفاتورة التوصيل يأخذها المندوب بدل ورقة ثانية.
+ * يُكتبان على الفاتورة نفسها ولا يغيّران بطاقة الزبون. يرجع { phone, address } (كلٌّ نص أو null).
+ * الجوال: أرقام (العربية والفارسية تصير لاتينية) و+ في أوله ومسافات وشرطات، حتى 20 خانة.
+ */
+export function cleanContact(c) {
+  const digits = (s) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+  const raw = digits(String(c?.phone ?? '')).replace(/[^\d+\- ]/g, '').replace(/(?!^)\+/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
+  const phone = /\d/.test(raw) ? raw : null;
+  const address = String(c?.address ?? '').trim().replace(/\s+/g, ' ').slice(0, 120).trim() || null;
+  return { phone, address };
+}
+
 // ---------- فاتورة قديمة (تُدخل الآن بتاريخها) ----------
 export const BACKDATE_MIN = '2000-01-01';
 
@@ -169,7 +182,7 @@ export function backdateAt(day, now = new Date()) {
  * env.at: فاتورة قديمة تُدخل الآن بتاريخها (backdateProblem) — كل سجلاتها بهذا التاريخ، فلا تدخل درج اليوم
  * ولا تقاريره، ولا حركات مخزون لها (البضاعة خرجت قبل جرد المحل في التطبيق).
  */
-export function buildSale({ lines, discount = null, payments, customerId = null, note = null, tax = null }, env) {
+export function buildSale({ lines, discount = null, payments, customerId = null, note = null, tax = null, contact = null }, env) {
   // env.replaces: فاتورة تُعدَّل — الجديدة تأخذ رقمها وتاريخها وتشير إليها (الأصلية تُلغى في المعاملة نفسها)
   const replaces = env.replaces || null;
   const at = env.at || null;
@@ -199,6 +212,8 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     fee_total: pay.fees,
     paid: totals.total - pay.credit,
     note: cleanNote(note),
+    contact_phone: cleanContact(contact).phone,
+    contact_address: cleanContact(contact).address,
     device_id: env.deviceId ?? null,
     created_at: replaces ? replaces.created_at : stamp,
     // المعدَّلة تبقى باسم من باعها (تقرير «حسب الموظف»)؛ من عدّلها مكتوب في سجل العمليات

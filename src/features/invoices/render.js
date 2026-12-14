@@ -59,7 +59,11 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   // نحسب الارتفاع أولًا (الأسماء الطويلة تنكسر على سطرين)
   g0.font = `600 30px ${FONT}`;
   const nameLines = model.rows.map((r) => wrap(g0, r.name, W - PAD * 2));
-  let H = PAD + (logo ? 110 : 0) + 56 + (model.shopPhone ? 36 : 0) + (model.shopAddress ? 36 : 0) + 30 + 50 + (model.party ? 44 : 0) + 20;
+  // جوال الزبون وعنوانه (فاتورة توصيل): العنوان الطويل ينكسر على أسطر. الرقم معزول الاتجاه حتى تبقى + في أوله
+  g0.font = `400 28px ${FONT}`;
+  const contactLines = (model.contact || []).flatMap((ct) => wrap(g0, `${ct.label}: ${ct.ltr ? `\u2066${ct.value}\u2069` : ct.value}`, W - PAD * 2));
+  g0.font = `600 30px ${FONT}`;
+  let H = PAD + (logo ? 110 : 0) + 56 + (model.shopPhone ? 36 : 0) + (model.shopAddress ? 36 : 0) + 30 + 50 + (model.party ? 44 : 0) + contactLines.length * 44 + 20;
   nameLines.forEach((ls) => { H += ls.length * 40 + 40 + 14; });
   H += 20 + model.totals.reduce((a, t) => a + (t.strong ? 64 : 42), 0) + (model.foot ? 70 : 20) + PAD;
   g0.font = `600 26px ${FONT}`;
@@ -83,6 +87,7 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   text(`${model.title} ${model.number}`, R, y, { size: 28, weight: 700 });
   text(model.date, L, y, { size: 26, weight: 600, align: 'left', dir: 'ltr' }); y += 50;
   if (model.party) { text(model.party, R, y, { size: 28 }); y += 44; }
+  for (const ln of contactLines) { text(ln, R, y, { size: 28 }); y += 44; }
   dash(y); y += 20;
   model.rows.forEach((r, i) => {
     for (const ln of nameLines[i]) { text(ln, R, y, { size: 30, weight: 600 }); y += 40; }

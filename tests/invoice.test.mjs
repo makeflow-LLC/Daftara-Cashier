@@ -55,3 +55,22 @@ test('PDF wraps a JPEG with valid structure and offsets', () => {
   const off4 = Number(s.slice(xref).split('\n')[6].slice(0, 10));
   assert.equal(s.slice(off4, off4 + 7), '4 0 obj');
 });
+
+test('delivery invoice carries the customer phone and address everywhere', () => {
+  const walkIn = { ...inv, customer_id: null, note: 'أم علي', contact_phone: '+970 599-111222', contact_address: 'الرمال، شارع الشهداء، قرب الجمعية' };
+  const m = receiptModel({ ...data, invoice: walkIn, customer: null });
+  assert.equal(m.party, 'الاسم: أم علي');
+  assert.deepEqual(m.contact, [{ label: 'الجوال', value: '+970 599-111222', ltr: true }, { label: 'العنوان', value: 'الرمال، شارع الشهداء، قرب الجمعية', ltr: false }]);
+  const t = invoiceText(m).split('\n');
+  assert.equal(t[t.indexOf('الاسم: أم علي') + 1], 'الجوال: +970 599-111222');
+  assert.equal(t[t.indexOf('الاسم: أم علي') + 2], 'العنوان: الرمال، شارع الشهداء، قرب الجمعية');
+  // فاتورة بلا جوال ولا عنوان كما كانت، وفاتورة زبون له حساب تحملهما أيضًا، والمشتريات لا
+  assert.deepEqual(receiptModel(data).contact, []);
+  assert.deepEqual(receiptModel({ ...data, invoice: { ...inv, contact_address: 'النصر' } }).contact.map((c) => c.value), ['النصر']);
+  assert.deepEqual(receiptModel({ invoice: { ...walkIn, type: 'purchase' }, lines }).contact, []);
+  // السجل يجد الفاتورة برقم الجوال (بأي تنسيق) أو بكلمة من العنوان
+  const list = [walkIn, { ...inv, id: 'i2', number: 'A-0008', customer_id: null }];
+  assert.deepEqual(filterInvoices(list, { query: '599111' }).map((i) => i.id), ['i1']);
+  assert.deepEqual(filterInvoices(list, { query: 'الشهداء' }).map((i) => i.id), ['i1']);
+  assert.deepEqual(filterInvoices(list, { query: 'خانيونس' }), []);
+});
