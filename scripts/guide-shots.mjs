@@ -44,6 +44,31 @@ const ordersOn = async () => {
   const c = await app.orders.save({ customer_name: 'محمود', channel: 'facebook', title: 'بنر محل 3×1', due_date: day(4), total: 15000, delivery: 'delivery', address: 'الرمال، شارع الشهداء' });
   await app.orders.setStatus(c.order.id, 'ready');
 };
+// إقفال السنة: حركات في السنة الماضية (بيع، مصروف، مسحوبات)، ثم closingOn يقفلها
+const closingData = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  await app.meta.set('acc:advanced', true);
+  if (await app.meta.get('shots:closing')) return;
+  const y = new Date().getFullYear() - 1;
+  const at = (m, d) => new Date(y, m - 1, d, 11, 0).toISOString();
+  const all = await app.products.list();
+  const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
+  for (const [m, d, n, q] of [[3, 12, 'حليب', 200], [6, 20, 'تونة', 300], [9, 5, 'خبز', 750], [11, 28, 'سائل جلي', 150]]) {
+    const p = all.find((x) => x.name.startsWith(n));
+    const line = makeLine(p, { qty: q * 1000, avgCost: p.cost_price });
+    await app.sales.checkout({ lines: [line], payments: [{ kind: 'cash', method_id: cash.id, amount: line.unit_price * q }], at: at(m, d) });
+  }
+  await app.expenses.save({ category: 'rent', amount: 30000, method: null, spent_at: at(6, 1) });
+  await app.expenses.save({ category: 'electricity', amount: 14000, method: null, spent_at: at(10, 3) });
+  const bank = (await app.accounting.moneyChoices()).find((m) => !m.drawer);
+  if (bank) await app.accounting.saveVoucher({ type: 'receipt', amount: 600000, account: bank.id, contra: 'owner', note: 'رأس مال', date: at(1, 2) });
+  await app.meta.set('shots:closing', true);
+};
+const closingOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  if (!(await app.accounting.closings()).length) await app.accounting.closeYear(`${new Date().getFullYear() - 1}-12-31`);
+};
 const SHOTS = [
   { name: 'home', path: '/' }, { name: 'more', path: '/more' },
   { name: 'sale', path: '/sale', before: cart },
@@ -78,6 +103,8 @@ const SHOTS = [
   { name: 'orders', path: '/orders', before: ordersOn },
   { name: 'order-new', path: '/orders', before: ordersOn, steps: [{ text: 'طلبية جديدة' }] },
   { name: 'order', path: '/orders', before: ordersOn, steps: [{ text: 'أم علي' }] },
+  { name: 'closing-new', path: '/accounting/closing', before: closingData, steps: [{ text: 'أقفل سنة مالية' }] },
+  { name: 'closing', path: '/accounting/closing', before: closingOn },
 ];
 const only = process.argv.slice(2);
 const PORT = 8097;

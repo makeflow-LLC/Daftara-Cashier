@@ -11,6 +11,8 @@ import { customCategories, expenseProblem, categoryName } from '../../domain/exp
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { stockValue } from '../../domain/stock.js';
 import { costCenters, centerProblem, centerReport } from '../../domain/centers.js';
+import { shopClosings, closingProblem, closingFigures, closingDrift, dayEnd } from '../../domain/closing.js';
+import { localDay } from '../../domain/offers.js';
 import { uuid } from '../../core/ids.js';
 
 /**
@@ -60,7 +62,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       const now = clock(); // ساعة التطبيق (لا تسبقها سجلاته أبدًا)
       const entries = buildJournal({
         invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques,
-        boxes: repo.boxes(), stockValue: stock, now, customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
+        boxes: repo.boxes(), stockValue: stock, now, closings: shopClosings(getSettings()), customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
       }, chart);
       cache = { entries, chart, at: now };
       return cache;
@@ -90,6 +92,56 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       if (box) return box.name;
       const m = await db.payment_methods.get(id);
       return m ? (m.kind === 'cash' ? 'الدرج' : m.name) : 'تحويل';
+    },
+
+    // ---------- إقفال السنة المالية ----------
+    /**
+     * الإقفالات من الأقدم، كل واحد بأرقامه قبل قيود الإقفال وبما تغيّر فيه منذ أُقفل:
+     * [{ id, date, end, from, closed_at, by, figures: closingFigures(), drift: closingDrift(), last }]
+     */
+    async closings() {
+      const list = shopClosings(getSettings());
+      const b = await repo.books();
+      return list.map((c, i) => {
+        const from = i ? list[i - 1].end : null;
+        const figures = closingFigures(b.entries, b.chart, { from, end: c.end, id: c.id });
+        return { ...c, from, figures, drift: closingDrift(c.snap, figures.snap, b.chart), last: i === list.length - 1 };
+      });
+    },
+    /** معاينة إقفال حتى date قبل تنفيذه: { problem, figures, openSession }. */
+    async closingPreview(date) {
+      const list = shopClosings(getSettings());
+      const problem = closingProblem({ date }, list, localDay(new Date(clock())));
+      if (problem) return { problem, figures: null };
+      const b = await repo.books();
+      const end = dayEnd(date);
+      const open = (await db.cash_sessions.toArray()).some((x) => !x.deleted && !x.closed_at && x.opened_at < end);
+      return { problem: open ? 'في تلك الفترة صندوق مفتوح لم يُغلق — أغلق الصندوق أولًا ثم أقفل السنة' : null, figures: closingFigures(b.entries, b.chart, { from: list.length ? list[list.length - 1].end : null, end }) };
+    },
+    /** يقفل السنة المالية حتى date (آخر يوم فيها): ما قبله لا يُعدَّل بعدها، وقيود الإقفال تُكتب وحدها. */
+    async closeYear(date) {
+      const pre = await repo.closingPreview(date);
+      if (pre.problem) throw invalid(pre.problem, 'date');
+      const raw = Array.isArray(getSettings().closings) ? getSettings().closings : [];
+      const c = { id: uuid(), date, closed_at: clock(), by: getContext().userId ?? null, snap: pre.figures.snap };
+      await saveSettings({ closings: [...raw, c] });
+      repo.invalidate();
+      return c;
+    },
+    /** يعيد فتح آخر سنة مقفلة (الأقدم لا يُفتح قبل الأحدث): يزول القفل وقيود الإقفال. */
+    async reopenYear(id) {
+      const list = shopClosings(getSettings());
+      const last = list[list.length - 1];
+      if (!last || last.id !== id) throw invalid('يُعاد فتح آخر إقفال فقط', 'date');
+      await saveSettings({ closings: (getSettings().closings || []).filter((c) => c && c.id !== id) });
+      repo.invalidate();
+    },
+    /** بعد مراجعة ما تغيّر في سنة مقفلة: اعتماد أرقامها الحالية صورةً جديدة. */
+    async acceptClosing(id) {
+      const c = (await repo.closings()).find((x) => x.id === id);
+      if (!c) return;
+      await saveSettings({ closings: (getSettings().closings || []).map((x) => (x && x.id === id ? { ...x, snap: c.figures.snap } : x)) });
+      repo.invalidate();
     },
 
     // ---------- الصناديق ----------

@@ -3,6 +3,7 @@
 import { setShopCurrencies } from '../domain/currency.js';
 import { createDb } from './db.js';
 import { createStore } from './store.js';
+import { lockOf } from '../domain/closing.js';
 import { uuid } from './ids.js';
 import { bus } from './bus.js';
 import { config } from './config.js';
@@ -129,6 +130,7 @@ export const app = {
       db: app.db, clock, getContext: () => app.ctx,
       emit: (e) => bus.emit('data', e),
       guard: (table) => app.license && app.license.guard(table),
+      lock: () => lockOf(app.shop?.settings),
     });
     const deps = { db: app.db, store: app.store, getContext: () => app.ctx };
     app.products = createProductRepo(deps);

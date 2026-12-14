@@ -1,6 +1,7 @@
 // ورقة الدفع: ضغطة واحدة على طريقة الدفع = تم الدفع. لا مبلغ مستلم ولا خيارات (المحلات تعتمد على السرعة).
 // آجل: على زبون. وتقسيم الدفع بين عدة طرق إن فُعّلت ميزته.
 import { h, fill } from '../../ui/dom.js';
+import { lockOf } from '../../domain/closing.js';
 import { kbd } from '../../ui/shortcuts.js';
 import { icon } from '../../ui/icons.js';
 import { button, money, input, field } from '../../ui/components.js';
@@ -144,7 +145,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         return h('button', { class: 'link-btn pay-date-link', type: 'button', onclick: () => { dayOpen = true; day = lastDay; repaint(); } }, icon('calendar', 16), ' فاتورة قديمة؟ غيّر تاريخها');
       }
       const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
-      const inp = input({ type: 'date', dir: 'ltr', value: day, max: localDay(yesterday), min: '2000-01-01' });
+      const inp = input({ type: 'date', dir: 'ltr', value: day, max: localDay(yesterday), min: lockOf(app.shop?.settings) ? localDay(new Date(lockOf(app.shop.settings).end)) : '2000-01-01' });
       inp.addEventListener('change', () => { day = inp.value || ''; if (day) lastDay = day; repaint(); });
       if (!day) setTimeout(() => { try { inp.showPicker?.(); } catch { /* المتصفح لا يدعمها */ } }, 80);
       return h('div', { class: `pay-date ${day ? 'on' : ''}` },

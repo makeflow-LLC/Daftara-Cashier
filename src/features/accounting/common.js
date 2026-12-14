@@ -11,6 +11,7 @@ import { voucherDoc } from '../../domain/accounting.js';
 import { invoiceText } from '../../domain/invoice.js';
 import { whatsappLink } from '../../domain/ledger.js';
 import { localDay } from '../../domain/offers.js';
+import { lockOf } from '../../domain/closing.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { printer } from '../../core/printer.js';
@@ -35,8 +36,14 @@ export function amountInput(value = null) {
 }
 
 /** تاريخ السند: اليوم = الآن (null)، ويوم سابق = ظهر ذلك اليوم. */
+/** أول يوم يُسجَّل فيه: اليوم التالي لآخر سنة مالية مقفلة (أو undefined). */
+export function minDay() {
+  const lock = lockOf(app.shop?.settings);
+  return lock ? localDay(new Date(lock.end)) : undefined;
+}
+
 export function dateInput() {
-  const el = input({ type: 'date', dir: 'ltr', value: localDay(), max: localDay() });
+  const el = input({ type: 'date', dir: 'ltr', value: localDay(), max: localDay(), min: minDay() });
   return { el, get: () => (el.value && el.value !== localDay() ? new Date(`${el.value}T12:00:00`).toISOString() : null) };
 }
 

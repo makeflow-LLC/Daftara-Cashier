@@ -1500,3 +1500,6 @@ select.input{appearance:auto;min-height:48px}
 .order-left{display:block;font-weight:500}
 .order-form .textarea{min-height:84px;resize:vertical}
 .rc-detail{font-size:14px;overflow-wrap:anywhere}
+
+/* إقفال السنة المالية */
+.closing-copy { margin: 12px 4px 6px; }
