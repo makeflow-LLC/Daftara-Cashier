@@ -39,6 +39,19 @@ export function serverBehind(err) {
   return b.code === '23514' && /cashier_products_unit_check/.test(String(b.message || ''));
 }
 
+/**
+ * يستخرج رمز الخطأ ورسالة الخادم من نص الخطأ المحفوظ مع السجل المرفوض
+ * («POST /rest/v1/cashier_x: HTTP 400 {"code":"23514","message":"…"}»، وقد يكون مقطوعًا عند 300 حرف).
+ */
+export function rejectionInfo(error) {
+  const text = String(error || '');
+  const status = (/HTTP (\d{3})/.exec(text) || [])[1] || '';
+  const code = (/"code":\s*"([^"]*)"/.exec(text) || [])[1] || '';
+  const raw = (/"message":\s*"((?:[^"\\]|\\.)*)/.exec(text) || [])[1];
+  const message = raw !== undefined ? raw.replace(/\\(.)/g, '$1') : text.replace(/^.*?HTTP \d{3}\s*/, '');
+  return { status, code, message: message.trim() };
+}
+
 export function createSyncEngine({ db, api, getContext, emit = () => {}, now = () => new Date().toISOString(), gate = null }) {
   let running = null;
   let status = { state: 'idle', pending: 0, lastSyncAt: null, error: null };
@@ -300,11 +313,11 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
       const dead = await db.outbox.filter((e) => !!e.dead).count();
       const at = now();
       await meta.set('lastSyncAt', at);
-      setStatus({ state: dead ? 'error' : 'synced', pending, lastSyncAt: at, error: dead ? `${dead} سجل لم يُقبل` : null });
+      setStatus({ state: dead ? 'error' : 'synced', pending, dead, lastSyncAt: at, error: dead ? `${dead} سجل لم يُقبل` : null });
       return { pushed, pulled, pending, blocked: !canPush };
     } catch (err) {
       const offline = err instanceof HttpError && err.status === 0;
-      setStatus({ state: offline ? 'offline' : 'error', pending: await db.outbox.count(), error: String(err?.message || err).slice(0, 300) });
+      setStatus({ state: offline ? 'offline' : 'error', pending: await db.outbox.count(), dead: 0, error: String(err?.message || err).slice(0, 300) });
       return { error: err };
     }
   }
@@ -318,6 +331,27 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     get status() { return status; },
     onStatus(fn) { listeners.add(fn); fn(status); return () => listeners.delete(fn); },
     async refreshPending() { setStatus({ pending: await db.outbox.count() }); },
+    /**
+     * السجلات التي رفضها الخادم نهائيًا (dead)، مجمّعة حسب الجدول وسبب الرفض كما قاله الخادم:
+     * [{ table, remote, count, code, message, error }] — الأكثر أولًا. للعرض في صفحة المزامنة وللدعم.
+     */
+    async rejected() {
+      const groups = new Map();
+      for (const e of await db.outbox.filter((x) => !!x.dead).toArray()) {
+        const info = rejectionInfo(e.error);
+        const key = `${e.table}|${info.code}|${info.message}`;
+        const g = groups.get(key) || { table: e.table, remote: TABLE[e.table]?.remote || e.table, count: 0, ...info, error: e.error || '' };
+        g.count++;
+        groups.set(key, g);
+      }
+      return [...groups.values()].sort((a, b) => b.count - a.count);
+    },
+    /** يعيد السجلات المرفوضة إلى الطابور ويزامن: بعد تحديث الخادم أو التطبيق تُقبل وحدها. */
+    async retryRejected() {
+      const dead = await db.outbox.filter((x) => !!x.dead).toArray();
+      for (const e of dead) await db.outbox.update(e.seq, { dead: false, tries: 0 });
+      return this.run();
+    },
     // للاختبار
     _push: push, _pull: pull,
   };

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import Dexie from 'dexie';
 import { createDb } from '../src/core/db.js';
 import { createStore } from '../src/core/store.js';
-import { createSyncEngine } from '../src/sync/engine.js';
+import { createSyncEngine, rejectionInfo } from '../src/sync/engine.js';
 import { makeClock } from '../src/domain/merge.js';
 import { uuid } from '../src/core/ids.js';
 import { createFakeServer } from './helpers/fake-server.mjs';
@@ -154,6 +154,32 @@ test('a rejected record is isolated, the rest still syncs', async () => {
   assert.equal(left.length, 1);
   assert.equal(left[0].dead, true);
   assert.equal(a.sync.status.state, 'error');
+  assert.equal(a.sync.status.dead, 1);
+});
+
+test('rejected records: the server reason is listed by table, and a retry uploads them once the server accepts', async () => {
+  const server = createFakeServer();
+  const a = device(server, { shopId: uuid() });
+  await newShop(a);
+  await a.store.put('products', { name: 'جيد' });
+  await a.store.put('products', { name: 'معطوب 1' });
+  await a.store.put('products', { name: 'معطوب 2' });
+  const why = { code: '23514', message: 'new row for relation "cashier_products" violates check constraint "cashier_products_x_check"' };
+  server.reject = (table, row) => (row.name.startsWith('معطوب') ? why : false);
+  for (let i = 0; i < 5; i++) await a.sync.run();
+  const groups = await a.sync.rejected();
+  assert.equal(groups.length, 1);
+  assert.deepEqual([groups[0].table, groups[0].remote, groups[0].count, groups[0].code], ['products', 'cashier_products', 2, '23514']);
+  assert.match(groups[0].message, /violates check constraint "cashier_products_x_check"/);
+  // ما دام الخادم يرفض: إعادة المحاولة لا تضيّع شيئًا
+  await a.sync.retryRejected();
+  assert.equal((await a.db.outbox.toArray()).length, 2);
+  server.reject = null; // حُدِّث الخادم
+  await a.sync.retryRejected();
+  assert.equal(server.tables.get('cashier_products').size, 3);
+  assert.equal(await a.store.pendingCount(), 0);
+  assert.equal(a.sync.status.state, 'synced');
+  assert.deepEqual(await a.sync.rejected(), []);
 });
 
 test('a product by the ounce waits for an older server instead of being dropped', async () => {
@@ -209,4 +235,12 @@ test('concurrent run() calls share one sync', async () => {
   const [x, y] = [a.sync.run(), a.sync.run()];
   assert.equal(x, y);
   await x;
+});
+
+test('rejectionInfo: code and message from the stored error text, even when cut short', () => {
+  assert.deepEqual(rejectionInfo('POST /rest/v1/cashier_payments: HTTP 400 {"code":"23514","details":null,"message":"violates check constraint \\"c\\""}'),
+    { status: '400', code: '23514', message: 'violates check constraint "c"' });
+  assert.deepEqual(rejectionInfo('POST /rest/v1/x: HTTP 403 {"code":"42501","message":"new row violates row-level secur'), { status: '403', code: '42501', message: 'new row violates row-level secur' });
+  assert.deepEqual(rejectionInfo('POST /rest/v1/x: HTTP 413 too large'), { status: '413', code: '', message: 'too large' });
+  assert.deepEqual(rejectionInfo(undefined), { status: '', code: '', message: '' });
 });
