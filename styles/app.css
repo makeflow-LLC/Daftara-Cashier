@@ -869,6 +869,22 @@ body{font-weight:500}
 .lic-device strong{flex:1;font-size:20px;letter-spacing:1px;text-align:left}
 .lic-check{background:#fff;border:2px solid var(--frame);color:var(--color-text)}
 .lic-foot{margin-top:var(--space-3);font-size:13.5px;line-height:1.7}
+/* الدفع بجوال باي */
+.btn-link{display:block;width:100%;padding:12px 8px;background:none;border:0;color:var(--brand-700);font:inherit;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px;text-align:center;cursor:pointer}
+.jp-hint{margin:var(--space-2) 0 0;text-align:center;font-size:14px;line-height:1.7}
+.jp-other{margin-top:var(--space-1)}
+.jp{display:flex;flex-direction:column;gap:var(--space-2)}
+.jp.busy{opacity:.6;pointer-events:none}
+.jp-sum{display:flex;align-items:center;justify-content:space-between;padding:var(--space-3);border-radius:var(--radius-lg);background:var(--brand-100);border:2px solid var(--brand-200);color:var(--brand-700);font-size:16px}
+.jp-sum strong{font-size:22px}
+.jp-label{margin-top:var(--space-2);font-weight:700;font-size:15px}
+.jp-in{font-size:22px;letter-spacing:2px;text-align:center}
+.jp-otp{letter-spacing:8px}
+.jp-err{min-height:22px;margin:0;color:var(--pink-700);font-size:14.5px;font-weight:700;line-height:1.6}
+.jp-err:empty{display:none}
+.jp-wait{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) 0;font-size:17px}
+.jp-spin{flex:none;width:28px;height:28px;border-radius:50%;border:4px solid var(--brand-200);border-top-color:var(--brand);animation:jp-spin 1s linear infinite}
+@keyframes jp-spin{to{transform:rotate(360deg)}}
 
 /* بطاقة الصنف: السعر لقطعة أم لكرتونة */
 .price-for .chips{flex-wrap:wrap}
