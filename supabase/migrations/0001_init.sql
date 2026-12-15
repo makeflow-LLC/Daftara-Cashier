@@ -196,6 +196,7 @@ create table if not exists public.cashier_customer_entries (
   type text not null check (type in ('opening', 'sale_credit', 'payment', 'return_credit', 'adjustment', 'import')),
   amount bigint not null,
   invoice_id uuid, payment_id uuid, note text,
+  plan_id uuid,                                   -- خطة تقسيط تُحسب منها الدفعة (0016)
   device_id uuid, created_by uuid,
   created_at timestamptz not null default now(), server_seq bigint, server_at timestamptz
 );

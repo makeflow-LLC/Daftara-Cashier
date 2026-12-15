@@ -20,6 +20,8 @@ import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { statementSheet } from './statement.js';
 import { creditGate, limitLine } from './limit.js';
 import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesale.js';
+import { planForm, openPlan } from '../installments/installments.js';
+import { planLine } from '../../domain/installments.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 // من يبيع أو يسجّل ديونًا يضيف زبونًا ويستلم دفعة؛ المراقب يرى فقط
@@ -63,7 +65,8 @@ export function renderCustomers(el) {
       ) : null,
       app.can('see_debts') ? h('div', { class: 'product-actions' },
         button('ذكّر الزبائن بديونهم', { kind: 'outline', icon: 'chat', onclick: () => navigate('/customers/remind') }),
-        button('أعمار الديون', { kind: 'outline', icon: 'calendar', onclick: () => navigate('/customers/aging') })) : null,
+        button('أعمار الديون', { kind: 'outline', icon: 'chart', onclick: () => navigate('/customers/aging') }),
+        app.feature('installments') ? button('التقسيط', { kind: 'outline', icon: 'calendar', onclick: () => navigate('/installments') }) : null) : null,
       body,
     ),
   );
@@ -113,6 +116,9 @@ export async function renderCustomer(el, params) {
   if (!c) { navigate('/customers', { replace: true }); return undefined; }
   // قيود الشيكات (payment_id = رقم الشيك) تُفتح على الشيك نفسه ولا تُعدَّل من الكشف
   let chequeIds = await app.accounting.chequeIds();
+  // خطط التقسيط على هذا الزبون (الإعدادات ← الميزات ← التقسيط)
+  const plansOn = app.feature('installments') && app.can('see_debts');
+  let plans = plansOn ? await app.installments.forCustomer(c.id) : [];
   const top = h('div');
   const list = h('div');
   const titleEl = h('h1', null, c.name);
@@ -153,6 +159,7 @@ export async function renderCustomer(el, params) {
         miniBtn('receipt', 'كشف حساب', () => statementSheet(c, { openLink }), !c.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
         miniBtn('chat', 'رسالة SMS', async () => openLink(smsLink(phone, await app.sms.text('reminder', c))), !phone)),
+      plansSection(owes),
     );
     // دفعة: الضغط يفتح سند القبض (ومنه التعديل والحذف لمن يملك الصلاحية)
     const tapOf = (e) => {
@@ -255,6 +262,21 @@ export async function renderCustomer(el, params) {
     openLink(whatsappLink(c.phone, text));
   }
 
+  // التقسيط: الخطط الجارية (والمنتهية حديثًا) بحالها، و«قسّط دينه» لمن يبيع بالآجل
+  function plansSection(owes) {
+    if (!plansOn) return null;
+    const shown = plans.filter((r) => r.progress.status === 'active');
+    const room = c.balance - shown.reduce((a, r) => a + r.progress.remaining, 0);
+    const canPlan = owes && app.can('credit') && room > 0;
+    if (!shown.length && !canPlan) return null;
+    return h('div', { class: 'cust-plans' },
+      ...shown.map((r) => h('button', { class: `row row-tap ${r.progress.lateCount ? 'row-danger' : ''}`, type: 'button', onclick: () => openPlan(r.plan.id, load) },
+        h('span', { class: 'row-ic' }, icon('calendar', 20)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'تقسيط ', num(r.plan.number), ' — الباقي ', num(formatMoney(r.progress.remaining, cur()))),
+          h('span', { class: 'row-sub' }, planLine(r.progress, cur()))))),
+      canPlan ? button(shown.length ? 'قسّط باقي دينه' : 'قسّط دينه', { kind: 'outline', block: true, icon: 'calendar', onclick: () => planForm({ customer: { id: c.id, name: c.name }, onSaved: load }) }) : null);
+  }
+
   // مبلغ بضغطتين: اكتب الرقم ← حفظ. للدفعة زر «كامل المبلغ»، وخانة «خصم» تُقفل الدين بأقل منه.
   async function amountSheet(kind) {
     const isPay = kind === 'payment';
@@ -290,6 +312,15 @@ export async function renderCustomer(el, params) {
     const chips = h('div', { class: 'chips' });
     const paintChips = () => fill(chips, ...methods.map((m) => h('button', { class: `chip ${method === m ? 'on' : ''}`, type: 'button', onclick: () => { method = m; paintChips(); } }, m.name)));
     paintChips();
+    // دفعة من زبون عليه خطة تقسيط جارية: تُحسب من أقساطها (يُلغى بضغطة إن كانت عن دين آخر)
+    const activePlans = isPay ? plans.filter((r) => r.progress.status === 'active') : [];
+    let planPick = activePlans[0] || null;
+    const planBox = h('div', { class: 'field' });
+    const paintPlan = () => fill(planBox, activePlans.length ? h('div', { class: 'chips' },
+      ...activePlans.map((r) => h('button', { class: `chip ${planPick === r ? 'on' : ''}`, type: 'button', onclick: () => { planPick = r; paintPlan(); } }, 'عن التقسيط ', num(r.plan.number))),
+      h('button', { class: `chip ${planPick ? '' : 'on'}`, type: 'button', onclick: () => { planPick = null; paintPlan(); } }, 'دفعة عامة')) : null,
+    planPick ? h('span', { class: 'field-hint' }, planLine(planPick.progress, cur())) : null);
+    paintPlan();
     let busy = false;
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
@@ -303,7 +334,8 @@ export async function renderCustomer(el, params) {
         // حد دين الزبون: دين يدوي فوقه يحتاج تأكيدًا أو موافقة
         if (!isPay && !(await creditGate(c.id, v, { what: 'دين' }))) { busy = false; return; }
         try {
-          const entry = isPay ? await app.customers.recordPayment(c.id, v, method, { discount: d, note: note.value }) : await app.customers.addDebt(c.id, v, note.value);
+          if (planPick && v + d > planPick.progress.remaining) throw Object.assign(new Error('x'), { errors: { amount: `المبلغ أكبر من الباقي على خطة التقسيط (${formatMoney(planPick.progress.remaining, cur())}) — اختر «دفعة عامة»` } });
+          const entry = isPay ? await app.customers.recordPayment(c.id, v, method, { discount: d, note: note.value, planId: planPick ? planPick.plan.id : null }) : await app.customers.addDebt(c.id, v, note.value);
           if (v) app.sms.notify(isPay ? 'payment' : 'debt', c, v); // رسالة SMS تلقائية إن شغّلها صاحب المحل
           feedback.ok();
           close();
@@ -321,6 +353,7 @@ export async function renderCustomer(el, params) {
       field(isPay ? 'المبلغ المستلم' : 'مبلغ الدين', amt),
       isPay && c.balance > 0 ? h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = fmt(c.balance); disc.value = ''; paintDisc(); } }, 'كامل المبلغ ', num(formatMoney(c.balance, cur())))) : null,
       isPay && methods.length > 1 ? h('div', { class: 'field' }, chips) : null,
+      activePlans.length ? planBox : null,
       canDisc ? h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'خصم (اختياري)'), disc, discHint) : null,
       canDisc ? discQuick : null,
       field('ملاحظة', note),
@@ -344,10 +377,11 @@ export async function renderCustomer(el, params) {
   async function load() {
     const next = await app.customers.get(params.id);
     chequeIds = await app.accounting.chequeIds();
+    if (plansOn) plans = await app.installments.forCustomer(params.id);
     if (next) { c = next; paint(); }
   }
   paint();
-  return bus.on('data', (e) => { if (e.source === 'remote' && (e.tables.includes('customers') || e.tables.includes('customer_entries'))) load(); });
+  return bus.on('data', (e) => { if ((e.source === 'remote' && (e.tables.includes('customers') || e.tables.includes('customer_entries'))) || e.tables.includes('installment_plans')) load(); });
 }
 
 // ============ إضافة / تعديل ============

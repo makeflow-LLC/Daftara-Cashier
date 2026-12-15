@@ -27,6 +27,7 @@ import { printer } from '../../core/printer.js';
 import { readPrefs } from '../settings/settings.js';
 import { wholesaleOf, repriceLines, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
 import { creditGate } from '../customers/limit.js';
+import { saveQuoteSheet, showQuoteCard } from '../quotes/quotes.js';
 
 const PREF = 'cashier-sale-camera';
 
@@ -41,9 +42,9 @@ export function renderSale(el, params = {}) {
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
   // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
   // tier: 'wholesale' = فاتورة جملة (كل صنف بسعر جملته إن كان له). tierAuto: حوّلها اختيار زبون جملة (فتعود مفرقًا بإزالته)
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, tier: null, tierAuto: false });
+  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false });
   let cart = empty();
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto });
+  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto });
   // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
   const wholesaleOn = app.feature('wholesale');
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
@@ -100,7 +101,7 @@ export function renderSale(el, params = {}) {
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, tier: cart.tier, tierAuto: cart.tierAuto, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
   }
 
   // العروض تُحسب من جديد مع كل تغيير: السطور كما في السلة + خصم العرض (domain/offers.js)
@@ -139,7 +140,7 @@ export function renderSale(el, params = {}) {
       cart.exchange ? h('div', { class: 'cust-chip exchange-chip' }, icon('swap', 16),
         h('span', null, 'تبديل: للزبون ', money(cart.exchange.amount), cart.exchange.number ? [' من المرتجع ', num(cart.exchange.number)] : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
-      tierChip());
+      h('div', { class: 'sale-offers' }, tierChip(), quoteChip(t)));
     fill(totalEl,
       h('div', { class: 'pt-main' }, money(t.total)),
       h('div', { class: 'pt-sub' },
@@ -154,6 +155,32 @@ export function renderSale(el, params = {}) {
   }
 
   // فاتورة الجملة: شريط ظاهر بما وفّره الزبون، و× يعيدها مفرقًا. وفاتورة مفرق فيها صنف له سعر جملة: زر يحوّلها
+  // عرض سعر (الإعدادات ← الميزات): السلة تُحفظ عرضًا للزبون، والعرض المفتوح في السلة يُحفظ تعديله أو يصير فاتورة بالدفع
+  const quotesOn = app.feature('quotes') && app.can('sell');
+  function quoteChip(t) {
+    if (cart.quote) {
+      return h('div', { class: 'cust-chip raff-chip' }, icon('receipt', 16), h('span', null, 'عرض سعر ', num(String(cart.quote.number)), ' — ادفع لتحويله فاتورة'),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'احفظ تعديل العرض', title: 'احفظ تعديل العرض', onclick: () => saveQuote(t) }, icon('check', 16)),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'فصل العرض عن السلة', onclick: () => { cart.quote = null; changed(); toast('فُصل العرض عن السلة — يبقى مفتوحًا في عروض الأسعار', { kind: 'info', ms: 3500 }); } }, icon('x', 16)));
+    }
+    if (!quotesOn || !cart.lines.length || cart.edit || cart.order || cart.exchange || cart.raff) return null;
+    return h('button', { class: 'cust-chip tier-off', type: 'button', onclick: () => saveQuote(t) }, icon('receipt', 16), h('span', null, 'احفظها عرض سعر'));
+  }
+
+  /** «احفظها عرض سعر»: السلة كما هي (بأسعارها بعد العروض) ← عرض برقم ومدة، ثم ورقته للزبون. السلة تُفرَّغ. */
+  async function saveQuote() {
+    const pr = priced();
+    const t = cartTotals(pr.lines, cart.discount, 0, tax);
+    if (!t.count) return;
+    const q = await saveQuoteSheet({ ...cart, lines: pr.lines }, t);
+    if (!q) return;
+    const edited = !!cart.quote;
+    cart = empty();
+    changed();
+    toast(edited ? `حُفظ تعديل العرض ${q.number}` : `حُفظ عرض السعر ${q.number} — تجده في «عروض الأسعار»`, { kind: 'ok', ms: 4000 });
+    showQuoteCard(q, { title: null });
+  }
+
   function tierChip() {
     if (cart.tier === 'wholesale') {
       const saved = wholesaleSaving(cart.lines);
@@ -592,6 +619,12 @@ export function renderSale(el, params = {}) {
     const raffOrder = cart.raff;
     // تسليم طلبية: عربونها (بحاله الآن) يُسجَّل في الفاتورة والزبون يدفع الباقي. لم تعد جارية ← تُفصل عن السلة
     const order = edit ? null : cart.order;
+    // عرض سعر في السلة: يُقبل داخل معاملة الفاتورة. أُغلق من جهاز آخر ← يُفصل والسلة بيع عادي
+    const quote = edit || order ? null : cart.quote;
+    if (quote) {
+      const q = await app.quotes.get(quote.id);
+      if (!q || q.status !== 'open') { cart.quote = null; changed(); feedback.error(); toast(`العرض ${quote.number} لم يعد مفتوحًا — السلة صارت بيعًا عاديًّا`, { kind: 'error', ms: 5000 }); return; }
+    }
     let deposit = null;
     if (order) {
       deposit = await app.orders.prior(order.id);
@@ -607,7 +640,7 @@ export function renderSale(el, params = {}) {
       const r = await app.sales.checkout({
         lines: pr.lines, discount: cart.discount, payments, customerId: customer ? customer.id : null, currency: base, tax,
         note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
-        inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : null,
+        inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
       if (raffOrder && !edit && !at) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       if (edit) {
@@ -663,7 +696,7 @@ export function renderSale(el, params = {}) {
     const pr = priced();
     const t = cartTotals(pr.lines, cart.discount, 0, tax);
     if (!t.count) return;
-    if (cart.edit || cart.exchange || cart.order || t.total <= 0) { pay(); return; }
+    if (cart.edit || cart.exchange || cart.order || cart.quote || t.total <= 0) { pay(); return; }
     directBusy = true;
     try {
       const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
@@ -743,6 +776,17 @@ export function renderSale(el, params = {}) {
     if (!c.lines.length) toast('الطلبية بلا سعر — أضف ما تبيعه ثم ادفع', { kind: 'info', ms: 5000 });
   }
 
+  // عرض سعر ← سلة: أصنافه بأسعار العرض (أو بأسعار اليوم: fresh)، والزبون أو اسمه. السلة الجارية (إن وُجدت) تُعلَّق
+  async function startQuote(id, fresh = false) {
+    if (cart.quote && cart.quote.id === id && !fresh) return;
+    const c = await app.quotes.cartFor(id, { fresh });
+    if (!c) { toast('العرض لم يعد مفتوحًا — افتح عروض الأسعار', { kind: 'error', ms: 4500 }); return; }
+    if (cart.lines.length) { await app.sales.hold(serialize(), cart.customer ? cart.customer.name : cart.name || null); paintHeld(); toast('عُلّقت السلة الجارية — تجدها في «معلّقة»', { kind: 'info', ms: 3500 }); }
+    cart = { ...empty(), lines: c.lines, discount: c.discount, name: c.customer ? null : c.name, contact: c.contact, customer: c.customer, quote: c.quote };
+    changed();
+    toast(fresh ? 'العرض في السلة بأسعار اليوم — راجعه ثم ادفع' : c.state === 'expired' ? 'العرض منتهٍ — في السلة بأسعاره كما عُرضت' : 'العرض في السلة بأسعاره — ادفع لتحويله فاتورة', { kind: 'info', ms: 4000 });
+  }
+
   // طلب من متجر رفّ ← سلة: أصنافه بأسعار الطلب، واسم الزبون على الفاتورة. السلة الجارية (إن وُجدت) تُعلَّق
   async function startRaffOrder(id) {
     if (cart.raff && cart.raff.id === id) return;
@@ -780,6 +824,7 @@ export function renderSale(el, params = {}) {
     if (params.raff) { history.replaceState(null, '', '#/sale'); await startRaffOrder(params.raff); }
     // قادم من «سلّمها واقبض الباقي» في دفتر الطلبيات
     if (params.order) { history.replaceState(null, '', '#/sale'); await startOrder(params.order); }
+    if (params.quote) { history.replaceState(null, '', '#/sale'); await startQuote(params.quote, params.fresh === '1'); }
     paint();
   });
   setTimeout(async () => {

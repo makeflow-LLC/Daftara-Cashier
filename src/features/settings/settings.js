@@ -290,7 +290,7 @@ const SYNC_TABLE_NAMES = {
   suppliers: 'الموردون', invoices: 'الفواتير', invoice_lines: 'أصناف الفواتير', payments: 'الدفعات',
   customer_entries: 'حركات ديون الزبائن', supplier_entries: 'حركات حساب الموردين', movements: 'حركات المخزون',
   stock_counts: 'الجرد', cash_sessions: 'الصندوق', expenses: 'المصاريف', audit_log: 'سجل العمليات', messages: 'الرسائل',
-  vouchers: 'السندات', cheques: 'الشيكات', orders: 'الطلبيات',
+  vouchers: 'السندات', cheques: 'الشيكات', orders: 'الطلبيات', quotes: 'عروض الأسعار', installment_plans: 'خطط التقسيط',
 };
 
 /** سبب الرفض بكلام صاحب المحل، من رمز خطأ الخادم. */

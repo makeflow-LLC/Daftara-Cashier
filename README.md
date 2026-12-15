@@ -423,6 +423,25 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   discounts against the oldest debts first (FIFO); what is left is bucketed 0–30 / 31–60 / 61–90 / 90+ days.
   Export (PDF/Excel) through `agingSections`.
 
+## Quotes and installment plans (1.26.0)
+
+- **Quotes** — feature flag `quotes` (on by default for fabrics, accessories and «other»). Table `quotes`
+  (migration `0016`), number type `E`. `src/domain/quotes.js` is pure: state (open / expired / accepted /
+  cancelled; valid through its last day), actions per state, filters, the card and WhatsApp text. A quote is built
+  in the sale screen and saved with «احفظها عرض سعر»; it moves no stock and no money. Converting loads it into the
+  sale cart (`/sale?quote=<id>`, `&fresh=1` for today's prices): quoted prices become `:custom` lines so offers and
+  wholesale repricing leave them alone. Checkout marks it accepted inside the sale's own transaction
+  (`inTx` → `app.quotes.accept`), so the invoice and the quote change together or not at all.
+- **Installment plans** — feature flag `installments` (on by default for clothing, accessories and «other»). Table
+  `installment_plans` (number type `K`) and `customer_entries.plan_id`. A plan is a schedule over the customer's
+  existing debt, not a new debt: `buildSchedule` splits the total into whole-unit equal parts (the last takes the
+  rest) monthly or weekly; month steps clamp to the month's end. A payment taken «عن التقسيط» carries `plan_id`;
+  voids copy it so the reverse entry undoes it. `plansPaid` counts each plan's own payments and caps active plans'
+  remaining at the customer's real balance (oldest plan first), so general payments and returns never leave a plan
+  owing more than the customer owes. Cancelling a plan keeps the debt.
+- Screens: `/quotes` (`src/features/quotes/quotes.js`), `/installments` (`src/features/installments/installments.js`),
+  the receipt's «قسّط المبلغ الآجل», the customer page's plans section and the payment sheet's plan chips.
+
 ## Windows (desktop) and releases
 
 - `desktop/` — Electron wrapper (same `www`, flavor `desktop`): pages served from `app://cashier` (ES modules,
@@ -489,6 +508,7 @@ a web activation code still match. A 23505 is reported as "phone taken" only whe
    (1.22.0 adds `0013_invoice_contact.sql`: the delivery phone and address on a sale invoice reach the server only after this is run; the app re-sends them by itself.)
    (1.23.0 adds `0014_orders.sql`: the orders book syncs only after this is run; until then orders wait in the outbox.)
    (1.25.0 adds `0015_wholesale_price.sql`: wholesale prices reach the server only after this is run; the app re-sends them by itself.)
+   (1.26.0 adds `0016_quotes_installments.sql`: quotes and installment plans sync only after this is run; until then they wait in the outbox.)
 2. Auth settings: enable **anonymous sign-ins** (`GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`).
 3. GitHub → Settings → Secrets and variables → Actions: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
    Without them the app builds and works fully on the device, with sync off.

@@ -21,14 +21,14 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   const cleanNote = (v) => { const t = String(v ?? '').trim().slice(0, 80); return t && !t.startsWith(VOID_PREFIX) ? t : null; };
   /** خصم الدفعة قيدٌ قبلها بجزء من الثانية: يظهر تحتها في الكشف، ورصيد السند بعده (الباقي بعد الدفعة والخصم). */
   const discountAt = (iso) => new Date(Date.parse(iso) - 1).toISOString();
-  async function writePayment(w, { customerId, amount, method_id, kind, session, entryAt = null, number = null, note = null }) {
+  async function writePayment(w, { customerId, amount, method_id, kind, session, entryAt = null, number = null, note = null, planId = null }) {
     const paymentId = uuid();
     await w.append('payments', {
       id: paymentId, customer_id: customerId, direction: 'in', method_id, method_kind: kind,
       amount, cash_session_id: kind === 'cash' && session ? session.id : null, note: 'دفعة من دين',
       number: number || await nextReceiptNumber(), // كل دفعة لها سند قبض برقم
     });
-    return w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -amount, payment_id: paymentId, note, ...(entryAt ? { created_at: entryAt } : {}) });
+    return w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -amount, payment_id: paymentId, note, ...(planId ? { plan_id: planId } : {}), ...(entryAt ? { created_at: entryAt } : {}) });
   }
   async function writeVoid(w, entry, session) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة — صحّحها بمرتجع من الفاتورة' });
@@ -47,6 +47,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
     }
     return w.append('customer_entries', {
       customer_id: entry.customer_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}`,
+      ...(entry.plan_id ? { plan_id: entry.plan_id } : {}),
     });
   }
 
@@ -139,8 +140,9 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
      * دفعة من الزبون: تنقص دينه، وتدخل الدرج إن كانت نقدًا.
      * discount (اختياري): خصم يتركه له التاجر فيُقفل الدين — «عليه 2710، دفع 2700 وخصمت 10» — ينقص الدين ولا يدخل الصندوق.
      * الخصم لا يتجاوز الباقي بعد الدفعة. دفعة 0 مع خصم = خصم وحده (يرجع قيد الخصم). note: ملاحظة على الدفعة.
+     * planId: خطة تقسيط تُحسب منها الدفعة والخصم (domain/installments.js).
      */
-    async recordPayment(customerId, amount, method = null, { discount = 0, note = null } = {}) {
+    async recordPayment(customerId, amount, method = null, { discount = 0, note = null, planId = null } = {}) {
       if (!Number.isSafeInteger(discount) || discount < 0) throw invalid({ discount: 'اكتب مبلغ الخصم' });
       if (!Number.isSafeInteger(amount) || amount < 0 || (amount === 0 && !discount)) throw invalid({ amount: 'اكتب مبلغ الدفعة' });
       if (discount) {
@@ -150,9 +152,10 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       const n = cleanNote(note);
       const session = await openSession();
       return store.write(async (w) => {
-        const pay = amount ? await writePayment(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session, note: n }) : null;
+        const pay = amount ? await writePayment(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session, note: n, planId }) : null;
         const disc = discount ? await w.append('customer_entries', {
           customer_id: customerId, type: 'adjustment', amount: -discount, note: amount ? DISCOUNT_NOTE : (n || DISCOUNT_NOTE),
+          ...(planId ? { plan_id: planId } : {}),
           ...(pay ? { created_at: discountAt(pay.created_at) } : {}),
         }) : null;
         return pay || disc;

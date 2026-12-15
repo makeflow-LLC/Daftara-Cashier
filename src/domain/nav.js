@@ -6,6 +6,8 @@ export const SIDE = [
   { path: '/customers', icon: 'users', label: 'الديون', match: ['/customers', '/suppliers'] },
   { path: '/invoices', icon: 'receipt', label: 'الفواتير', match: ['/invoices', '/sale/returns'] },
   { path: '/orders', icon: 'clipboard', label: 'الطلبيات', match: ['/orders'], feature: 'orders' },
+  { path: '/quotes', icon: 'receipt', label: 'عروض الأسعار', match: ['/quotes'], perm: 'sell', feature: 'quotes' },
+  { path: '/installments', icon: 'calendar', label: 'التقسيط', match: ['/installments'], perm: 'see_debts', feature: 'installments' },
   { path: '/inventory', icon: 'truck', label: 'المخزون', match: ['/inventory'], perm: 'purchases' },
   { path: '/reports', icon: 'chart', label: 'التقارير', match: ['/reports'], perm: 'reports' },
   { path: '/cash', icon: 'cash', label: 'الصندوق', match: ['/cash'], perm: 'cash' },

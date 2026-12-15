@@ -19,6 +19,7 @@ import { supplierDues, dueText } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
 import { formatMoney } from '../../domain/currency.js';
 import { ordersDue, orderDueText } from '../../domain/orders.js';
+import { planLine } from '../../domain/installments.js';
 import { formatQty } from '../../domain/units.js';
 import { shouldShowInstallHint, dismissInstallHint, isIos } from '../../core/pwa.js';
 
@@ -134,7 +135,11 @@ export function renderHome(el) {
     const cheques = app.feature('accounting') && app.can('cash') ? await app.accounting.chequesDue(localDay()) : [];
     // الطلبيات: ما تأخر تسليمه أو موعده اليوم وغدًا
     const orders = app.feature('orders') ? ordersDue(await app.orders.list(), localDay()) : [];
+    // الأقساط: المتأخرة والمستحقة اليوم (لمن يرى الديون)
+    const plans = app.feature('installments') && app.can('see_debts')
+      ? (await app.installments.list()).filter((r) => r.progress.status === 'active' && r.progress.next && r.progress.next.days <= 0) : [];
     const items = [
+      ...plans.slice(0, 3).map((r) => row({ icon: 'calendar', title: `قسط ${r.customer?.name || r.plan.number}: ${formatMoney(r.progress.overdue, cur0)}`, sub: planLine(r.progress, cur0), tone: r.progress.lateCount ? 'danger' : 'warn', onclick: () => navigate(`/installments?id=${r.plan.id}`) })),
       ...orders.slice(0, 3).map((x) => row({ icon: 'clipboard', title: `طلبية ${x.order.customer_name || x.order.number}${x.order.title ? ` — ${x.order.title}` : ''}`, sub: `${orderDueText(x.order, localDay())}${x.order.status === 'ready' ? ' · جاهزة' : ''}`, tone: x.due.state === 'late' ? 'danger' : 'warn', onclick: () => navigate(`/orders?id=${x.order.id}`) })),
       ...cheques.slice(0, 3).map((x) => row({ icon: 'cheque', title: `${x.cheque.direction === 'in' ? 'شيك لك' : 'شيك عليك'}${x.cheque.party_name ? ` — ${x.cheque.party_name}` : ''}: ${formatMoney(x.cheque.amount, cur0)}`, sub: `موعده ${dueText(x.days)}`, tone: x.state === 'soon' ? 'warn' : 'danger', onclick: () => navigate(`/accounting/cheques${x.cheque.direction === 'out' ? '?dir=out' : ''}`) })),
       ...salaries.slice(0, 3).map((st) => row({ icon: 'users', title: `راتب ${st.employee.name}: ${formatMoney(st.remaining, cur0)}`, sub: `موعده ${dueText(st.days)}`, tone: st.state === 'soon' ? 'warn' : 'danger', onclick: () => navigate('/payroll') })),
