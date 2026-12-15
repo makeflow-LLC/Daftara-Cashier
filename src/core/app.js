@@ -12,6 +12,7 @@ import { resolveFeatures, defaultPaymentMethods } from '../domain/features.js';
 import { TRIAL_DAYS } from '../domain/license.js';
 import { allowed, userById } from '../domain/staff.js';
 import { createLicense } from './license.js';
+import { createPay } from './pay.js';
 import { createAccount } from './account.js';
 import { createSms } from './sms.js';
 import { createReminders } from './reminders.js';
@@ -161,6 +162,9 @@ export const app = {
       billing: globalThis.Capacitor?.Plugins?.CashierBilling || null,
     });
     await app.license.init();
+    app.pay = createPay({ meta: app.meta, license: app.license, flavor: app.info.flavor, shopName: () => app.shop?.name || '' });
+    // دفعة جوال باي بدأت ولم تُعرف نهايتها قبل إغلاق التطبيق: تُطبَّق الآن إن كانت دُفعت
+    app.pay.resume().then((r) => { if (r && r.status === 'paid' && (r.activated || r.online)) { bus.emit('toast', ['تم الدفع وتفعيل الاشتراك ✓', { kind: 'ok', ms: 5000 }]); if (config.syncEnabled) app.sync?.run(); } }).catch(() => {});
     app.startSync();
     app.account = createAccount(app);
     await app.account.init();

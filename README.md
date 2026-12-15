@@ -210,7 +210,14 @@ payments and backup stay open.
   activation code format (`DCS-<payload>.<Ed25519 signature>`, payload = device | expiry | plan).
 - `src/core/license.js` — service: trusted clock (never goes back), stored code re-verified on every start,
   `guard()` used by `store.js` (locked tables throw), `gate()` used by the sync engine (asks the server).
-- `src/features/subscribe/` — status, plans, WhatsApp request with the device code, paste-the-code activation.
+- `src/features/subscribe/` — status, plans, **pay with Jawwal Pay** (activates at once), and behind «وسيلة دفع
+  أخرى، أو التفعيل عبر الدعم الفني»: WhatsApp request with the device code and paste-the-code activation.
+- `src/core/pay.js` — Jawwal Pay: wallet number → SMS code → active. The app calls MakeFlow's payment endpoint
+  (`https://makeflow.tech/apps/pay/?app=cashier`; `pay/index.php` and `supabase/pay.sql` live in the **daftara**
+  repository, with the gateway keys and the prices). A paid payment returns a signed `DCS-` code, verified here
+  like any other, and a shop that has synced is also extended on the server. The button shows only when the
+  endpoint says it is on; never in the `play` flavor. A started payment is remembered (`pay:pending`) and applied
+  at the next open if the app was closed. `node scripts/pay-e2e.mjs` drives the screen in a real browser.
 - Why editing the code no longer unlocks it (the Daftara crack):
   1. Activation codes are **signed by MakeFlow's private key** for one device; the app only holds the public key.
   2. `Integrity.java` compares the installed APK's signing certificate with the one recorded at build time

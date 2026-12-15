@@ -69,6 +69,11 @@ const closingOn = async () => {
   const { app } = await import('/src/core/app.js');
   if (!(await app.accounting.closings()).length) await app.accounting.closeYear(`${new Date().getFullYear() - 1}-12-31`);
 };
+// الاشتراك: الصورة بزر «ادفع بجوال باي» ظاهرًا، أيًّا كان رد الوسيط ساعة التصوير
+const payOn = () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (u, o) => (String(u).startsWith('https://makeflow.tech/apps/pay/') ? Promise.resolve(new Response('{"ok":true,"on":true}')) : real(u, o));
+};
 const SHOTS = [
   { name: 'home', path: '/' }, { name: 'more', path: '/more' },
   { name: 'sale', path: '/sale', before: cart },
@@ -85,7 +90,7 @@ const SHOTS = [
   { name: 'transfer', path: '/inventory/transfer?from={warehouse}' },
   { name: 'cash', path: '/cash' }, { name: 'expenses', path: '/expenses' }, { name: 'payroll', path: '/payroll' },
   { name: 'reports', path: '/reports' }, { name: 'daily', path: '/reports/daily', wait: 1500 },
-  { name: 'staff', path: '/settings/staff' }, { name: 'chat', path: '/chat' }, { name: 'subscribe', path: '/subscribe' },
+  { name: 'staff', path: '/settings/staff' }, { name: 'chat', path: '/chat' }, { name: 'subscribe', path: '/subscribe', before: payOn },
   { name: 'settings', path: '/settings' }, { name: 'shop', path: '/settings/shop' }, { name: 'features', path: '/settings/features' },
   { name: 'currencies', path: '/settings/currencies' }, { name: 'payments', path: '/settings/payments' }, { name: 'printer', path: '/settings/printer' },
   { name: 'scale', path: '/settings/scale' }, { name: 'appearance', path: '/settings/appearance' }, { name: 'about', path: '/settings/about' },
