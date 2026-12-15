@@ -39,7 +39,8 @@ export function weekdayName(day) {
  *   today, yesterday, lastWeek   نتائج buildReport لكل يوم
  *   week       buildReport لآخر 7 أيام (byDay)
  *   invoices   فواتير اليوم (للساعات)
- *   extra      { offersSaved, newDebt, collected, expenses, soon: [{name,daysLeft}], dues: [{name, amount, days}], debts, staffName }
+ *   extra      { offersSaved, newDebt, collected, expenses, soon: [{name,daysLeft}], dues: [{name, amount, days}], debts, staffName,
+ *                agenda: [{ title, sub, tone }] (ما ينتظرك غدًا — domain/agenda.js؛ حين يوجد يغني عن جملتي soon و dues) }
  */
 export function dailyDigest({ day, today, yesterday, lastWeek, week, invoices = [], extra = {} }, { currency = 'ILS', showProfit = true } = {}) {
   const m = (v) => formatMoney(v, currency);
@@ -85,8 +86,9 @@ export function dailyDigest({ day, today, yesterday, lastWeek, week, invoices = 
   if (extra.offersSaved) notes.push({ tone: 'info', text: `الخصومات والعروض: ${m(extra.offersSaved)} اليوم.` });
   if (extra.newDebt) notes.push({ tone: 'warn', text: `بيع بالآجل اليوم: ${m(extra.newDebt)}${extra.collected ? `، واستلمت من الديون ${m(extra.collected)}` : ''}.` });
   else if (extra.collected) notes.push({ tone: 'up', text: `استلمت من ديون الزبائن ${m(extra.collected)}.` });
-  if (extra.soon && extra.soon.length) notes.push({ tone: 'warn', text: `${extra.soon.length} صنف يخلص خلال أسبوع: ${extra.soon.slice(0, 3).map((s) => s.name).join('، ')}${extra.soon.length > 3 ? '…' : ''}.` });
-  if (extra.dues && extra.dues.length) notes.push({ tone: 'warn', text: `دفعات للتجار خلال 3 أيام: ${extra.dues.map((d) => `${d.name} ${m(d.amount)}`).slice(0, 3).join('، ')}.` });
+  const agenda = Array.isArray(extra.agenda) ? extra.agenda : null;
+  if (!agenda && extra.soon && extra.soon.length) notes.push({ tone: 'warn', text: `${extra.soon.length} صنف يخلص خلال أسبوع: ${extra.soon.slice(0, 3).map((s) => s.name).join('، ')}${extra.soon.length > 3 ? '…' : ''}.` });
+  if (!agenda && extra.dues && extra.dues.length) notes.push({ tone: 'warn', text: `دفعات للتجار خلال 3 أيام: ${extra.dues.map((d) => `${d.name} ${m(d.amount)}`).slice(0, 3).join('، ')}.` });
 
   return {
     day, weekday: weekdayName(day), kpis, hours, bestHour, days, top,
@@ -94,6 +96,36 @@ export function dailyDigest({ day, today, yesterday, lastWeek, week, invoices = 
     categories: today.byCategory.slice(0, 6),
     staff: extra.staffName && today.byStaff && today.byStaff.some((x) => x.id) ? today.byStaff.map((x) => ({ name: extra.staffName(x.id), sales: x.sales, count: x.count })) : [],
     returns: today.returnsTotal, purchases: today.purchasesTotal,
-    notes,
+    notes, agenda: agenda || [], hasAgenda: !!agenda,
+    debt: { newDebt: extra.newDebt || 0, collected: extra.collected || 0 },
   };
+}
+
+const arrow = (p) => (p === null || p === undefined ? '' : p > 0 ? ` (▲ ${p}% عن أمس)` : p < 0 ? ` (▼ ${-p}% عن أمس)` : ' (مثل أمس)');
+
+/**
+ * ملخص المساء نصًا قصيرًا لواتساب صاحب المحل: الأرقام المهمة، أبرز ما حدث، وما ينتظره غدًا.
+ * d: نتيجة dailyDigest. يرجع نصًا جاهزًا للإرسال.
+ */
+export function eveningText(d, { shopName = '', currency = 'ILS', limit = 6 } = {}) {
+  const m = (v) => formatMoney(v, currency);
+  const date = d.day.split('-').reverse().slice(0, 2).join('/');
+  const out = [`📊 ملخص ${shopName ? `${shopName} — ` : ''}${d.weekday} ${date}`, ''];
+  const k = Object.fromEntries(d.kpis.map((x) => [x.label, x]));
+  const sales = k['صافي المبيعات'];
+  if (sales) out.push(`💰 المبيعات: ${sales.value}${arrow(sales.vsYesterday)}`);
+  if (k['الربح']) out.push(`📈 الربح: ${k['الربح'].value}${arrow(k['الربح'].vsYesterday)}`);
+  if (k['عدد الفواتير']) out.push(`🧾 الفواتير: ${k['عدد الفواتير'].value} · متوسط الفاتورة ${k['متوسط الفاتورة'].value}`);
+  if (d.top[0]) out.push(`⭐ الأكثر مبيعًا: ${d.top[0].name} (${m(d.top[0].amount)})`);
+  if (d.hours[d.bestHour] > 0) out.push(`⏰ أقوى ساعة: ${hourLabel(d.bestHour)}`);
+  if (d.debt.newDebt) out.push(`📒 آجل اليوم: ${m(d.debt.newDebt)}${d.debt.collected ? ` · استلمت من الديون ${m(d.debt.collected)}` : ''}`);
+  else if (d.debt.collected) out.push(`📒 استلمت من الديون: ${m(d.debt.collected)}`);
+  if (d.returns) out.push(`↩️ المرتجع: ${m(d.returns)}`);
+  if (d.agenda.length) {
+    out.push('', '🗓 غدًا ينتظرك:');
+    for (const x of d.agenda.slice(0, limit)) out.push(`• ${x.title}${x.sub ? ` — ${x.sub}` : ''}`);
+    if (d.agenda.length > limit) out.push(`• و${d.agenda.length - limit} غيرها في التطبيق`);
+  } else if (d.hasAgenda) out.push('', '🗓 لا مواعيد تنتظرك غدًا ✓');
+  out.push('', '— دفترة كاشير');
+  return out.join('\n');
 }

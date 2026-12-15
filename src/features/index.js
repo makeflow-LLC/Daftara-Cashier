@@ -13,6 +13,8 @@ import { renderInvoices } from './invoices/history.js';
 import { renderCash } from './cash/cash.js';
 import { renderReports } from './reports/reports.js';
 import { renderDailyReport } from './reports/daily.js';
+import { renderHealth } from './reports/health.js';
+import { renderAsk } from './ask/ask.js';
 import { renderTools, renderImport, renderPrices, renderLabels } from './tools/tools.js';
 import { renderMigrate } from './tools/migrate.js';
 import { renderInventory } from './inventory/hub.js';
@@ -99,6 +101,8 @@ export const MODULES = [
     routes: [
       { path: '/reports', perm: 'reports', tab: 'settings', chrome: false, render: renderReports },
       { path: '/reports/daily', perm: 'reports', tab: 'settings', chrome: false, render: renderDailyReport },
+      { path: '/reports/health', perm: 'reports', tab: 'settings', chrome: false, render: renderHealth },
+      { path: '/ask', perm: 'reports', tab: 'settings', chrome: false, render: renderAsk },
     ],
   },
   {

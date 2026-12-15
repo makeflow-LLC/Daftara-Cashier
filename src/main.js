@@ -10,7 +10,8 @@ import { closeTopSheet, closeAllSheets, toast } from './ui/overlay.js';
 import { closeScanner } from './ui/scanner.js';
 import { startPwa } from './core/pwa.js';
 import { appLock } from './features/shell/lock.js';
-import { watchDailyReport } from './features/reports/daily.js';
+import { watchDailyReport, dailySettings } from './features/reports/daily.js';
+import { createNotifier } from './core/notify.js';
 import { updates } from './core/updates.js';
 import { setHelpButton } from './ui/components.js';
 import { pageHelpButton } from './features/help/sheet.js';
@@ -57,6 +58,8 @@ async function start() {
   if (app.ctx.shopId) app.payroll.start(); // رواتب الموظفين: تذكير بما حان موعده
   app.chat.start(); // رسالة أو تعميم جديد من جهاز آخر
   app.raff.start(); // متجر رفّ: نشر الأصناف وتوفّرها، والطلبات الجديدة
+  app.notify = createNotifier(app, { navigate, toast, dailySettings });
+  if (app.ctx.shopId) app.notify.start(); // تنبيهات تصل والتطبيق مغلق: مواعيد الصباح وملخص المساء
   watchDailyReport(); // «📊 تقرير اليوم جاهز» في الساعة التي يختارها صاحب المحل
   updates.start(); // «تحديث جديد متوفر» حين يُنشر إصدار أحدث
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTopSheet(); });

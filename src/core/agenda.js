@@ -1,0 +1,32 @@
+// يجمع مصادر «ما ينتظرك» مرة واحدة حسب صلاحيات من يستعمل الجهاز، ثم يحسب منها أي يوم (domain/agenda.js).
+import { agendaFor } from '../domain/agenda.js';
+
+export function createAgenda(app) {
+  const a = {
+    /** المصادر الخام: ما لا يحق للمستخدم رؤيته يبقى فارغًا. */
+    async sources({ stock = true } = {}) {
+      if (!app.shop) return {};
+      const purchases = app.can('purchases');
+      const [plans, orders, cheques, payroll, suppliers, assistant, alerts] = await Promise.all([
+        app.feature('installments') && app.can('see_debts') ? app.installments.list() : [],
+        app.feature('orders') ? app.orders.list() : [],
+        app.feature('accounting') && app.can('cash') ? app.accounting.cheques() : [],
+        app.payroll.allowed() && app.payroll.employees().length ? app.expenses.all().then((expenses) => ({ employees: app.payroll.employees(), expenses })) : null,
+        purchases ? app.inventory.suppliers() : [],
+        stock && purchases ? app.inventory.assistant() : null,
+        stock ? app.inventory.alerts({ expiry: app.feature('expiry') }) : null,
+      ]);
+      return {
+        plans: plans.filter((r) => r.progress.status === 'active').map((r) => ({ plan: r.plan, customer: r.customer, paid: r.progress.paid })),
+        orders, cheques, payroll, suppliers, supplierDues: app.shop?.settings?.supplierDues,
+        soon: assistant ? assistant.soon : [], alerts,
+      };
+    },
+    /** قائمة يوم واحد. */
+    async on(day, { stock = true, perGroup = Infinity, sources = null } = {}) {
+      const src = sources || (await a.sources({ stock }));
+      return agendaFor(src, day, { currency: app.shop?.base_currency || 'ILS', stock, perGroup });
+    },
+  };
+  return a;
+}

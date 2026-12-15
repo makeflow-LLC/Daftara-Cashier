@@ -1571,3 +1571,43 @@ select.input{appearance:auto;min-height:48px}
 
 /* إقفال السنة المالية */
 .closing-copy { margin: 12px 4px 6px; }
+
+/* التنبيهات: لافتة الرئيسية وبطاقة الإعداد */
+.notify-banner{background:var(--brand-100);border-color:var(--brand-200);color:var(--brand-700);flex-wrap:wrap}
+.notify-actions{display:flex;gap:var(--space-2);align-items:center}
+.notify-perm{display:flex;flex-direction:column;gap:var(--space-2);margin-top:var(--space-3);padding:var(--space-3);border-radius:var(--radius-lg);background:var(--warn-100);color:var(--warn-800)}
+
+/* صحة المحل */
+.hc-table{padding:0}
+.hc-row{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);padding:12px var(--space-3);border-bottom:1px solid var(--color-hairline)}
+.hc-row:last-child{border-bottom:0}
+.hc-label{display:flex;flex-direction:column;gap:2px}
+.hc-val{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-weight:700;white-space:nowrap}
+.hc-pct{font-weight:700;font-size:14px;direction:ltr;text-align:right}
+.hc-pct.up{color:var(--brand-700)}
+.hc-pct.down{color:var(--danger-700)}
+.hc-sub{font-weight:700;margin-bottom:var(--space-2)}
+.hc-bars{height:130px}
+.bar.bar-soft{background:var(--brand-200)}
+
+/* اسأل دفترة */
+.ask-page{padding-bottom:140px}
+.ask-intro{display:flex;gap:var(--space-3);align-items:center;margin-bottom:var(--space-3)}
+.ask-badge{flex:none;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--brand-100);color:var(--brand-700)}
+.ask-examples{margin-bottom:var(--space-4)}
+.ask-examples .chip{min-height:40px;font-size:14.5px;font-weight:600}
+.ask-log{display:flex;flex-direction:column;gap:var(--space-3)}
+.ask-q{align-self:flex-start;max-width:85%;padding:10px 14px;border-radius:18px 18px 18px 4px;background:var(--brand);color:#fff;font-weight:600}
+.ask-a{align-self:stretch;padding:var(--space-3);border-radius:var(--radius-lg);background:var(--color-card);box-shadow:var(--shadow-sm)}
+.ask-text{margin:0;font-size:17px;line-height:1.7}
+.ask-rows{margin-top:var(--space-3)}
+.ask-actions{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-top:var(--space-2)}
+.ask-voice{margin-top:var(--space-3)}
+.ask-bar{position:fixed;bottom:0;left:0;right:0;z-index:20;display:flex;gap:var(--space-2);align-items:flex-end;padding:var(--space-2) var(--space-3);padding-bottom:calc(var(--space-2) + var(--sab));background:var(--color-card);box-shadow:0 -4px 14px rgba(45,43,43,.1)}
+.ask-input{flex:1;resize:none;min-height:48px;max-height:120px;line-height:1.5}
+.ask-send,.ask-mic{flex:none;width:52px;height:48px;padding:0}
+.ask-mic.on{background:var(--danger-100);color:var(--danger-700)}
+.ask-hint{margin:var(--space-3) 0 0}
+.row input[type=time]{flex:none;width:auto;max-width:170px}
+.ask-home{display:flex;align-items:center;gap:var(--space-3);width:100%;margin-top:var(--space-4);padding:var(--space-3);text-align:right;border-radius:var(--radius-lg);background:var(--color-card);border:2px solid var(--brand-200);color:var(--brand-700);box-shadow:var(--shadow-sm)}
+.ask-home .row-main span{font-size:13.5px;color:var(--color-muted)}

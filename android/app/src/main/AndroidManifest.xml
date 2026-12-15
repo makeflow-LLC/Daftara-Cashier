@@ -56,6 +56,8 @@
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
     </queries>
+    <!-- التنبيهات المجدولة (مواعيد الصباح وملخص المساء) تصل في وقتها تقريبًا: لا نطلب إذن المنبّه الدقيق -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
     <!-- لا إعلانات ولا معرّف إعلاني -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 </manifest>

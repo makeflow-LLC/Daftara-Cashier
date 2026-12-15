@@ -37,6 +37,7 @@ export function renderMore(el) {
     h('h2', { class: 'section-title' }, 'إدارة المحل'),
     h('div', { class: 'hub' },
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
+      tile('bulb', 'اسأل دفترة', 'violet', go('/ask'), can('reports')),
       tile('receipt', 'الفواتير', 'blue', go('/invoices')),
       ordersTile,
       quotesTile,
