@@ -33,6 +33,8 @@ import { renderTrial, renderLedger, renderJournal, renderStatements } from './ac
 import { renderCenters } from './accounting/centers.js';
 import { renderClosing } from './accounting/closing.js';
 import { renderOrders } from './orders/orders.js';
+import { renderQuotes } from './quotes/quotes.js';
+import { renderInstallments } from './installments/installments.js';
 import { renderTaxSettings, renderTaxReport } from './accounting/tax.js';
 import { renderMore } from './more/more.js';
 import { renderHelp, renderHelpTopic } from './help/help.js';
@@ -126,6 +128,10 @@ export const MODULES = [
   },
   // دفتر الطلبيات: يراه الجميع، والكتابة (طلبية جديدة، دفعة، تسليم) لمن يبيع
   { id: 'orders', routes: [{ path: '/orders', tab: 'settings', chrome: false, render: renderOrders }] },
+  // عروض الأسعار: لمن يبيع (تُحفظ من شاشة البيع وتُحوَّل فاتورة فيها)
+  { id: 'quotes', routes: [{ path: '/quotes', perm: 'sell', tab: 'settings', chrome: false, render: renderQuotes }] },
+  // التقسيط: لمن يرى الديون؛ إنشاء الخطط وإلغاؤها لمن يبيع بالآجل (تتحقق الشاشة)
+  { id: 'installments', routes: [{ path: '/installments', perm: 'see_debts', tab: 'customers', chrome: false, render: renderInstallments }] },
   {
     // متجر رفّ: الربط والنشر (من له الإعدادات)، والطلبات (من يبيع)
     id: 'raff',

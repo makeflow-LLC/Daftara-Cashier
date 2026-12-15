@@ -48,5 +48,7 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(4).stores({ vouchers: 'id, type, voucher_at', cheques: 'id, due_date, status' });
   // 5: دفتر الطلبيات
   db.version(5).stores({ orders: 'id, status, due_date' });
+  // 6: عروض الأسعار وخطط التقسيط
+  db.version(6).stores({ quotes: 'id, status, valid_until', installment_plans: 'id, customer_id, status' });
   return db;
 }

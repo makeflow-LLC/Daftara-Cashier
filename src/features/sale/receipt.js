@@ -107,6 +107,21 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
     'فاتورة قديمة أُدخلت في ', num(dateTimeText(back.entered)), app.staff ? ` — ${staffName(app.staff, back.user_id)}` : '', ' · لم تُنقص المخزون ولم تدخل درج يومها') : null;
   // زر الطباعة: يظهر حين تكون الطابعة جاهزة (بلوتوث مختارة، أو حاسوب/متصفح)
   const printBtn = (await printer.ready()) ? h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'اطبع', onclick: () => printReceipt(invoiceId) }, icon('printer', 22)) : null;
+  // بيع آجل لزبون: «قسّطه» يفتح خطة تقسيط بالمبلغ الآجل من هذه الفاتورة (ما لم تُقسَّط بعد)
+  let creditLeft = 0;
+  if (invoice.type === 'sale' && invoice.status !== 'void' && invoice.customer_id && app.feature('installments') && app.can('credit')) {
+    const [entries, plans] = await Promise.all([
+      app.db.customer_entries.where('customer_id').equals(invoice.customer_id).toArray(),
+      app.db.installment_plans.where('customer_id').equals(invoice.customer_id).toArray(),
+    ]);
+    if (!plans.some((p) => !p.deleted && p.invoice_id === invoiceId)) creditLeft = entries.filter((e) => e.invoice_id === invoiceId).reduce((a, e) => a + e.amount, 0);
+  }
+  const planBtn = (close) => (creditLeft > 0 ? button(`قسّط المبلغ الآجل (${formatMoney(creditLeft, invoice.currency || app.shop?.base_currency || 'ILS')})`, { kind: 'outline', block: true, icon: 'calendar', onclick: async () => {
+    close();
+    const { planForm } = await import('../installments/installments.js');
+    const c = await app.db.customers.get(invoice.customer_id);
+    planForm({ customer: { id: c.id, name: c.name }, amount: creditLeft, invoiceId });
+  } }) : null);
   const done = (close) => { const b = button(doneLabel, { block: true, size: 'lg', icon: doneIcon, onclick: close }); if (isWide()) setTimeout(() => b.focus(), 220); return b; }; // الحاسوب: Enter يكمل
   return openSheet((close) => h('div', null, receiptElement(model, logoUrl), infoLine, backLine,
     h('div', { class: 'rc-actions' },
@@ -115,6 +130,7 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
         printBtn,
         h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'خيارات الإرسال', onclick: () => moreShareOptions(invoiceId) }, icon('more', 22))),
       done(close),
+      planBtn(close),
       invoice.type === 'purchase' && invoice.status !== 'void' && app.can('purchases') ? button('أعِد بضاعة للتاجر (مرتجع)', { kind: 'outline', block: true, icon: 'undo', onclick: () => { close(); navigate(`/inventory/purchase-return?id=${invoiceId}`); } }) : null,
       canManage ? h('div', { class: 'rc-manage' },
         button('عدّل الفاتورة', { kind: 'outline', icon: 'edit', onclick: () => { close(); navigate(`/sale?edit=${invoiceId}`); } }),

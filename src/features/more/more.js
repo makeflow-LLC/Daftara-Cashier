@@ -23,6 +23,9 @@ export function renderMore(el) {
   // دفتر الطلبيات: الشارة بعدد الجاهزة للتسليم
   const ordersTile = tile('clipboard', 'دفتر الطلبيات', 'teal', go('/orders'), app.feature('orders'));
   if (ordersTile) app.orders.list().then((list) => { const n = list.filter((o) => o.status === 'ready').length; if (n) ordersTile.append(h('span', { class: 'badge' }, String(n))); });
+  const quotesTile = tile('receipt', 'عروض الأسعار', 'blue', go('/quotes'), app.feature('quotes') && can('sell'));
+  const plansTile = tile('calendar', 'التقسيط', 'pink', go('/installments'), app.feature('installments') && can('see_debts'));
+  if (plansTile) app.installments.list().then((rows) => { const n = rows.filter((r) => r.progress.status === 'active' && r.progress.lateCount).length; if (n) plansTile.append(h('span', { class: 'badge' }, String(n))); });
   const shopCard = h('button', { class: 'shop-card', type: 'button', onclick: go('/settings/shop') },
     h('span', { class: 'shop-logo' }, (app.shop?.name || '؟').trim().charAt(0)),
     h('span', { class: 'row-main' }, h('span', { class: 'shop-name' }, app.shop?.name || ''), h('span', { class: 'shop-sub' }, SHOP_TYPES[app.shop?.shop_type]?.name || '')),
@@ -36,6 +39,8 @@ export function renderMore(el) {
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
       tile('receipt', 'الفواتير', 'blue', go('/invoices')),
       ordersTile,
+      quotesTile,
+      plansTile,
       tile('cash', 'الصندوق', 'amber', go('/cash'), can('cash')),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),

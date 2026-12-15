@@ -32,6 +32,9 @@ import { createPayroll } from './payroll.js';
 import { createChat } from './chat.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
 import { createOrderRepo } from '../features/orders/repo.js';
+import { createQuoteRepo } from '../features/quotes/repo.js';
+import { createInstallmentRepo } from '../features/installments/repo.js';
+import { localDay } from '../domain/offers.js';
 import { createMigrateRepo } from '../features/tools/migrate-repo.js';
 import { createRaff } from './raff.js';
 
@@ -146,6 +149,9 @@ export const app = {
       inventory: app.inventory, customers: app.customers,
     });
     app.orders = createOrderRepo({ ...deps, clock });
+    const base = () => app.shop?.base_currency || 'ILS';
+    app.quotes = createQuoteRepo({ ...deps, clock, today: () => localDay(), getCurrency: base, getRates: () => app.shop?.settings?.rates || {} });
+    app.installments = createInstallmentRepo({ ...deps, clock, today: () => localDay(), customers: app.customers, getCurrency: base });
     if (app.ctx.shopId) await app.loadShop();
     // مفتاح الترخيص على الويب مشتق من رقم الجهاز؛ إن تغيّر الرقم (الدخول بحساب مكان محل تجريبي) يبقى المفتاح القديم
     const deviceKey = app.info.deviceKey || await app.meta.get('deviceKey');

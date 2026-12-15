@@ -47,7 +47,7 @@ export const TABLES = [
     amount_currency: null, rate: null, note: null, device_id: null, created_by: null, number: null, ...APPEND } },
   { name: 'customer_entries', remote: 'cashier_customer_entries', mode: 'append', columns: {
     id: null, shop_id: null, customer_id: null, type: 'adjustment', amount: 0, invoice_id: null, payment_id: null,
-    note: null, device_id: null, created_by: null, ...APPEND } },
+    note: null, plan_id: null, device_id: null, created_by: null, ...APPEND } },
   { name: 'supplier_entries', remote: 'cashier_supplier_entries', mode: 'append', columns: {
     id: null, shop_id: null, supplier_id: null, type: 'adjustment', amount: 0, invoice_id: null, payment_id: null,
     note: null, device_id: null, created_by: null, ...APPEND } },
@@ -83,6 +83,15 @@ export const TABLES = [
     id: null, shop_id: null, number: '', seq: 0, status: 'new', status_at: null, customer_id: null, customer_name: null,
     phone: null, address: null, channel: null, title: null, details: null, due_date: null, delivery: 'pickup', total: 0,
     deposits: [], invoice_id: null, note: null, device_id: null, created_by: null, ...LWW } },
+  // عروض الأسعار: سلة بأسعارها للزبون قبل أن يقرر؛ تصير فاتورة بيع (invoice_id) أو تنتهي مدتها
+  { name: 'quotes', remote: 'cashier_quotes', mode: 'lww', columns: {
+    id: null, shop_id: null, number: '', seq: 0, status: 'open', status_at: null, customer_id: null, customer_name: null, phone: null,
+    lines: [], discount: null, subtotal: 0, discount_total: 0, tax: 0, total: 0, valid_until: null, invoice_id: null, note: null,
+    device_id: null, created_by: null, ...LWW } },
+  // التقسيط: جدول مواعيد فوق دين الزبون؛ الدفعة عن الخطة قيد زبون يحمل plan_id
+  { name: 'installment_plans', remote: 'cashier_installment_plans', mode: 'lww', columns: {
+    id: null, shop_id: null, number: '', seq: 0, customer_id: null, invoice_id: null, total: 0, count: 0, period: 'month', first_due: null,
+    schedule: [], status: 'active', status_at: null, note: null, device_id: null, created_by: null, ...LWW } },
 ];
 
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.name, t]));
