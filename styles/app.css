@@ -277,7 +277,9 @@ body.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 36px + var(--sab))}
   border-radius:var(--radius-md);background:#262624;color:#fff;box-shadow:var(--shadow-lg);
   transform:translateY(20px);opacity:0;pointer-events:none;transition:transform .2s ease,opacity .2s ease;
 }
-.toast.show{transform:none;opacity:1;pointer-events:auto}
+/* الرسالة لا تحجب الزر الذي تحتها؛ وحده «تراجع» يُضغط */
+.toast.show{transform:none;opacity:1}
+.toast.show .toast-undo{pointer-events:auto}
 .toast-msg{flex:1;font-weight:600}
 .toast-ok .ic{color:#7fe0b3}
 .toast-error{background:var(--danger-700)}
