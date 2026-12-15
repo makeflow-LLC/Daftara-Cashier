@@ -52,8 +52,6 @@ export function renderHome(el) {
       raffBanner(),
       reminderBanner(),
       dailyBox,
-      notifyBanner(),
-      askBar(),
       accountBanner(),
       stats,
       goalBox,
@@ -66,6 +64,9 @@ export function renderHome(el) {
       // استلام أي مبلغ من أي مشترٍ بالمحفظة (غير مرتبط بزبون). بلا رقم محفظة: الشاشة تقود إلى الإعدادات
       app.can('sell') ? h('button', { class: 'wallet-btn', type: 'button', onclick: () => navigate('/wallet') },
         icon('wallet', 26), h('span', { class: 'row-main' }, h('strong', null, 'استلام بالمحفظة (QR)'), h('span', null, 'جوال باي وبال باي: الزبون يمسح الرمز ويحوّل')), icon('chevron', 20)) : null,
+      // بعد أزرار العمل اليومي حتى لا تدفعها خارج الشاشة
+      notifyBanner(),
+      askBar(),
       guide,
       section('تنبيهات', alerts),
       h('button', { class: 'beta-banner', type: 'button', onclick: () => openFeedback('note') },
