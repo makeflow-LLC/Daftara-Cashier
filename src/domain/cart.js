@@ -5,20 +5,26 @@ import { lineAmount, packToBase, QTY_SCALE } from './units.js';
 import { signedQty, knownCost } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
 import { taxOn, returnTax } from './tax.js';
+import { wholesaleOf } from './wholesale.js';
 
 // ---------- السطور ----------
 /**
  * سطر سلة من صنف (وعبوة اختيارية):
  *   factor     كم وحدة أساسية في الوحدة المباعة (بالألف): قطعة = 1000، كرتونة 24 = 24000
  *   unit_price سعر الوحدة المباعة، unit_cost تكلفتها (من متوسط التكلفة × factor)
+ *   prices     { retail, wholesale } سعرا الوحدة المباعة: السلة تتحول بينهما (domain/wholesale.js)
+ *   wholesale  true = السطر بسعر الجملة الآن
+ * tier: 'wholesale' = فاتورة جملة: السطر بسعر جملته إن كان له سعر جملة، وإلا بسعر المفرق.
  */
-export function makeLine(product, { pack = null, qty = QTY_SCALE, avgCost = null, key = null } = {}) {
+export function makeLine(product, { pack = null, qty = QTY_SCALE, avgCost = null, key = null, tier = 'retail' } = {}) {
   const factor = pack ? pack.factor : QTY_SCALE;
   // متوسط التكلفة صفر = غير معروف (صنف بِيع قبل تسجيل بضاعته): نأخذ تكلفة بطاقة الصنف
   const baseCost = knownCost(avgCost, product.cost_price);
   const unitPrice = pack
     ? (Number.isSafeInteger(pack.sell_price) ? pack.sell_price : lineAmount(product.sell_price, factor))
     : product.sell_price;
+  const wholesale = wholesaleOf(product, pack);
+  const useWholesale = tier === 'wholesale' && wholesale !== null;
   return {
     key: key || `${product.id}:${pack ? pack.id : ''}`,
     product_id: product.id,
@@ -27,9 +33,11 @@ export function makeLine(product, { pack = null, qty = QTY_SCALE, avgCost = null
     unit: pack ? pack.name : product.unit,
     factor,
     qty,
-    unit_price: unitPrice,
+    unit_price: useWholesale ? wholesale : unitPrice,
     unit_cost: lineAmount(baseCost, factor),
     discount: 0,
+    prices: { retail: unitPrice, wholesale },
+    wholesale: useWholesale,
   };
 }
 

@@ -407,6 +407,22 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - **Cancelling** with a deposit: refund (payment voucher from the account it entered) or keep (journal voucher
   `deposits` → `other_income`).
 
+## Wholesale price, credit limit, debt aging (1.25.0)
+
+- **Wholesale price** — feature flag `wholesale` (on by default for grocery and «other»). `products.wholesale_price`
+  and `product_units.wholesale_price` (nullable, migration `0015`). `src/domain/wholesale.js` is pure: a pack without
+  its own wholesale price uses the piece price × factor. `makeLine(..., { tier })` gives each cart line both prices
+  (`prices: { retail, wholesale }`) so the sale screen switches a whole invoice with `repriceLines` without reading
+  products again; a line whose price was typed (`:custom`) and scale-label lines never change. Offers skip wholesale
+  lines. Wholesale customers are `shop.settings.wholesaleCustomers[id] = true`; choosing one makes the invoice wholesale.
+- **Credit limit** — `customers.credit_limit` (already on the server; null = no limit, 0 = no credit). `creditCheck` in
+  `domain/ledger.js`; `src/features/customers/limit.js` `creditGate` runs before a credit sale and a manual debt. Going
+  over needs the permission `over_limit` (manager role) or that person's PIN, and is written to `audit_log`
+  (`credit_over_limit`).
+- **Debt aging** — `/customers/aging` (`src/features/customers/aging.js`). `agingOf` settles payments, returns and
+  discounts against the oldest debts first (FIFO); what is left is bucketed 0–30 / 31–60 / 61–90 / 90+ days.
+  Export (PDF/Excel) through `agingSections`.
+
 ## Windows (desktop) and releases
 
 - `desktop/` — Electron wrapper (same `www`, flavor `desktop`): pages served from `app://cashier` (ES modules,
@@ -472,6 +488,7 @@ a web activation code still match. A 23505 is reported as "phone taken" only whe
    (1.10.0 adds `0011_tax_cost_centers.sql`: invoice tax and cost centres reach the server only after this is run; the app re-sends them by itself.)
    (1.22.0 adds `0013_invoice_contact.sql`: the delivery phone and address on a sale invoice reach the server only after this is run; the app re-sends them by itself.)
    (1.23.0 adds `0014_orders.sql`: the orders book syncs only after this is run; until then orders wait in the outbox.)
+   (1.25.0 adds `0015_wholesale_price.sql`: wholesale prices reach the server only after this is run; the app re-sends them by itself.)
 2. Auth settings: enable **anonymous sign-ins** (`GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`).
 3. GitHub → Settings → Secrets and variables → Actions: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
    Without them the app builds and works fully on the device, with sync off.

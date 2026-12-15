@@ -97,8 +97,8 @@ export function productInBase(product, { base = DEFAULT_CURRENCY, rates = {}, pa
   if (!Number.isSafeInteger(rate) || rate <= 0) return { error: `«${product.name}» مسعّر بالـ${c.name}: اكتب سعر صرفه أولًا (الإعدادات ← العملات وأسعار الصرف)` };
   const conv = (v) => (Number.isSafeInteger(v) ? convertToBase(v, cur, rate, base) : v);
   return {
-    product: { ...product, currency: base, sell_price: conv(product.sell_price), cost_price: conv(product.cost_price), price_currency: cur },
-    pack: pack ? { ...pack, sell_price: conv(pack.sell_price) } : pack,
+    product: { ...product, currency: base, sell_price: conv(product.sell_price), wholesale_price: conv(product.wholesale_price), cost_price: conv(product.cost_price), price_currency: cur },
+    pack: pack ? { ...pack, sell_price: conv(pack.sell_price), wholesale_price: conv(pack.wholesale_price) } : pack,
   };
 }
 

@@ -71,7 +71,8 @@ function matches(o, line, categoryOf) {
   return false;
 }
 
-const free = (l) => !(l.discount > 0) && !String(l.key || '').endsWith(':custom');
+// سطر بسعر الجملة سعرُه خاص أصلًا: لا عرض عليه (domain/wholesale.js)
+const free = (l) => !(l.discount > 0) && !l.wholesale && !String(l.key || '').endsWith(':custom');
 
 /**
  * lines: سطور السلة (خصمها اليدوي في discount). يرجع { lines, saved, applied }:

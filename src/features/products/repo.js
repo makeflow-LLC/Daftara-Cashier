@@ -165,7 +165,7 @@ export function createProductRepo({ db, store, getContext }) {
           for (const pk of packs) {
             const u = await w.put('product_units', {
               id: pk.id, product_id: p.id, name: pk.name.trim(), factor: pk.factor,
-              barcode: pk.barcode ? normalizeBarcode(pk.barcode) : null, sell_price: pk.sell_price ?? null, deleted: false,
+              barcode: pk.barcode ? normalizeBarcode(pk.barcode) : null, sell_price: pk.sell_price ?? null, wholesale_price: pk.wholesale_price ?? null, deleted: false,
             });
             keep.add(u.id);
           }

@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -136,6 +136,7 @@ create table if not exists public.cashier_products (
   unit          text not null default 'piece' check (unit in ('piece', 'meter', 'kg', 'gram', 'liter')),
   cost_price    bigint not null default 0,            -- تكلفة الوحدة الأساسية (أصغر وحدة عملة)
   sell_price    bigint not null default 0,
+  wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
   low_stock     bigint,                               -- حدّ التنبيه بالألف؛ null = الافتراضي
   track_expiry  boolean not null default false,
@@ -157,6 +158,7 @@ create table if not exists public.cashier_product_units (
   product_id uuid not null, name text not null,
   factor bigint not null check (factor > 0),
   barcode text, sell_price bigint,
+  wholesale_price bigint,                             -- سعر جملة العبوة كاملة؛ null = يُحسب من سعر جملة القطعة (0015)
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz
 );
@@ -1645,5 +1647,11 @@ begin
                     using (public.cashier_is_member(shop_id)) with check (public.cashier_can_write(shop_id))', t.tbl);
   end loop;
 end $$;
+
+-- ===== 0015_wholesale_price.sql =====
+-- سعر الجملة: سعر ثانٍ للصنف (للوحدة الأساسية) ولعبوته (للكرتونة كاملة)، يُباع به لزبائن الجملة.
+-- null = لا سعر جملة له، فيُباع بسعر المفرق حتى في فاتورة الجملة. لمن شغّل 0001 قبل إضافة العمودين. آمن لإعادة التشغيل.
+alter table public.cashier_products add column if not exists wholesale_price bigint;
+alter table public.cashier_product_units add column if not exists wholesale_price bigint;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

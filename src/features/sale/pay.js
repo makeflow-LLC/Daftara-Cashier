@@ -13,6 +13,7 @@ import { parseMoney, formatMoney, CURRENCIES, shopCurrencies, convertToBase, due
 import { formatDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
 import { pickCustomer } from '../customers/picker.js';
+import { limitLine } from '../customers/limit.js';
 
 const KIND_ICON = { cash: 'cash', transfer: 'wallet', credit: 'user' };
 // آخر تاريخ اختير لفاتورة قديمة: يُقترح عند «غيّر تاريخها» التالية (من يدخل دفترًا قديمًا يدخل فواتير متتالية)
@@ -47,6 +48,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
   let cust = customer;
+  let custInfo = null;    // حد دين الزبون المختار ومتاحه (يظهر تحت اسمه لمن يبيع بالآجل)
   let split = false;
   let rows = [];          // للتقسيم: [{name, p}]
   let busy = false;
@@ -176,7 +178,8 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         credit ? h('div', { class: 'rc-kv' }, h('span', null, order ? 'العربون المدفوع' : prior ? 'دفعه الزبون من قبل' : 'رصيد المرتجع'), money(-credit)) : null,
         credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? (order ? 'يدفع الزبون الباقي' : 'يدفع الزبون الفرق') : order ? 'مدفوعة كاملة — لا باقي' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
-          h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; paintMain(); } }, 'إزالة')) : nameField,
+          h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; paintMain(); } }, 'إزالة')) : nameField,
+        cust && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
         contactRow(paintMain),
         dateRow(paintMain),
         foreign.length && !credit ? curChips(paintMain) : null,
@@ -262,6 +265,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       );
     }
 
+    if (cust && app.can('credit')) app.customers.creditInfo(cust.id).then((i) => { custInfo = { ...i, id: cust.id }; if (!split && i.limited) paintMain(); });
     // البيع بالآجل لمن يملك صلاحيته فقط
     app.sales.paymentMethods().then((m) => { methods = m.filter((x) => x.kind !== 'credit' || app.can('credit')); if (!split) paintMain(); });
     paintMain();

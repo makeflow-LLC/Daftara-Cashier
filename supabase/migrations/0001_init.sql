@@ -131,6 +131,7 @@ create table if not exists public.cashier_products (
   unit          text not null default 'piece' check (unit in ('piece', 'meter', 'kg', 'gram', 'liter')),
   cost_price    bigint not null default 0,            -- تكلفة الوحدة الأساسية (أصغر وحدة عملة)
   sell_price    bigint not null default 0,
+  wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
   low_stock     bigint,                               -- حدّ التنبيه بالألف؛ null = الافتراضي
   track_expiry  boolean not null default false,
@@ -152,6 +153,7 @@ create table if not exists public.cashier_product_units (
   product_id uuid not null, name text not null,
   factor bigint not null check (factor > 0),
   barcode text, sell_price bigint,
+  wholesale_price bigint,                             -- سعر جملة العبوة كاملة؛ null = يُحسب من سعر جملة القطعة (0015)
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz
 );

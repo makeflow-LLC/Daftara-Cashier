@@ -25,6 +25,8 @@ import { showReceipt, printReceipt } from './receipt.js';
 import { unknownBarcode } from '../products/link.js';
 import { printer } from '../../core/printer.js';
 import { readPrefs } from '../settings/settings.js';
+import { wholesaleOf, repriceLines, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
+import { creditGate } from '../customers/limit.js';
 
 const PREF = 'cashier-sale-camera';
 
@@ -38,9 +40,12 @@ export function renderSale(el, params = {}) {
   // exchange: تبديل — { amount, number } رصيد مرتجع يُخصم مما يدفعه الزبون في هذه الفاتورة
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
   // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null });
+  // tier: 'wholesale' = فاتورة جملة (كل صنف بسعر جملته إن كان له). tierAuto: حوّلها اختيار زبون جملة (فتعود مفرقًا بإزالته)
+  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, tier: null, tierAuto: false });
   let cart = empty();
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null });
+  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto });
+  // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
+  const wholesaleOn = app.feature('wholesale');
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
   let byId = new Map();         // للعروض على التصنيفات
   let scanner = null;
@@ -95,7 +100,7 @@ export function renderSale(el, params = {}) {
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, tier: cart.tier, tierAuto: cart.tierAuto, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
   }
 
   // العروض تُحسب من جديد مع كل تغيير: السطور كما في السلة + خصم العرض (domain/offers.js)
@@ -123,7 +128,7 @@ export function renderSale(el, params = {}) {
       cart.order ? h('div', { class: 'cust-chip raff-chip' }, icon('clipboard', 16), h('span', null, 'تسليم طلبية ', num(String(cart.order.number))),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'فصل الطلبية عن السلة', onclick: () => { cart.order = null; changed(); toast('فُصلت الطلبية عن السلة — تبقى جارية في دفتر الطلبيات', { kind: 'info', ms: 3500 }); } }, icon('x', 16))) : null,
       cart.customer ? h('div', { class: 'cust-chip' }, icon('user', 16), h('span', null, cart.customer.name),
-        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الزبون', onclick: () => { cart.customer = null; customerDiscount(); changed(); } }, icon('x', 16))) : null,
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الزبون', onclick: () => { cart.customer = null; customerDiscount(); changed(); customerTier(); } }, icon('x', 16))) : null,
       !cart.customer && cart.name ? h('div', { class: 'cust-chip' }, icon('edit', 16), h('span', null, 'على الفاتورة: ', cart.name),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الاسم', onclick: () => { cart.name = null; changed(); } }, icon('x', 16))) : null,
       // فاتورة توصيل (سلة معلّقة أو فاتورة تُعدَّل): الجوال والعنوان ظاهران قبل الدفع
@@ -133,7 +138,8 @@ export function renderSale(el, params = {}) {
       // تبديل: رصيد المرتجع ظاهر حتى تُدفع الفاتورة (الإلغاء = رُدّ له المبلغ نقدًا كما في فاتورة المرتجع)
       cart.exchange ? h('div', { class: 'cust-chip exchange-chip' }, icon('swap', 16),
         h('span', null, 'تبديل: للزبون ', money(cart.exchange.amount), cart.exchange.number ? [' من المرتجع ', num(cart.exchange.number)] : null),
-        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null);
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
+      tierChip());
     fill(totalEl,
       h('div', { class: 'pt-main' }, money(t.total)),
       h('div', { class: 'pt-sub' },
@@ -147,12 +153,47 @@ export function renderSale(el, params = {}) {
     payLabel.textContent = cart.edit ? 'احفظ التعديل' : 'ادفع';
   }
 
+  // فاتورة الجملة: شريط ظاهر بما وفّره الزبون، و× يعيدها مفرقًا. وفاتورة مفرق فيها صنف له سعر جملة: زر يحوّلها
+  function tierChip() {
+    if (cart.tier === 'wholesale') {
+      const saved = wholesaleSaving(cart.lines);
+      return h('div', { class: 'cust-chip tier-chip' }, icon('box', 16),
+        h('span', null, 'فاتورة جملة', saved ? [' — وفّر ', num(formatMoney(saved, base))] : null),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'رجوع لسعر المفرق', onclick: () => { setTier(null); toast('عادت الفاتورة بسعر المفرق', { kind: 'info', ms: 2500 }); } }, icon('x', 16)));
+    }
+    if (!wholesaleOn || !app.can('discount') || cart.edit || !cart.lines.some((l) => l.prices && Number.isSafeInteger(l.prices.wholesale) && !String(l.key).endsWith(':custom'))) return null;
+    return h('button', { class: 'cust-chip tier-off', type: 'button', onclick: () => { setTier('wholesale'); feedback.tap(); } }, icon('box', 16), h('span', null, 'بِع بسعر الجملة'));
+  }
+
+  /** يحوّل الفاتورة جملة أو مفرقًا: سطور الأصناف تأخذ السعر المقابل (ما غيّر البائع سعره يبقى). */
+  function setTier(tier, auto = false) {
+    cart.tier = tier === 'wholesale' ? 'wholesale' : null;
+    cart.tierAuto = !!(cart.tier && auto);
+    cart.lines = repriceLines(cart.lines, cart.tier || 'retail');
+    changed();
+    paintQuick();
+  }
+
+  // زبون الجملة (من بطاقته): اختياره يحوّل الفاتورة جملة، وإزالته تعيدها مفرقًا إن كان هو من حوّلها
+  function customerTier() {
+    if (!wholesaleOn) return;
+    const w = !!cart.customer && isWholesaleCustomer(app.shop?.settings, cart.customer.id);
+    if (w && cart.tier !== 'wholesale') setTier('wholesale', true);
+    else if (!w && cart.tier === 'wholesale' && cart.tierAuto) setTier(null);
+  }
+
+  /** السعر الظاهر في البحث والأزرار: سعر الجملة في فاتورة الجملة إن كان للصنف سعر جملة. */
+  function shownPrice(p, pack = null) {
+    if (cart.tier === 'wholesale') { const w = wholesaleOf(p, pack); if (w !== null) return w; }
+    return pack ? pack.sell_price : p.sell_price;
+  }
+
   function lineRow(l, i) {
     const measured = unitOf(l.unit).measured && !l.unit_id;
     return h('div', { class: 'row cart-line' },
       h('button', { class: 'cl-main', type: 'button', onclick: () => editLine(i) },
         h('span', { class: 'row-title' }, l.name),
-        h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)),
+        h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)), l.wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : null,
           l.discount ? h('span', { class: 'cl-disc' }, ' − ', num(formatMoney(l.discount, base))) : null,
           l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null)),
       measured ? null : h('div', { class: 'stepper' },
@@ -251,7 +292,7 @@ export function renderSale(el, params = {}) {
     if (!conv) return;
     const { product, pack } = conv;
     const s = await app.db.stock.get(product.id);
-    const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null });
+    const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null, tier: cart.tier || 'retail' });
     if (unitOf(product.unit).measured && !pack) return askQty(line);
     cart.lines = addLine(cart.lines, line);
     changed();
@@ -340,7 +381,8 @@ export function renderSale(el, params = {}) {
     if (!conv) return;
     const s = await app.db.stock.get(hit.product.id);
     const line = makeLine(conv.product, { qty: hit.qty, avgCost: s ? s.avgCost : null, key: `${hit.product.id}:scale:${code}:${Date.now()}` });
-    cart.lines = addLine(cart.lines, { ...line, discount: hit.discount || 0 });
+    // ملصق الميزان بسعر المفرق دائمًا: وزنه أو سعره مطبوع عليه
+    cart.lines = addLine(cart.lines, { ...line, prices: null, discount: hit.discount || 0 });
     changed();
   }
 
@@ -364,10 +406,10 @@ export function renderSale(el, params = {}) {
     // صنف بكرتونة: زرّان واضحان — قطعة أو كرتونة كاملة
     fill(results, hits.length ? hits.map((p) => (p.pack && Number.isSafeInteger(p.pack.sell_price)
       ? h('div', { class: 'row pick-row' }, productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)),
-        h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(p.sell_price, p.currency)),
-        h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(p.pack.sell_price, p.currency)))
+        h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(shownPrice(p), p.currency)),
+        h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
       : h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(p) },
-        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(p.sell_price, p.currency))))
+        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency))))
       : h('div', { class: 'row muted' }, 'لا نتائج'));
   }
   search.addEventListener('input', paintResults);
@@ -405,7 +447,7 @@ export function renderSale(el, params = {}) {
     const chip = (id, label) => h('button', { class: `chip ${quickCat === id ? 'on' : ''}`, type: 'button', onclick: () => { quickCat = id; paintQuick(); } }, label);
     fill(quickCats, chip(null, 'الكل'), ...cats.map((c) => chip(c.id, c.name)));
     fill(quick, ...shown.map((p) => h('button', { class: 'quick-item', type: 'button', title: p.name, onclick: () => { feedback.tap(); addProduct(p); } },
-      productThumb(p, 44), h('span', { class: 'qi-name' }, p.name), h('span', { class: 'qi-price' }, money(p.sell_price, p.currency)))),
+      productThumb(p, 44), h('span', { class: 'qi-name' }, p.name), h('span', { class: 'qi-price' }, money(shownPrice(p), p.currency)))),
     h('button', { class: 'quick-item quick-add', type: 'button', title: 'زر بيع سريع لصنف بلا باركود', onclick: () => navigate('/products/edit?quick=1') },
       icon('plus', 26), h('span', { class: 'qi-name' }, all.length ? 'زر جديد' : 'أضف زرًا لصنف بلا باركود')));
   }
@@ -494,7 +536,7 @@ export function renderSale(el, params = {}) {
     const c = await pickCustomer({ title: 'زبون هذه الفاتورة (له حساب)' });
     if (!c) return;
     cart.customer = c; cart.name = null;
-    customerDiscount(); changed();
+    customerDiscount(); changed(); customerTier();
   }
 
   // خصم دائم للزبون (من بطاقته): يُطبَّق على الفاتورة حين يُختار، ولا يغيّر خصمًا كتبه الكاشير
@@ -558,6 +600,10 @@ export function renderSale(el, params = {}) {
     if (scanner) scanner.pause();
     // contact غير مذكور (تعديل فاتورة آجلة بلا نافذة دفع): يبقى ما على السلة
     const save = async ({ payments, customer, name = null, contact = cart.contact, at = null }) => {
+      // حد دين الزبون: ما يزيد على حسابه الآن (تعديل فاتورة آجلة لنفس الزبون = الفرق فقط)
+      const credit = payments.filter((p) => p.kind === 'credit').reduce((a, p) => a + p.amount, 0);
+      const add = credit - (edit && customer && edit.customerId === customer.id ? edit.credit : 0);
+      if (customer && add > 0 && !(await creditGate(customer.id, add))) throw new Error('لم يُحفظ — فوق حد دين الزبون');
       const r = await app.sales.checkout({
         lines: pr.lines, discount: cart.discount, payments, customerId: customer ? customer.id : null, currency: base, tax,
         note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
@@ -726,7 +772,7 @@ export function renderSale(el, params = {}) {
     // قادم من «بدّل ببضاعة أخرى» في المرتجع: رصيد المرتجع وزبونه. نمسحهما من العنوان حتى لا يتكررا عند إعادة الفتح
     const amount = Number(params.exchange);
     if (Number.isSafeInteger(amount) && amount > 0) cart.exchange = { amount, number: params.ref || null };
-    if (params.customer) { const cu = await app.db.customers.get(params.customer); if (cu && !cu.deleted) cart.customer = { id: cu.id, name: cu.name, phone: cu.phone }; }
+    if (params.customer) { const cu = await app.db.customers.get(params.customer); if (cu && !cu.deleted) { cart.customer = { id: cu.id, name: cu.name, phone: cu.phone }; customerTier(); } }
     if (params.exchange || params.customer) { history.replaceState(null, '', '#/sale'); app.sales.saveCurrent(serialize()); }
     // قادم من «عدّل الفاتورة» في سجل الفواتير أو كشف الزبون
     if (params.edit) { history.replaceState(null, '', '#/sale'); await startEdit(params.edit); }
