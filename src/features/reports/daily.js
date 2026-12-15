@@ -7,16 +7,19 @@ import { header, button, input, switchRow } from '../../ui/components.js';
 import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { buildReport, periodRange } from '../../domain/reports.js';
-import { dailyDigest, hourLabel } from '../../domain/daily.js';
+import { dailyDigest, hourLabel, eveningText } from '../../domain/daily.js';
+import { agendaFor } from '../../domain/agenda.js';
+import { whatsappLink } from '../../domain/ledger.js';
 import { pdfFromJpegs } from '../../domain/invoice.js';
 import { formatMoney } from '../../domain/currency.js';
-import { supplierDues } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
 import { staffName } from '../../domain/staff.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { loadData } from './reports.js';
 import { sendFile } from '../invoices/share.js';
+import { openLink } from '../customers/customers.js';
+import { notifyCard } from './notify.js';
 
 const FONT = '"Noto Naskh Arabic","Noto Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif';
 const NUMF = 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
@@ -65,14 +68,22 @@ export async function loadDigest(day) {
   const entries = await app.db.customer_entries.where('created_at').between(r.from, r.to, true, false).toArray();
   const newDebt = entries.filter((e) => e.type === 'sale_credit').reduce((a, e) => a + e.amount, 0);
   const collected = -entries.filter((e) => e.type === 'payment').reduce((a, e) => a + e.amount, 0);
-  const isToday = day === localDay();
-  const soon = isToday && app.can('purchases') ? (await app.inventory.assistant()).soon.map((x) => ({ name: x.p.name, daysLeft: x.daysLeft })) : [];
-  const dues = isToday && app.can('purchases') ? supplierDues(await app.inventory.suppliers(), app.shop?.settings?.supplierDues, day).map((d) => ({ name: d.supplier.name, amount: d.supplier.balance, days: d.days })) : [];
+  // ما ينتظرك غدًا (لتقرير اليوم فقط): ما حلّ موعده أو فات غدًا، وأهم نواقص المخزون
+  const agenda = day === localDay() ? await tomorrowAgenda(day) : null;
   const st = app.shop?.settings?.staff;
   return dailyDigest({
     day, today, yesterday: buildReport(y), lastWeek: buildReport(lw), week: buildReport(wk), invoices: todayData.invoices,
-    extra: { offersSaved, newDebt, collected: Math.max(0, collected), soon, dues, staffName: st && st.members?.length ? (id) => staffName(st, id) : null },
+    extra: { offersSaved, newDebt, collected: Math.max(0, collected), agenda, staffName: st && st.members?.length ? (id) => staffName(st, id) : null },
   }, { currency: app.shop?.base_currency || 'ILS', showProfit });
+}
+
+/**
+ * غدًا: ما زال مستحقًا أو يحلّ غدًا (أقساط، طلبيات، شيكات، رواتب، دفعات التجار) ثم ما يخلص أو نفد، 3 لكل نوع.
+ * يُحسب من اليوم نفسه فتقرأ المواعيد «غدًا» و«متأخر يومين» كما هي.
+ */
+export async function tomorrowAgenda(day) {
+  const items = agendaFor(await app.agenda.sources(), day, { currency: app.shop?.base_currency || 'ILS', perGroup: 3, within: 1 });
+  return [...items.filter((x) => x.days !== null && x.days <= 1), ...items.filter((x) => x.kind === 'soon' || x.kind === 'out')];
 }
 
 // ---------- الرسم ----------
@@ -190,6 +201,25 @@ export function renderDailyPages(d, shop) {
     p.y += boxH + 40;
   }
 
+  // غدًا ينتظرك: ما حلّ موعده (أحمر للمتأخر) ثم نواقص المخزون
+  if (d.hasAgenda) {
+    const rows = d.agenda.slice(0, 10);
+    const lh = 64;
+    const boxH = 90 + Math.max(1, rows.length) * lh;
+    g = p.need(boxH + 20);
+    rrect(g, PAD, p.y, W - PAD * 2, boxH, 22, C.card);
+    text(g, 'غدًا ينتظرك', W - PAD - 30, p.y + 26, { size: 30, weight: 700 });
+    if (!rows.length) text(g, 'لا مواعيد غدًا — يوم هادئ ✓', W - PAD - 30, p.y + 86, { size: 25, color: C.up });
+    const tone = { danger: C.down, warn: C.warn, info: C.info };
+    rows.forEach((x, i) => {
+      const yy = p.y + 82 + i * lh;
+      g.beginPath(); g.arc(W - PAD - 40, yy + 14, 8, 0, Math.PI * 2); g.fillStyle = tone[x.tone] || C.info; g.fill();
+      text(g, fit(g, x.title, W - PAD * 2 - 110, 25, 600), W - PAD - 66, yy, { size: 25, weight: 600 });
+      if (x.sub) text(g, fit(g, x.sub, W - PAD * 2 - 110, 21), W - PAD - 66, yy + 32, { size: 21, color: C.muted });
+    });
+    p.y += boxH + 40;
+  }
+
   // آخر 7 أيام: أعمدة، اليوم بالأخضر الغامق والباقي فاتح، القيمة على اليوم وعلى الأعلى فقط
   g = p.need(470);
   sectionTitle(p, 'آخر 7 أيام', 'صافي المبيعات لكل يوم');
@@ -287,6 +317,7 @@ export async function renderDailyReport(el, params = {}) {
   const settingsBox = h('div');
   el.append(header('تقرير اليوم', { back: true }), h('div', { class: 'page' }, nav, h('div', { class: 'product-actions' },
     button('أرسل لي على واتساب', { icon: 'receipt', onclick: () => send(false) }),
+    button('ملخص نصي', { kind: 'outline', icon: 'chat', onclick: () => sendText() }),
     button('مشاركة', { kind: 'outline', icon: 'clipboard', onclick: () => send(true) })), body, settingsBox));
   const go = (d) => navigate(`/reports/daily?day=${d}`, { replace: true });
   const today = localDay();
@@ -309,16 +340,23 @@ export async function renderDailyReport(el, params = {}) {
     catch (e) { console.error(e); feedback.error(); toast('تعذّر الإرسال', { kind: 'error' }); }
   }
 
+  // ملخص المساء نصًا: الأرقام وما ينتظرك غدًا في رسالة واتساب قصيرة (لصاحب المحل أو لشريكه)
+  function sendText() {
+    if (!file) return;
+    openLink(whatsappLink(app.shop?.phone || '', eveningText(file.digest, { shopName: app.shop?.name || '', currency: app.shop?.base_currency || 'ILS' })));
+  }
+
   // الإعداد: متى يكون التقرير جاهزًا كل يوم
   if (app.can('settings')) {
     const s = dailySettings();
     const time = input({ type: 'time', dir: 'ltr', value: s.time });
-    time.addEventListener('change', async () => { if (time.value) { await app.updateShopSettings({ dailyReport: { ...dailySettings(), time: time.value } }); toast('حُفظ الموعد', { kind: 'ok' }); } });
+    time.addEventListener('change', async () => { if (time.value) { await app.updateShopSettings({ dailyReport: { ...dailySettings(), time: time.value } }); app.notify?.reschedule(); toast('حُفظ الموعد', { kind: 'ok' }); } });
     fill(settingsBox, h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'كل يوم'),
       h('div', { class: 'list' },
-        switchRow({ title: 'نبّهني حين يجهز تقرير اليوم', sub: 'لافتة في الرئيسية في الساعة التي تختارها', checked: s.enabled, onchange: (on) => app.updateShopSettings({ dailyReport: { ...dailySettings(), enabled: on } }) }),
+        switchRow({ title: 'نبّهني حين يجهز تقرير اليوم', sub: 'لافتة في الرئيسية في الساعة التي تختارها', checked: s.enabled, onchange: async (on) => { await app.updateShopSettings({ dailyReport: { ...dailySettings(), enabled: on } }); app.notify?.reschedule(); } }),
         h('label', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'الساعة')), time))));
   }
+  settingsBox.append(notifyCard());
 }
 
 /** لافتة الرئيسية: «📊 تقرير اليوم جاهز». */

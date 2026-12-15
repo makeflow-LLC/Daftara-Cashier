@@ -467,6 +467,22 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   commission is an expense in category `commission` with `employee_id` and `period`. The employee sees their own
   card on home (`payroll.mine()`).
 
+## Evening summary, notifications, store health and Ask Daftara (1.29.0)
+
+- **Agenda** — pure `src/domain/agenda.js` (`agendaFor`) merges what is due into one list: installments, orders,
+  cheques, salaries, supplier dues, stock running out, out of stock, expiring. `src/core/agenda.js` gathers the
+  permission-filtered sources. Home alerts, the daily report's «غدًا ينتظرك» card/PDF and notifications all use it.
+- **Evening text** — `eveningText()` in `src/domain/daily.js` builds the WhatsApp summary («ملخص نصي»).
+- **Notifications** — `@capacitor/local-notifications` (pinned). `src/core/notify.js` schedules 7 days ahead
+  (ids 41000–42099, inexact, `allowWhileIdle`; `SCHEDULE_EXACT_ALARM` is removed from the manifest) and
+  reschedules on open, on hide and after data changes. Plan in `notificationPlan()`; settings in meta `notify`.
+  Web/desktop: a once-a-day morning toast instead.
+- **Store health** — pure `src/domain/health.js` (month-to-date comparison, weekday/hour rhythm, lapsed regulars,
+  margins, tips); page `/reports/health`.
+- **Ask Daftara** — `/ask`. Pure, offline Arabic intent matcher `src/domain/ask.js` (`understand`, `findByName`,
+  `parsePeriod`); `src/features/ask/answer.js` answers from local data with the same permission checks as the
+  screens. No network and no AI service: a future AI layer would need a server-side proxy holding the API key.
+
 ## Windows (desktop) and releases
 
 - `desktop/` — Electron wrapper (same `www`, flavor `desktop`): pages served from `app://cashier` (ES modules,

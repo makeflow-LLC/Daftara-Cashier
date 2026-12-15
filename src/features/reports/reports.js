@@ -15,6 +15,7 @@ import { app } from '../../core/app.js';
 import { sendFile } from '../invoices/share.js';
 import { staffName } from '../../domain/staff.js';
 import { navigate } from '../../core/router.js';
+import { healthBanner } from './health.js';
 
 const KINDS = [['today', 'اليوم'], ['week', '7 أيام'], ['month', 'هذا الشهر'], ['lastMonth', 'الشهر الماضي'], ['year', 'هذه السنة'], ['lastYear', 'السنة الماضية'], ['custom', 'مخصص']];
 // أقسام تظهر حتى بلا مبيعات (مصاريف شهر بلا بيع خسارة يجب أن تُرى)
@@ -185,6 +186,7 @@ export function renderReports(el) {
         r.expensesTotal ? null : h('div', { class: 'hero-mini-label' }, 'لم تسجّل مصاريف في هذه المدة — اضغط لتسجيل الكهرباء والإيجار والرواتب')) : null),
       h('button', { class: 'beta-banner daily-banner', type: 'button', onclick: () => navigate('/reports/daily') },
         icon('chart', 26), h('span', { class: 'row-main' }, h('strong', null, 'تقرير اليوم بالرسوم البيانية'), h('span', null, 'ملف PDF ملوّن: مقارنة بأمس والأسبوع الماضي، الساعات، الأكثر مبيعًا')), icon('chevron', 20)),
+      healthBanner(),
       h('div', { class: 'product-actions' },
         button('PDF', { kind: 'outline', icon: 'receipt', onclick: () => exportFile('pdf') }),
         button('Excel', { kind: 'outline', icon: 'clipboard', onclick: () => exportFile('xlsx') })),

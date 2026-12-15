@@ -12,16 +12,13 @@ import { accountBanner, maybeNudgeAccount } from '../account/account.js';
 import { reminderBanner } from '../customers/remind.js';
 import { userChip } from '../staff/staff.js';
 import { dailyReportBanner } from '../reports/daily.js';
+import { notifyBanner } from '../reports/notify.js';
+import { askBar } from '../ask/ask.js';
 import { updateBanner } from '../settings/update.js';
 import { raffBanner } from '../raff/raff.js';
-import { daysLeftText } from '../../domain/inventory.js';
-import { supplierDues, dueText } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
-import { formatMoney } from '../../domain/currency.js';
-import { ordersDue, orderDueText } from '../../domain/orders.js';
-import { planLine } from '../../domain/installments.js';
+import { agendaFor } from '../../domain/agenda.js';
 import { rateText } from '../../domain/commission.js';
-import { formatQty } from '../../domain/units.js';
 import { shouldShowInstallHint, dismissInstallHint, isIos } from '../../core/pwa.js';
 
 export function renderHome(el) {
@@ -67,6 +64,9 @@ export function renderHome(el) {
       // استلام أي مبلغ من أي مشترٍ بالمحفظة (غير مرتبط بزبون). بلا رقم محفظة: الشاشة تقود إلى الإعدادات
       app.can('sell') ? h('button', { class: 'wallet-btn', type: 'button', onclick: () => navigate('/wallet') },
         icon('wallet', 26), h('span', { class: 'row-main' }, h('strong', null, 'استلام بالمحفظة (QR)'), h('span', null, 'جوال باي وبال باي: الزبون يمسح الرمز ويحوّل')), icon('chevron', 20)) : null,
+      // بعد أزرار العمل اليومي حتى لا تدفعها خارج الشاشة
+      notifyBanner(),
+      askBar(),
       guide,
       section('تنبيهات', alerts),
       h('button', { class: 'beta-banner', type: 'button', onclick: () => openFeedback('note') },
@@ -137,32 +137,13 @@ export function renderHome(el) {
     );
     paintGuide();
     const a = await app.inventory.alerts({ expiry: app.feature('expiry') });
-    // المساعد: ما يخلص قريبًا حسب سرعة البيع (أوضح من «منخفض»)
-    const soon = app.can('purchases') ? (await assistantCached()).soon.filter((x) => x.p.qty > 0).slice(0, 3) : [];
-    const soonIds = new Set(soon.map((x) => x.p.id));
-    // مواعيد الدفع للموردين: متأخر أو خلال 3 أيام
-    const dues = app.can('purchases') ? supplierDues(await app.inventory.suppliers(), app.shop?.settings?.supplierDues, localDay()) : [];
-    // رواتب الموظفين: ما حان موعده أو تأخر (لصاحب المحل)
-    const salaries = await app.payroll.due();
-    const cur0 = app.shop?.base_currency || 'ILS';
-    // الشيكات: ما حان موعده أو اقترب (لك أو عليك)
-    const cheques = app.feature('accounting') && app.can('cash') ? await app.accounting.chequesDue(localDay()) : [];
-    // الطلبيات: ما تأخر تسليمه أو موعده اليوم وغدًا
-    const orders = app.feature('orders') ? ordersDue(await app.orders.list(), localDay()) : [];
-    // الأقساط: المتأخرة والمستحقة اليوم (لمن يرى الديون)
-    const plans = app.feature('installments') && app.can('see_debts')
-      ? (await app.installments.list()).filter((r) => r.progress.status === 'active' && r.progress.next && r.progress.next.days <= 0) : [];
-    const items = [
-      ...plans.slice(0, 3).map((r) => row({ icon: 'calendar', title: `قسط ${r.customer?.name || r.plan.number}: ${formatMoney(r.progress.overdue, cur0)}`, sub: planLine(r.progress, cur0), tone: r.progress.lateCount ? 'danger' : 'warn', onclick: () => navigate(`/installments?id=${r.plan.id}`) })),
-      ...orders.slice(0, 3).map((x) => row({ icon: 'clipboard', title: `طلبية ${x.order.customer_name || x.order.number}${x.order.title ? ` — ${x.order.title}` : ''}`, sub: `${orderDueText(x.order, localDay())}${x.order.status === 'ready' ? ' · جاهزة' : ''}`, tone: x.due.state === 'late' ? 'danger' : 'warn', onclick: () => navigate(`/orders?id=${x.order.id}`) })),
-      ...cheques.slice(0, 3).map((x) => row({ icon: 'cheque', title: `${x.cheque.direction === 'in' ? 'شيك لك' : 'شيك عليك'}${x.cheque.party_name ? ` — ${x.cheque.party_name}` : ''}: ${formatMoney(x.cheque.amount, cur0)}`, sub: `موعده ${dueText(x.days)}`, tone: x.state === 'soon' ? 'warn' : 'danger', onclick: () => navigate(`/accounting/cheques${x.cheque.direction === 'out' ? '?dir=out' : ''}`) })),
-      ...salaries.slice(0, 3).map((st) => row({ icon: 'users', title: `راتب ${st.employee.name}: ${formatMoney(st.remaining, cur0)}`, sub: `موعده ${dueText(st.days)}`, tone: st.state === 'soon' ? 'warn' : 'danger', onclick: () => navigate('/payroll') })),
-      ...dues.slice(0, 3).map((d) => row({ icon: 'truck', title: `ادفع لـ ${d.supplier.name}: ${formatMoney(d.supplier.balance, app.shop?.base_currency || 'ILS')}`, sub: `موعد الدفع ${dueText(d.days)}`, tone: d.state === 'overdue' || d.state === 'today' ? 'danger' : 'warn', onclick: () => navigate(`/suppliers/view?id=${d.supplier.id}`) })),
-      ...soon.map((x) => row({ icon: 'bulb', title: x.p.name, sub: `${daysLeftText(x.daysLeft)} — اطلب ${formatQty(x.qty)}`, tone: 'warn', onclick: () => navigate('/inventory/assistant') })),
-      ...a.out.slice(0, 3).map((p) => row({ icon: 'alert', title: p.name, sub: 'نفد من المخزون', tone: 'danger' })),
-      ...a.low.filter((p) => !soonIds.has(p.id)).slice(0, 3).map((p) => row({ icon: 'box', title: p.name, sub: 'المخزون منخفض', tone: 'warn' })),
-      ...a.expiring.slice(0, 3).map((p) => row({ icon: 'alert', title: p.name, sub: `ينتهي ${p.expiry_date}`, tone: 'warn' })),
-    ];
+    // ما ينتظرك (domain/agenda.js): الأقساط والطلبيات والشيكات والرواتب ودفعات التجار، ثم المخزون.
+    // المساعد (ما يخلص قريبًا حسب سرعة البيع) من الذاكرة حتى لا يُحسب بعد كل بيع.
+    const src = await app.agenda.sources({ stock: false });
+    src.soon = app.can('purchases') ? (await assistantCached()).soon : [];
+    src.alerts = a;
+    const items = agendaFor(src, localDay(), { currency: app.shop?.base_currency || 'ILS', perGroup: 3 })
+      .map((x) => row({ icon: x.icon, title: x.title, sub: x.sub, tone: x.tone, onclick: x.route ? () => navigate(x.route) : undefined }));
     fill(alerts, items.length
       ? h('div', null, h('div', { class: 'list' }, ...items), h('button', { class: 'btn btn-text', type: 'button', onclick: () => navigate('/inventory?tab=alerts') }, 'كل التنبيهات وطلب البضاعة'))
       : emptyState('check', 'لا تنبيهات الآن', 'ننبهك هنا حين ينخفض مخزون صنف أو يقترب انتهاؤه.'));
