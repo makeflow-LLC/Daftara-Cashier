@@ -34,6 +34,7 @@ export function createExpenseRepo({ db, store, clock }) {
       const err = expenseProblem(row);
       if (err) throw invalid(err);
       if (row.category === SALARY && row.employee_id && !row.period) throw invalid('اختر شهر الراتب');
+      if (row.category === 'commission' && row.employee_id && !row.period) throw invalid('اختر شهر العمولة');
       if (id) return store.patch('expenses', id, row);
       return store.put('expenses', { ...row, cash_session_id: method && method.kind === 'cash' ? await openSessionId() : null });
     },

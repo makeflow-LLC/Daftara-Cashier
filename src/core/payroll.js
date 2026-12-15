@@ -4,6 +4,7 @@ import { payrollEmployees, payrollDue, payrollSummary, employeeProblem, salarySt
 import { localDay } from '../domain/offers.js';
 import { formatMoney } from '../domain/currency.js';
 import { uuid } from './ids.js';
+import { COMMISSION, commissionProblem, commissionBoard, commissionStatus, staffSales, hasPlan } from '../domain/commission.js';
 
 const TOLD_KEY = 'cashier-payroll-told';
 
@@ -18,14 +19,16 @@ export function createPayroll(app, { toast = () => {}, storage = globalThis.loca
     employees: () => payrollEmployees(app.shop?.settings),
     get: (id) => all().find((e) => e.id === id) || null,
 
-    /** موظف جديد أو تعديله: { id?, name, salary, payDay, staffId?, phone? } */
+    /** موظف جديد أو تعديله: { id?, name, salary, payDay, staffId?, phone?, commission? (نقاط أساس), target?, bonus? } */
     async saveEmployee(input) {
       const emp = {
         name: String(input.name || '').trim().slice(0, 60), salary: input.salary, payDay: input.payDay,
         staffId: input.staffId || null, phone: input.phone ? String(input.phone).trim() || null : null,
+        commission: input.commission || 0, target: input.target || null, bonus: input.bonus || null,
       };
-      const err = employeeProblem(emp);
+      const err = employeeProblem(emp) || commissionProblem(emp);
       if (err) throw new Error(err);
+      if (hasPlan(emp) && !emp.staffId) throw new Error('العمولة والهدف يحتاجان حساب الموظف في التطبيق — اختره من «حسابه في التطبيق»');
       const list = all();
       if (input.id) {
         await save(list.map((e) => (e.id === input.id ? { ...e, ...emp } : e)));
@@ -50,9 +53,32 @@ export function createPayroll(app, { toast = () => {}, storage = globalThis.loca
       if (!emp) throw new Error('الموظف غير موجود');
       return app.expenses.save({ category: SALARY, amount, method, period, employee_id: emp.id, note: note || `راتب ${emp.name}` });
     },
+    // ---------- العمولة وهدف المبيعات (domain/commission.js) ----------
+    /** حال كل موظف له عمولة أو هدف في شهر، الأعلى مبيعًا أولًا. */
+    async board(period = periodOf(today())) {
+      const emps = p.employees().filter(hasPlan);
+      if (!emps.length) return [];
+      const [invoices, expenses] = await Promise.all([app.db.invoices.toArray(), app.expenses.all()]);
+      return commissionBoard(emps, invoices, expenses, period);
+    },
+    /** حال من يستعمل الجهاز الآن (موظف له عمولة أو هدف)، أو null. يراه هو نفسه في الرئيسية. */
+    async mine(period = periodOf(today())) {
+      const id = app.user && !app.user.owner ? app.user.id : null;
+      const emp = id ? p.employees().find((e) => e.staffId === id && hasPlan(e)) : null;
+      if (!emp) return null;
+      const [invoices, expenses] = await Promise.all([app.db.invoices.toArray(), app.expenses.all()]);
+      return commissionStatus(emp, staffSales(invoices, period), expenses, period);
+    },
+    /** يدفع عمولة شهر (كلها أو جزءًا): مصروف ببند «عمولات» باسم الموظف وشهره. */
+    async payCommission(employeeId, { amount, period = periodOf(today()), method = null, note = null }) {
+      const emp = p.get(employeeId);
+      if (!emp) throw new Error('الموظف غير موجود');
+      return app.expenses.save({ category: COMMISSION, amount, method, period, employee_id: emp.id, note: note || `عمولة ${emp.name}` });
+    },
+
     /** دفعات موظف، الأحدث أولًا. */
     async payments(employeeId) {
-      return (await app.expenses.all()).filter((e) => e.category === SALARY && e.employee_id === employeeId)
+      return (await app.expenses.all()).filter((e) => (e.category === SALARY || e.category === COMMISSION) && e.employee_id === employeeId)
         .sort((a, b) => (a.spent_at < b.spent_at ? 1 : -1));
     },
 

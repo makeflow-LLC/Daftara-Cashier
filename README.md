@@ -449,6 +449,24 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - Screens: `/quotes` (`src/features/quotes/quotes.js`), `/installments` (`src/features/installments/installments.js`),
   the receipt's «قسّط المبلغ الآجل», the customer page's plans section and the payment sheet's plan chips.
 
+## Loyalty points, staff commission and sales targets (1.28.0)
+
+- **Loyalty points** — feature flag `loyalty` (on by default for grocery, clothing, pharmacy and «other»; the
+  programme itself starts when the owner turns it on). Rules in `shop.settings.loyalty`
+  `{ on, spend, per, worth, min }`: every `spend` (minor units) earns a point, every `per` points are worth `worth` off.
+  Movements are the append-only table `loyalty_entries` (migration `0017`): `earn`, `redeem` (amount = discount
+  value), `unearn`, `restore`, `adjust`; a balance is their sum. `src/domain/loyalty.js` is pure. Redeeming turns
+  into one amount discount on top of the invoice discount (`redeemPlan`), so invoices, tax and reports need nothing
+  new. `features/loyalty/repo.js` writes inside the sale transaction (`createSaleRepo({ loyalty })`): `onSale`
+  (redeem then earn; not enough points rejects the whole sale), `onVoid` (also on edit, which voids then re-sells)
+  and `onReturn` (proportional to what came back, partial returns round to the shop's side;
+  the return that completes the invoice reverses everything). Points print on the receipt (`receiptModel({ loyalty })`).
+- **Commission and sales target** — fields on the payroll employee (`settings.payroll.employees[]`): `commission`
+  (basis points), `target`, `bonus`. Pure `src/domain/commission.js`: a staff member's sales are the sale invoices
+  they created (`created_by` = their `staffId`) minus returns of those invoices, whoever took the return. Paying
+  commission is an expense in category `commission` with `employee_id` and `period`. The employee sees their own
+  card on home (`payroll.mine()`).
+
 ## Windows (desktop) and releases
 
 - `desktop/` — Electron wrapper (same `www`, flavor `desktop`): pages served from `app://cashier` (ES modules,
@@ -516,6 +534,7 @@ a web activation code still match. A 23505 is reported as "phone taken" only whe
    (1.23.0 adds `0014_orders.sql`: the orders book syncs only after this is run; until then orders wait in the outbox.)
    (1.25.0 adds `0015_wholesale_price.sql`: wholesale prices reach the server only after this is run; the app re-sends them by itself.)
    (1.26.0 adds `0016_quotes_installments.sql`: quotes and installment plans sync only after this is run; until then they wait in the outbox.)
+   (1.28.0 adds `0017_loyalty.sql`: loyalty points sync only after this is run; until then they wait in the outbox.)
 2. Auth settings: enable **anonymous sign-ins** (`GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`).
 3. GitHub → Settings → Secrets and variables → Actions: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
    Without them the app builds and works fully on the device, with sync off.

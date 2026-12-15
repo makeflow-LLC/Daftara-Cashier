@@ -20,6 +20,7 @@ import { localDay } from '../../domain/offers.js';
 import { formatMoney } from '../../domain/currency.js';
 import { ordersDue, orderDueText } from '../../domain/orders.js';
 import { planLine } from '../../domain/installments.js';
+import { rateText } from '../../domain/commission.js';
 import { formatQty } from '../../domain/units.js';
 import { shouldShowInstallHint, dismissInstallHint, isIos } from '../../core/pwa.js';
 
@@ -28,6 +29,7 @@ export function renderHome(el) {
   const kpis = h('div', { class: 'kpis' });
   const alerts = h('div');
   const stats = h('div', { class: 'stats' });
+  const goalBox = h('div');
   const today = new Date();
   const dateText = today.toLocaleDateString('ar-PS-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -55,6 +57,7 @@ export function renderHome(el) {
       dailyBox,
       accountBanner(),
       stats,
+      goalBox,
       h('div', { class: 'quick' },
         app.can('sell') ? quick('scan', 'بيع جديد', () => navigate('/sale'), 'brand') : null,
         app.can('purchases') ? quick('truck', 'شراء بضاعة', () => navigate('/inventory/purchase')) : null,
@@ -72,6 +75,17 @@ export function renderHome(el) {
   );
 
   maybeNudgeAccount();
+
+  // الموظف الذي له عمولة أو هدف مبيعات يرى مبيعاته هذا الشهر وأين وصل (لا يرى غيره)
+  async function paintGoal() {
+    const g = await app.payroll.mine().catch(() => null);
+    fill(goalBox, g ? h('div', { class: 'guide goal-card' },
+      h('div', { class: 'guide-head' }, icon('chart', 24), h('strong', null, g.target ? 'هدفك هذا الشهر' : 'مبيعاتك هذا الشهر'), g.target ? h('span', { class: 'guide-count num' }, `${g.pct}%`) : null),
+      g.target ? h('div', { class: 'guide-bar' }, h('span', { style: { width: `${Math.min(100, g.pct)}%` } })) : null,
+      h('div', { class: 'rc-kv' }, h('span', null, `بعت (${g.count} فاتورة)`), money(g.net)),
+      g.target ? h('div', { class: 'rc-kv' }, h('span', null, g.reached ? (g.bonus ? 'بلغت الهدف ✓ — مكافأتك' : 'بلغت الهدف ✓') : 'باقٍ لتبلغ الهدف'), g.reached ? (g.bonus ? money(g.bonus) : null) : money(g.toTarget)) : null,
+      g.rate ? h('div', { class: 'rc-kv' }, h('span', null, `عمولتك حتى الآن (${rateText(g.rate)})`), money(g.commission)) : null) : null);
+  }
 
   // «ابدأ من هنا»: ثلاث خطوات للمحل الجديد، تختفي حين تكتمل أو يخفيها صاحب المحل
   async function paintGuide() {
@@ -164,9 +178,11 @@ export function renderHome(el) {
   }
 
   paint();
+  paintGoal();
   paintChat();
   const offChat = bus.on('chat', paintChat);
   const off = bus.on('data', (e) => {
+    if (e.tables.includes('invoices') || e.tables.includes('expenses')) paintGoal();
     if (e.tables.some((t) => ['invoices', 'payments', 'cash_sessions', 'movements', 'products', 'customer_entries', 'customers', 'supplier_entries', 'suppliers', 'expenses'].includes(t))) paint();
     if (e.tables.includes('messages')) paintChat();
   });

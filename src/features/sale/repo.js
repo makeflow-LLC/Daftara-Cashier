@@ -10,7 +10,8 @@ export function completesReturn(rows, picks) {
   return rows.every((r) => (q.get(r.line.id) || 0) === r.returnable);
 }
 
-export function createSaleRepo({ db, store, getContext, clock }) {
+/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. */
+export function createSaleRepo({ db, store, getContext, clock, loyalty = null }) {
   async function nextSeq(type) {
     const key = `seq:${type}`;
     const seq = ((await db.meta.get(key))?.value || 0) + 1;
@@ -67,6 +68,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
     for (const p of v.payments) await w.append('payments', p);
     for (const m of v.movements) await w.append('movements', m);
     for (const e of v.customerEntries) await w.append('customer_entries', e);
+    if (loyalty) await loyalty.onVoid(w, d.invoice);
     const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
     await w.append('audit_log', {
       user_id: w.ctx.userId ?? null, action, entity: 'invoice', entity_id: d.invoice.id,
@@ -83,6 +85,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
     /**
      * يحفظ البيع. يرجع { invoice, change, profit }.
      * sale.inTx(w, r): خطوة إضافية داخل المعاملة بعد كتابة الفاتورة (تسليم طلبية).
+     * sale.points = نقاط ولاء تُصرف على الفاتورة (قيمتها داخلة في sale.discount — domain/loyalty.js redeemPlan).
      * sale.replaces = رقم فاتورة تُعدَّل: تُلغى الأصلية وتُحفظ هذه مكانها برقمها وتاريخها — في المعاملة نفسها.
      */
     async checkout(sale) {
@@ -104,6 +107,8 @@ export function createSaleRepo({ db, store, getContext, clock }) {
         await writeAll(w, r);
         // تسليم طلبية من دفتر الطلبيات: تُغلق على هذه الفاتورة في المعاملة نفسها (فشلها يلغي البيع)
         if (sale.inTx) await sale.inTx(w, r);
+        // نقاط الولاء: صرف sale.points (إن طُلب) وكسب هذه الفاتورة — نقاط لا تكفي تلغي البيع كله
+        const points = loyalty ? await loyalty.onSale(w, r.invoice, { redeem: sale.points || 0 }) : null;
         if (at) {
           await w.append('audit_log', {
             user_id: w.ctx.userId ?? null, action: 'invoice_backdated', entity: 'invoice', entity_id: r.invoice.id,
@@ -111,7 +116,7 @@ export function createSaleRepo({ db, store, getContext, clock }) {
           });
         }
         await db.meta.delete('cart:current');
-        return { invoice: r.invoice, change: r.change, profit: r.profit };
+        return { invoice: r.invoice, change: r.change, profit: r.profit, points };
       });
     },
 
@@ -190,12 +195,15 @@ export function createSaleRepo({ db, store, getContext, clock }) {
       }
       const cashSessionId = await openSessionId();
       const cash = (await repo.paymentMethods()).find((m) => m.kind === 'cash');
+      const before = (await returnsOf(invoiceId)).reduce((a, x) => a + x.total, 0);
+      const completes = completesReturn(rows, picks);
       return store.write(async (w) => {
         const seq = await nextSeq('sale_return');
         const r = buildReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
-          newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes: completesReturn(rows, picks),
+          newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes,
         });
         await writeAll(w, r);
+        if (loyalty) await loyalty.onReturn(w, invoice, before + r.invoice.total, completes, r.invoice.number);
         return { invoice: r.invoice, total: r.total, credit: r.credit, cash: r.cash };
       });
     },

@@ -22,6 +22,8 @@ import { creditGate, limitLine } from './limit.js';
 import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesale.js';
 import { planForm, openPlan } from '../installments/installments.js';
 import { planLine } from '../../domain/installments.js';
+import { pointsSheet } from '../loyalty/loyalty.js';
+import { pointsText, pointsValue } from '../../domain/loyalty.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 // من يبيع أو يسجّل ديونًا يضيف زبونًا ويستلم دفعة؛ المراقب يرى فقط
@@ -119,6 +121,9 @@ export async function renderCustomer(el, params) {
   // خطط التقسيط على هذا الزبون (الإعدادات ← الميزات ← التقسيط)
   const plansOn = app.feature('installments') && app.can('see_debts');
   let plans = plansOn ? await app.installments.forCustomer(c.id) : [];
+  // نقاط الولاء (الإعدادات ← الميزات): رصيده يظهر حين يعمل البرنامج أو له نقاط من قبل
+  const loyaltyOn = app.feature('loyalty');
+  let points = loyaltyOn ? await app.loyalty.balance(c.id) : 0;
   const top = h('div');
   const list = h('div');
   const titleEl = h('h1', null, c.name);
@@ -159,6 +164,7 @@ export async function renderCustomer(el, params) {
         miniBtn('receipt', 'كشف حساب', () => statementSheet(c, { openLink }), !c.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
         miniBtn('chat', 'رسالة SMS', async () => openLink(smsLink(phone, await app.sms.text('reminder', c))), !phone)),
+      pointsRow(),
       plansSection(owes),
     );
     // دفعة: الضغط يفتح سند القبض (ومنه التعديل والحذف لمن يملك الصلاحية)
@@ -260,6 +266,18 @@ export async function renderCustomer(el, params) {
   function send(text) {
     if (!normalizePhone(c.phone)) toast('لا رقم جوال لهذا الزبون — اختر جهة الاتصال من واتساب');
     openLink(whatsappLink(c.phone, text));
+  }
+
+  // نقاط الولاء: رصيده وقيمته، والضغط يفتح حركاته (وهدية أو خصم نقاط لمن له الصلاحية)
+  function pointsRow() {
+    const rules = loyaltyOn ? app.loyalty.rules() : null;
+    if (!loyaltyOn || (!rules && !points)) return null;
+    const v = pointsValue(Math.max(0, points), rules);
+    return h('div', { class: 'cust-plans' }, h('button', { class: 'row row-tap', type: 'button', onclick: () => pointsSheet({ id: c.id, name: c.name, phone: c.phone }, load) },
+      h('span', { class: 'row-ic' }, icon('star', 20)),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'نقاطه: ', num(pointsText(points))),
+        h('span', { class: 'row-sub' }, !rules ? 'برنامج النقاط متوقف' : points >= rules.min ? ['تساوي ', num(formatMoney(v, cur())), ' خصمًا'] : points > 0 ? ['يصرفها حين تصل ', num(pointsText(rules.min))] : 'يكسب مع كل فاتورة باسمه')),
+      icon('chevron', 20, 'row-go')));
   }
 
   // التقسيط: الخطط الجارية (والمنتهية حديثًا) بحالها، و«قسّط دينه» لمن يبيع بالآجل
@@ -378,10 +396,11 @@ export async function renderCustomer(el, params) {
     const next = await app.customers.get(params.id);
     chequeIds = await app.accounting.chequeIds();
     if (plansOn) plans = await app.installments.forCustomer(params.id);
+    if (loyaltyOn) points = await app.loyalty.balance(params.id);
     if (next) { c = next; paint(); }
   }
   paint();
-  return bus.on('data', (e) => { if ((e.source === 'remote' && (e.tables.includes('customers') || e.tables.includes('customer_entries'))) || e.tables.includes('installment_plans')) load(); });
+  return bus.on('data', (e) => { if ((e.source === 'remote' && (e.tables.includes('customers') || e.tables.includes('customer_entries'))) || e.tables.includes('installment_plans') || e.tables.includes('loyalty_entries')) load(); });
 }
 
 // ============ إضافة / تعديل ============

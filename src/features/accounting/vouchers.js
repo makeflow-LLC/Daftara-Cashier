@@ -68,7 +68,7 @@ export async function voucherSheet(type, { onSaved = null, preset = {} } = {}) {
     } else if (target.key === 'expense') {
       const custom = customCategories(app.shop?.settings?.expenseCategories);
       fill(detail, h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'بند المصروف'), h('div', { class: 'chips' },
-        ...EXPENSE_CATEGORIES.filter((c) => c.key !== SALARY).map((c) => h('button', { class: `chip ${category === c.key ? 'on' : ''}`, type: 'button', onclick: () => { category = c.key; paint(); } }, icon(c.icon, 16), c.name)),
+        ...EXPENSE_CATEGORIES.filter((c) => c.key !== SALARY && c.key !== 'commission').map((c) => h('button', { class: `chip ${category === c.key ? 'on' : ''}`, type: 'button', onclick: () => { category = c.key; paint(); } }, icon(c.icon, 16), c.name)),
         ...custom.map((n) => h('button', { class: `chip ${category === n ? 'on' : ''}`, type: 'button', onclick: () => { category = n; paint(); } }, n)))));
     } else fill(detail, field(isIn ? 'ممّن؟' : 'لمن؟', who));
   }

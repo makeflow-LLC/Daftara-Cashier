@@ -18,7 +18,8 @@ export async function loadInvoiceData(invoiceId) {
     invoice.supplier_id ? app.db.suppliers.get(invoice.supplier_id) : null,
     app.media.logoUrl(),
   ]);
-  const data = { invoice, lines, payments, methodNames: new Map(methods.map((m) => [m.id, m.name])), customer, supplier, shop: app.shop || {} };
+  const loyalty = app.feature('loyalty') ? await app.loyalty.forInvoice(invoice) : null;
+  const data = { invoice, lines, payments, methodNames: new Map(methods.map((m) => [m.id, m.name])), customer, supplier, shop: app.shop || {}, loyalty };
   return { ...data, model: receiptModel(data), logoUrl };
 }
 

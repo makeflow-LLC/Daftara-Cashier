@@ -14,6 +14,7 @@ import { localDay } from '../../domain/offers.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { methodPicker } from './expenses.js';
+import { parseRate, rateText, targetText, commissionText, hasPlan, COMMISSION } from '../../domain/commission.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 const dayText = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' });
@@ -35,8 +36,19 @@ export function renderPayroll(el) {
   const list = h('div');
   el.append(header('رواتب الموظفين', { back: true }), h('div', { class: 'page split' }, top, list));
 
+  let board = new Map();   // العمولة وهدف المبيعات لكل موظف له خطة: معرّفه ← حاله هذا الشهر
+  /** سطر العمولة والهدف تحت اسم الموظف، أو null. */
+  function planLineOf(emp) {
+    const b = board.get(emp.id);
+    if (!b) return null;
+    return h('span', { class: 'row-sub' }, 'مبيعاته ', num(formatMoney(b.net, cur())),
+      b.rate ? [' · عمولته ', num(formatMoney(b.commission, cur()))] : null,
+      b.target ? [' · ', h('span', { class: b.reached ? 'credit' : '' }, b.reached ? 'بلغ الهدف ✓' : `${b.pct}% من الهدف`)] : null);
+  }
+
   async function load() {
     const sts = await app.payroll.statuses(period);
+    board = new Map((await app.payroll.board(period)).map((b) => [b.employee.id, b]));
     const isNow = period === periodOf(localDay());
     const total = monthlyPayroll(sts.map((s) => s.employee));
     const paid = sts.reduce((a, s) => a + Math.min(s.paid, s.employee.salary), 0);
@@ -60,6 +72,8 @@ export function renderPayroll(el) {
         { key: 'salary', label: 'الراتب', num: true, by: (st) => st.employee.salary, cell: (st) => money(st.employee.salary) },
         { key: 'paid', label: 'دُفع', num: true, by: (st) => st.paid, cell: (st) => (st.paid ? h('span', { class: 'credit' }, money(st.paid)) : h('span', { class: 'muted' }, '—')) },
         { key: 'rest', label: 'الباقي', num: true, by: (st) => st.remaining, cell: (st) => (st.remaining > 0 ? h('span', { class: 'owed' }, money(st.remaining)) : h('span', { class: 'muted' }, '—')) },
+        { key: 'sales', label: 'مبيعاته', num: true, by: (st) => board.get(st.employee.id)?.net || 0, cell: (st) => { const b = board.get(st.employee.id); return b ? h('span', null, money(b.net), b.target ? h('small', { class: `muted ${b.reached ? 'credit' : ''}` }, ` ${b.pct}%`) : null) : h('span', { class: 'muted' }, '—'); } },
+        { key: 'comm', label: 'عمولته', num: true, by: (st) => board.get(st.employee.id)?.earned || 0, cell: (st) => { const b = board.get(st.employee.id); return b && b.earned ? money(b.earned) : h('span', { class: 'muted' }, '—'); } },
         { key: 'state', label: 'الحالة', by: (st) => st.state, cell: (st) => { const s = statusText(st); return h('span', { class: `pill pill-${s.tone}` }, s.text); } },
       ],
     })) : sts.length ? h('div', { class: 'list section' }, ...sts.map((st) => {
@@ -69,6 +83,7 @@ export function renderPayroll(el) {
         h('span', { class: 'row-main' },
           h('span', { class: 'row-title' }, st.employee.name),
           h('span', { class: 'row-sub' }, 'الراتب ', num(formatMoney(st.employee.salary, cur())), ` · ${payDayText(st.employee.payDay)}`),
+          planLineOf(st.employee),
           h('span', null, h('span', { class: `pill pill-${s.tone}` }, s.text))),
         icon('chevron', 20, 'row-go'));
     }))
@@ -80,6 +95,17 @@ export function renderPayroll(el) {
     const emp = st.employee;
     const pays = (await app.payroll.payments(emp.id)).slice(0, 12);
     const s = statusText(st);
+    const b = board.get(emp.id) || null;
+    // العمولة وهدف المبيعات لهذا الشهر: كم باع، كم عمولته، أين وصل من هدفه — و«ادفع العمولة»
+    const planCard = (close) => (!b ? null : h('div', { class: 'section comm-card' },
+      h('h2', { class: 'section-title' }, `مبيعاته في ${periodLabel(st.period)}`),
+      h('div', { class: 'rc-kv' }, h('span', null, `صافي مبيعاته (${b.count} فاتورة)`), money(b.net)),
+      b.target ? h('div', { class: 'comm-bar', role: 'img', 'aria-label': `${b.pct}% من الهدف` }, h('span', { class: b.reached ? 'done' : '', style: `width:${Math.min(100, b.pct)}%` })) : null,
+      b.target ? h('div', { class: 'rc-kv' }, h('span', null, 'الهدف ', num(formatMoney(b.target, cur()))), h('span', { class: b.reached ? 'credit' : '' }, targetText(b, cur()))) : null,
+      b.rate ? h('div', { class: 'rc-kv' }, h('span', null, 'العمولة'), h('span', { class: 'num' }, commissionText(b, cur()))) : null,
+      b.earned ? h('div', { class: 'rc-kv rc-total' }, h('span', null, b.paid ? 'المستحق له (دُفع منه ' : 'المستحق له', b.paid ? [num(formatMoney(b.paid, cur())), ')'] : null), money(b.remaining)) : null,
+      b.remaining > 0 ? button(b.paid ? 'ادفع باقي العمولة' : 'ادفع العمولة', { kind: 'outline', block: true, icon: 'cash', onclick: () => { close(); paySheet(st, false, b); } }) : null,
+      period === periodOf(localDay()) && b.earned ? h('p', { class: 'muted small' }, 'الشهر لم ينتهِ: العمولة تزيد مع كل بيع وتنقص بالمرتجع.') : null));
     openSheet((close) => h('div', null,
       h('div', { class: `balance-card ${st.state === 'paid' ? 'clear' : 'owed'}` },
         h('div', { class: 'hero-label' }, st.state === 'paid' ? `راتب ${periodLabel(st.period)}` : `باقٍ من راتب ${periodLabel(st.period)}`),
@@ -87,17 +113,18 @@ export function renderPayroll(el) {
         h('div', { class: 'hero-mini-label' }, st.state === 'paid' ? 'دُفع كاملًا' : s.text, ' · ', payDayText(emp.payDay))),
       st.remaining > 0 ? button(st.paid > 0 ? 'ادفع باقي الراتب' : 'ادفع الراتب', { block: true, size: 'lg', icon: 'cash', onclick: () => { close(); paySheet(st); } }) : null,
       st.remaining === 0 ? button('دفعة إضافية (سلفة أو مكافأة)', { kind: 'outline', block: true, icon: 'plus', onclick: () => { close(); paySheet(st, true); } }) : null,
+      planCard(close),
       pays.length ? h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'ما دُفع له'),
         h('div', { class: 'list' }, ...pays.map((p) => h('div', { class: 'row' },
           h('span', { class: 'row-ic' }, icon('check', 20)),
-          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.period ? periodLabel(p.period) : 'دفعة'), h('span', { class: 'row-sub' }, num(dayText(p.spent_at)))),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.category === COMMISSION ? 'عمولة ' : '', p.period ? periodLabel(p.period) : 'دفعة'), h('span', { class: 'row-sub' }, num(dayText(p.spent_at)))),
           money(p.amount),
           h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'حذف الدفعة', onclick: async () => {
             await app.expenses.remove(p.id);
             close(); feedback.ok();
             toast('حُذفت الدفعة', { undo: () => app.expenses.restore(p.id) });
           } }, icon('trash', 18)))))) : null,
-      button('تعديل الراتب أو يوم الدفع', { kind: 'outline', block: true, icon: 'edit', onclick: () => { close(); employeeSheet(emp); } }),
+      button('تعديل الراتب والعمولة والهدف', { kind: 'outline', block: true, icon: 'edit', onclick: () => { close(); employeeSheet(emp); } }),
       button('حذف الموظف', { kind: 'text', onclick: async () => {
         await app.payroll.removeEmployee(emp.id);
         close();
@@ -106,10 +133,11 @@ export function renderPayroll(el) {
     ), { title: emp.name });
   }
 
-  async function paySheet(st, extra = false) {
+  // comm: حال عمولته (من board) ← الدفعة عمولة لا راتب
+  async function paySheet(st, extra = false, comm = null) {
     const emp = st.employee;
     const minor = CURRENCIES[cur()].minor;
-    const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', value: extra ? '' : formatDecimal(st.remaining, minor, { trim: true, group: false }) });
+    const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', value: extra ? '' : formatDecimal(comm ? comm.remaining : st.remaining, minor, { trim: true, group: false }) });
     const pick = methodPicker(await app.sales.paymentMethods());
     let busy = false;
     openSheet((close) => h('form', {
@@ -120,18 +148,20 @@ export function renderPayroll(el) {
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         busy = true;
         try {
-          await app.payroll.pay(emp.id, { amount: v, period: st.period, method: pick.get() });
+          if (comm) await app.payroll.payCommission(emp.id, { amount: v, period: st.period, method: pick.get() });
+          else await app.payroll.pay(emp.id, { amount: v, period: st.period, method: pick.get() });
           feedback.ok(); close();
-          const left = Math.max(0, st.remaining - v);
-          toast(left && !extra ? `دُفع ${formatMoney(v, cur())} — الباقي له ${formatMoney(left, cur())}` : `دُفع راتب ${emp.name} ✓`, { kind: 'ok', ms: 3500 });
+          const left = Math.max(0, (comm ? comm.remaining : st.remaining) - v);
+          toast(left && !extra ? `دُفع ${formatMoney(v, cur())} — الباقي له ${formatMoney(left, cur())}` : comm ? `دُفعت عمولة ${emp.name} ✓` : `دُفع راتب ${emp.name} ✓`, { kind: 'ok', ms: 3500 });
         } catch (err) { busy = false; feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error' }); }
       },
     },
-      h('p', { class: 'muted' }, `${periodLabel(st.period)} — الراتب `, num(formatMoney(emp.salary, cur())), st.paid ? [' — دُفع ', num(formatMoney(st.paid, cur()))] : null),
-      field('المبلغ المدفوع الآن', amt, 'اكتب جزءًا من الراتب إن دفعت سلفة، والباقي يبقى ظاهرًا.'),
+      comm ? h('p', { class: 'muted' }, `${periodLabel(st.period)} — المستحق له `, num(formatMoney(comm.earned, cur())), comm.paid ? [' — دُفع ', num(formatMoney(comm.paid, cur()))] : null)
+        : h('p', { class: 'muted' }, `${periodLabel(st.period)} — الراتب `, num(formatMoney(emp.salary, cur())), st.paid ? [' — دُفع ', num(formatMoney(st.paid, cur()))] : null),
+      field('المبلغ المدفوع الآن', amt, comm ? 'يُسجَّل مصروفًا ببند «عمولات».' : 'اكتب جزءًا من الراتب إن دفعت سلفة، والباقي يبقى ظاهرًا.'),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'من أين دُفع؟'), pick.el),
       button('حفظ الدفعة', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
-    ), { title: `راتب ${emp.name}` });
+    ), { title: comm ? `عمولة ${emp.name}` : `راتب ${emp.name}` });
     setTimeout(() => { amt.focus(); amt.select(); }, 150);
   }
 
@@ -141,25 +171,43 @@ export function renderPayroll(el) {
     const salary = input({ dir: 'ltr', inputmode: 'decimal', placeholder: '0', value: emp ? formatDecimal(emp.salary, minor, { trim: true, group: false }) : '' });
     const day = input({ dir: 'ltr', inputmode: 'numeric', placeholder: '1', value: emp ? String(emp.payDay) : '1' });
     let staffId = emp ? emp.staffId || null : null;
-    // موظفو التطبيق (أصحاب الرموز) الذين لم تُضف رواتبهم بعد: اختر الاسم بضغطة
-    const linked = new Set(app.payroll.employees().map((e) => e.staffId).filter(Boolean));
-    const members = emp ? [] : (app.shop?.settings?.staff?.members || []).filter((m) => m.active !== false && !linked.has(m.id));
+    // موظفو التطبيق (أصحاب الرموز) الذين لم تُضف رواتبهم بعد: اختر الاسم بضغطة. حسابه يربط مبيعاته به (للعمولة والهدف)
+    const linked = new Set(app.payroll.employees().filter((e) => !emp || e.id !== emp.id).map((e) => e.staffId).filter(Boolean));
+    const members = (app.shop?.settings?.staff?.members || []).filter((m) => m.active !== false && !linked.has(m.id));
+    // العمولة وهدف المبيعات (اختياريان)
+    const rate = input({ dir: 'ltr', inputmode: 'decimal', placeholder: '0', value: emp && emp.commission ? String(emp.commission / 100) : '' });
+    const target = input({ dir: 'ltr', inputmode: 'decimal', placeholder: 'بلا هدف', value: emp && emp.target ? formatDecimal(emp.target, minor, { trim: true, group: false }) : '' });
+    const bonus = input({ dir: 'ltr', inputmode: 'decimal', placeholder: 'بلا مكافأة', value: emp && emp.bonus ? formatDecimal(emp.bonus, minor, { trim: true, group: false }) : '' });
+    const acct = h('div', { class: 'chips' });
+    const paintAcct = () => fill(acct, ...members.map((m) => h('button', { class: `chip ${staffId === m.id ? 'on' : ''}`, type: 'button', onclick: () => {
+      staffId = staffId === m.id ? null : m.id;
+      if (staffId && !name.value.trim()) name.value = m.name;
+      paintAcct();
+    } }, m.name)));
+    paintAcct();
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
         try {
+          const bp = parseRate(rate.value);
+          if (bp === null) throw new Error('نسبة العمولة رقم مثل 2 أو 2.5');
+          const money0 = (el, what) => { if (!el.value.trim()) return null; const v = parseMoney(el.value, cur()); if (!v || v <= 0) throw new Error(`${what} مبلغ صحيح أو اتركه فارغًا`); return v; };
           const saved = await app.payroll.saveEmployee({
             id: emp ? emp.id : null, name: name.value, salary: parseMoney(salary.value || '', cur()), payDay: Number(day.value), staffId,
+            commission: bp, target: money0(target, 'هدف المبيعات'), bonus: money0(bonus, 'مكافأة الهدف'),
           });
           feedback.ok(); close();
           toast(emp ? 'حُفظ التعديل' : `أُضيف «${saved.name}» — سنذكّرك بموعد راتبه`, { kind: 'ok' });
         } catch (err) { feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error' }); }
       },
     },
-      members.length ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'من موظفي التطبيق'),
-        h('div', { class: 'chips' }, ...members.map((m) => h('button', { class: 'chip', type: 'button', onclick: () => { name.value = m.name; staffId = m.id; salary.focus(); } }, m.name)))) : null,
       field('الاسم', name),
       h('div', { class: 'grid-2' }, field('الراتب الشهري', salary), field('يوم الدفع في الشهر', day, '31 = آخر يوم في الشهر')),
+      members.length ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'حسابه في التطبيق (تُحسب به مبيعاته)'), acct) : null,
+      h('h2', { class: 'section-title' }, 'عمولة وهدف مبيعات (اختياري)'),
+      members.length || staffId ? null : h('p', { class: 'muted small' }, 'العمولة والهدف يحتاجان حسابًا للموظف يدخل به (الإعدادات ← الموظفون والصلاحيات) حتى تُعرف مبيعاته.'),
+      h('div', { class: 'grid-2' }, field('عمولته من مبيعاته (%)', rate), field('هدف مبيعاته في الشهر', target)),
+      field('مكافأة بلوغ الهدف', bonus, 'تُضاف إلى عمولته في الشهر الذي يبلغ فيه الهدف.'),
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
     ), { title: emp ? 'تعديل الموظف' : 'موظف جديد' });
     setTimeout(() => { if (!emp) name.focus(); }, 200);

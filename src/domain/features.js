@@ -15,23 +15,24 @@ export const FEATURES = Object.freeze({
   directSale:   { name: 'البيع المباشر (نقدًا بضغطة)', hint: 'زر «نقدًا» في شاشة البيع يحفظ الفاتورة فورًا: بلا نافذة دفع ولا انتظار — للزحمة' },
   quotes:       { name: 'عروض الأسعار', hint: 'احفظ السلة عرض سعر برقم ومدة، أرسله للزبون واتساب أو اطبعه، وحوّله فاتورة بضغطة حين يوافق' },
   installments: { name: 'التقسيط', hint: 'قسّط دين الزبون أقساطًا شهرية أو أسبوعية بمواعيد، مع تنبيه بالمتأخر وتذكير واتساب وجدول أقساط للزبون' },
+  loyalty:      { name: 'نقاط الولاء', hint: 'الزبون يجمع نقاطًا مع كل شراء ويصرفها خصمًا' },
   orders:       { name: 'دفتر الطلبيات', hint: 'طلبية تُستلم الآن وتُسلَّم لاحقًا: تفاصيلها وعربونها وموعدها، ومتابعتها حتى التسليم — للمطابع والخياطة والصيانة' },
   accounting:   { name: 'المحاسبة والصناديق والشيكات', hint: 'سندات قبض وصرف، خزنة وحسابات بنك، شيكات بمواعيدها، وميزان المراجعة للمحاسب' },
 });
 
 export const SHOP_TYPES = Object.freeze({
   grocery:     { name: 'بقالة وسوبرماركت', icon: 'basket',
-                 on: ['units', 'expiry', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'wholesale'] },
+                 on: ['units', 'expiry', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'wholesale', 'loyalty'] },
   clothing:    { name: 'ملابس وأحذية', icon: 'shirt',
-                 on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'installments'] },
+                 on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'installments', 'loyalty'] },
   fabrics:     { name: 'أقمشة', icon: 'ruler',
                  on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders', 'quotes'] },
   accessories: { name: 'إكسسوارات جوالات', icon: 'phone',
                  on: ['images', 'multiCurrency', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'quotes', 'installments'] },
   pharmacy:    { name: 'صيدلية', icon: 'pill',
-                 on: ['units', 'expiry', 'splitPayment', 'stockCount', 'accounting'] },
+                 on: ['units', 'expiry', 'splitPayment', 'stockCount', 'accounting', 'loyalty'] },
   other:       { name: 'محل آخر', icon: 'store',
-                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders', 'wholesale', 'quotes', 'installments'] },
+                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders', 'wholesale', 'quotes', 'installments', 'loyalty'] },
 });
 
 /** خريطة الميزات الافتراضية لنوع محل: { units: true, expiry: false, ... } */

@@ -1,5 +1,6 @@
 // الفاتورة (نقي): نموذج واحد تُبنى منه الفاتورة على الشاشة، وصورتها، ونصها لواتساب، وملف PDF.
 // لا تكلفة ولا ربح في النموذج أبدًا: هذه نسخة الزبون. والبحث في سجل الفواتير.
+import { receiptLines as loyaltyLines } from './loyalty.js';
 import { formatMoney, convertToBase, currencyOrCode, rateText } from './currency.js';
 import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
@@ -25,10 +26,10 @@ export function dateTimeText(iso) {
 }
 
 /**
- * data: { invoice, lines, payments, methods (Map id→name), customer, supplier, shop }
+ * data: { invoice, lines, payments, methods (Map id→name), customer, supplier, shop, loyalty }
  * يرجع نموذج العرض: كل القيم نصوص جاهزة.
  */
-export function receiptModel({ invoice, lines, payments = [], methodNames = new Map(), customer = null, supplier = null, shop = {} }) {
+export function receiptModel({ invoice, lines, payments = [], methodNames = new Map(), customer = null, supplier = null, shop = {}, loyalty = null }) {
   const cur = invoice.currency || 'ILS';
   const m = (v) => formatMoney(v, cur);
   const totals = [];
@@ -61,6 +62,8 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
     totals.push({ label, value: m(p.amount) });
   }
   const voided = invoice.status === 'void';
+  // نقاط الولاء لزبون له حساب: ما صُرف وما كُسب في هذه الفاتورة ورصيده الآن (loyalty من features/loyalty/repo.js forInvoice)
+  if (invoice.type === 'sale' && !voided) totals.push(...loyaltyLines(loyalty));
   // فاتورة فيها ضريبة تحمل رقم المشتغل المرخّص تحت اسم المحل
   const taxNo = tax > 0 && shop.settings && shop.settings.tax && String(shop.settings.tax.number || '').trim();
   return {
