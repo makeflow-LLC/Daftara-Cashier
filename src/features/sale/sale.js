@@ -28,6 +28,7 @@ import { readPrefs } from '../settings/settings.js';
 import { wholesaleOf, repriceLines, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
 import { creditGate } from '../customers/limit.js';
 import { saveQuoteSheet, showQuoteCard } from '../quotes/quotes.js';
+import { redeemPlan, maxRedeem, pointsValue, pointsText } from '../../domain/loyalty.js';
 
 const PREF = 'cashier-sale-camera';
 
@@ -42,9 +43,9 @@ export function renderSale(el, params = {}) {
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
   // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
   // tier: 'wholesale' = فاتورة جملة (كل صنف بسعر جملته إن كان له). tierAuto: حوّلها اختيار زبون جملة (فتعود مفرقًا بإزالته)
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false });
+  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false, points: 0, pointsFor: null });
   let cart = empty();
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto });
+  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
   // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
   const wholesaleOn = app.feature('wholesale');
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
@@ -101,7 +102,70 @@ export function renderSale(el, params = {}) {
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, points: cart.points || 0, pointsFor: cart.pointsFor || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+  }
+
+  // نقاط الولاء: رصيد زبون السلة يُقرأ حين يُختار، والنقاط المصروفة (cart.points) تدخل خصمًا على الفاتورة
+  let pts = { id: null, balance: 0, loading: false };
+  function syncPoints() {
+    const id = cart.customer ? cart.customer.id : null;
+    if (cart.points && cart.pointsFor !== id) { cart.points = 0; cart.pointsFor = null; }
+    if (!id || !app.loyalty.rules()) { pts = { id: null, balance: 0, loading: false }; return; }
+    if (pts.id === id) return;
+    pts = { id, balance: 0, loading: true };
+    app.loyalty.balance(id).then((b) => { if (pts.id === id) { pts = { id, balance: b, loading: false }; paint(); } }).catch(() => {});
+  }
+  // تعديل فاتورة صُرفت عليها نقاط: نقاطها ترجع لرصيده عند الحفظ، فتُحسب له من الآن
+  const pointsAvail = () => pts.balance + (cart.edit && cart.customer && cart.edit.customerId === cart.customer.id ? cart.edit.points || 0 : 0);
+  /** السلة بعد صرف النقاط: { totals, discount, points, value } (domain/loyalty.js). */
+  function plan(pr) {
+    const rules = app.loyalty.rules();
+    const want = rules && cart.customer && cart.points > 0 && cart.pointsFor === cart.customer.id ? (pts.loading ? cart.points : Math.min(cart.points, pointsAvail())) : 0;
+    return redeemPlan(pr.lines, cart.discount, want, rules, tax);
+  }
+  function pointsChip(pl) {
+    const rules = app.loyalty.rules();
+    if (!rules || !cart.customer || pts.loading || pts.id !== cart.customer.id) return null;
+    if (pl.points > 0) {
+      return h('div', { class: 'cust-chip points-chip' }, icon('star', 16),
+        h('span', null, 'نقاط: ', num(pointsText(pl.points)), ' = خصم ', money(pl.value)),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'لا تصرف النقاط', onclick: () => { cart.points = 0; cart.pointsFor = null; changed(); } }, icon('x', 16)));
+    }
+    const have = pointsAvail();
+    if (have <= 0) return null;
+    const mx = maxRedeem(have, pl.totals.subtotal - pl.totals.discount, rules);
+    if (mx <= 0) return h('div', { class: 'cust-chip points-chip muted' }, icon('star', 16), h('span', null, 'له ', num(pointsText(have)), have < rules.min ? [' — يصرفها حين تصل ', num(pointsText(rules.min))] : null));
+    return h('button', { class: 'chip chip-ghost points-btn', type: 'button', onclick: () => openPoints(mx, have) }, icon('star', 16),
+      h('span', null, 'له ', num(pointsText(have)), ' — اصرفها (', num(formatMoney(pointsValue(mx, rules), base)), ')'));
+  }
+  function openPoints(mx, have) {
+    const rules = app.loyalty.rules();
+    const v = input({ dir: 'ltr', inputmode: 'numeric', class: 'input input-xl', value: String(mx) });
+    const worth = h('div', { class: 'pay-change ok' });
+    const read = () => (/^[0-9]+$/.test(v.value.trim()) ? Number(v.value.trim()) : null);
+    const paintWorth = () => {
+      const n = read();
+      const ok = n !== null && n > 0 && n <= mx;
+      worth.className = `pay-change ${ok ? 'ok' : 'bad'}`;
+      fill(worth, ...(ok ? [h('span', null, 'خصم على هذه الفاتورة'), money(pointsValue(n, rules))] : [h('span', null, n !== null && n > mx ? `أكثر ما يُصرف هنا ${pointsText(mx)}` : 'اكتب عدد النقاط')]));
+    };
+    v.addEventListener('input', paintWorth);
+    paintWorth();
+    openSheet((close) => h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        const n = read();
+        if (n === null || n <= 0 || n > mx) { feedback.error(); v.focus(); return; }
+        cart.points = n; cart.pointsFor = cart.customer.id;
+        close(); changed(); feedback.ok();
+      },
+    },
+      h('p', { class: 'muted' }, 'رصيد ', cart.customer.name, ': ', num(pointsText(have)), ' = ', num(formatMoney(pointsValue(have, rules), base))),
+      field('كم نقطة يصرف الآن؟', v),
+      worth,
+      button('اصرف النقاط', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+    ), { title: 'صرف نقاط الزبون' });
+    setTimeout(() => { v.focus(); v.select(); }, 150);
   }
 
   // العروض تُحسب من جديد مع كل تغيير: السطور كما في السلة + خصم العرض (domain/offers.js)
@@ -110,8 +174,10 @@ export function renderSale(el, params = {}) {
   }
 
   function paint() {
+    syncPoints();
     const pr = priced();
-    const t = cartTotals(pr.lines, cart.discount, 0, tax);
+    const pl = plan(pr);
+    const t = pl.totals;
     if (!cart.lines.length) {
       fill(cartEl, emptyState('cart', 'السلة فارغة', cameraOn ? 'امسح باركود الصنف بالكاميرا أو ابحث باسمه.' : 'ابحث باسم الصنف أو اكتب الباركود.'));
     } else {
@@ -140,7 +206,7 @@ export function renderSale(el, params = {}) {
       cart.exchange ? h('div', { class: 'cust-chip exchange-chip' }, icon('swap', 16),
         h('span', null, 'تبديل: للزبون ', money(cart.exchange.amount), cart.exchange.number ? [' من المرتجع ', num(cart.exchange.number)] : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
-      h('div', { class: 'sale-offers' }, tierChip(), quoteChip(t)));
+      h('div', { class: 'sale-offers' }, tierChip(), pointsChip(pl), quoteChip(t)));
     fill(totalEl,
       h('div', { class: 'pt-main' }, money(t.total)),
       h('div', { class: 'pt-sub' },
@@ -613,7 +679,8 @@ export function renderSale(el, params = {}) {
   // ---------- الدفع ----------
   async function pay() {
     const pr = priced();
-    const t = cartTotals(pr.lines, cart.discount, 0, tax);
+    const pl = plan(pr);
+    const t = pl.totals;
     if (!t.count) return;
     const edit = cart.edit;
     const raffOrder = cart.raff;
@@ -637,8 +704,10 @@ export function renderSale(el, params = {}) {
       const credit = payments.filter((p) => p.kind === 'credit').reduce((a, p) => a + p.amount, 0);
       const add = credit - (edit && customer && edit.customerId === customer.id ? edit.credit : 0);
       if (customer && add > 0 && !(await creditGate(customer.id, add))) throw new Error('لم يُحفظ — فوق حد دين الزبون');
+      // النقاط لزبون السلة: تغيّر الزبون في نافذة الدفع ← تُزال النقاط أولًا (الإجمالي يتغير)
+      if (pl.points > 0 && !(customer && cart.customer && customer.id === cart.customer.id)) throw new Error('النقاط المصروفة لزبون آخر — أزل النقاط من السلة أو أعد اختيار زبونها');
       const r = await app.sales.checkout({
-        lines: pr.lines, discount: cart.discount, payments, customerId: customer ? customer.id : null, currency: base, tax,
+        lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax,
         note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
@@ -694,7 +763,8 @@ export function renderSale(el, params = {}) {
   async function directCash() {
     if (!direct || directBusy) return;
     const pr = priced();
-    const t = cartTotals(pr.lines, cart.discount, 0, tax);
+    const pl = plan(pr);
+    const t = pl.totals;
     if (!t.count) return;
     if (cart.edit || cart.exchange || cart.order || cart.quote || t.total <= 0) { pay(); return; }
     directBusy = true;
@@ -703,7 +773,7 @@ export function renderSale(el, params = {}) {
       const customer = cart.customer;
       const raffOrder = cart.raff;
       const r = await app.sales.checkout({
-        lines: pr.lines, discount: cart.discount, payments: [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }],
+        lines: pr.lines, discount: pl.discount, points: pl.points, payments: [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }],
         customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact,
       });
       if (raffOrder) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
@@ -715,7 +785,7 @@ export function renderSale(el, params = {}) {
       const open = () => showReceipt(r.invoice.id, { doneLabel: 'إغلاق', doneIcon: 'x', manage: true, onChanged: () => fill(lastEl) });
       fill(lastEl, h('button', { class: 'cust-chip last-chip', type: 'button', onclick: open }, icon('receipt', 16),
         h('span', null, 'آخر بيع ', num(r.invoice.number), ': ', money(r.invoice.total), ' — اضغط للفاتورة')));
-      toast(`بِيع نقدًا ${formatMoney(r.invoice.total, base)} — ${r.invoice.number}`, { kind: 'ok', ms: 2200 });
+      toast(`بِيع نقدًا ${formatMoney(r.invoice.total, base)} — ${r.invoice.number}${r.points && r.points.earned ? ` · كسب ${pointsText(r.points.earned)}` : ''}`, { kind: 'ok', ms: 2200 });
       search.focus();
     } catch (e) { feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); } finally { directBusy = false; }
   }
@@ -762,6 +832,12 @@ export function renderSale(el, params = {}) {
       contact: inv.contact_phone || inv.contact_address ? { phone: inv.contact_phone || null, address: inv.contact_address || null } : null,
       edit: { id: inv.id, number: inv.number, total: inv.total, prior, credit: pv.credit, customerId: inv.customer_id || null },
     };
+    // نقاط صُرفت على الفاتورة: تبقى مصروفة عليها (قيمتها تخرج من خصمها وتُحسب نقاطًا من جديد)
+    const red = app.loyalty.rules() && cart.customer ? await app.loyalty.redeemedOn(inv) : { points: 0, value: 0 };
+    if (red.points > 0) {
+      cart.points = red.points; cart.pointsFor = cart.customer.id; cart.edit.points = red.points;
+      cart.discount = inv.discount - red.value > 0 ? { type: 'amount', value: inv.discount - red.value } : null;
+    }
     changed();
   }
 

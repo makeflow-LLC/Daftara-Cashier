@@ -41,6 +41,7 @@ export function renderMore(el) {
       ordersTile,
       quotesTile,
       plansTile,
+      tile('star', 'نقاط الولاء', 'amber', go('/loyalty'), app.feature('loyalty') && can('reports')),
       tile('cash', 'الصندوق', 'amber', go('/cash'), can('cash')),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),

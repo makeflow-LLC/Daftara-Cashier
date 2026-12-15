@@ -92,6 +92,10 @@ export const TABLES = [
   { name: 'installment_plans', remote: 'cashier_installment_plans', mode: 'lww', columns: {
     id: null, shop_id: null, number: '', seq: 0, customer_id: null, invoice_id: null, total: 0, count: 0, period: 'month', first_due: null,
     schedule: [], status: 'active', status_at: null, note: null, device_id: null, created_by: null, ...LWW } },
+  // نقاط الولاء: كسب وصرف وسحب ورد وتعديل يدوي؛ رصيد الزبون مجموع points
+  { name: 'loyalty_entries', remote: 'cashier_loyalty_entries', mode: 'append', columns: {
+    id: null, shop_id: null, customer_id: null, type: 'adjust', points: 0, amount: 0, invoice_id: null,
+    note: null, device_id: null, created_by: null, ...APPEND } },
 ];
 
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.name, t]));

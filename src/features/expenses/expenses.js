@@ -127,7 +127,7 @@ export function renderExpenses(el) {
   async function load() {
     const { from, to } = periodBounds(period);
     const [items, methods] = await Promise.all([app.expenses.list(from, to), app.db.payment_methods.toArray()]);
-    const shown = seeSalaries ? items : items.filter((e) => e.category !== SALARY);
+    const shown = seeSalaries ? items : items.filter((e) => e.category !== SALARY && e.category !== 'commission');
     const t = expenseTotals(shown);
     const mName = new Map([...methods.map((m) => [m.id, m.kind === 'cash' ? 'من الدرج' : m.name]), ...app.accounting.boxes().map((b) => [b.id, b.name])]);
     const isNow = period === periodOf(localDay());

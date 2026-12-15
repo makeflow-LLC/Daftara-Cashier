@@ -35,6 +35,8 @@ import { createAccountingRepo } from '../features/accounting/repo.js';
 import { createOrderRepo } from '../features/orders/repo.js';
 import { createQuoteRepo } from '../features/quotes/repo.js';
 import { createInstallmentRepo } from '../features/installments/repo.js';
+import { createLoyaltyRepo } from '../features/loyalty/repo.js';
+import { loyaltyRules } from '../domain/loyalty.js';
 import { localDay } from '../domain/offers.js';
 import { createMigrateRepo } from '../features/tools/migrate-repo.js';
 import { createRaff } from './raff.js';
@@ -139,7 +141,8 @@ export const app = {
     const deps = { db: app.db, store: app.store, getContext: () => app.ctx };
     app.products = createProductRepo(deps);
     app.media = createMedia(deps);
-    app.sales = createSaleRepo({ ...deps, clock });
+    app.loyalty = createLoyaltyRepo({ ...deps, getRules: () => loyaltyRules(app.shop?.settings, app.feature('loyalty')) });
+    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty });
     app.customers = createCustomerRepo(deps);
     app.inventory = createInventoryRepo({ ...deps, clock });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });

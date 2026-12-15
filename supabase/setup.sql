@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -1749,6 +1749,64 @@ begin
     execute format('drop policy if exists member_update on public.%I', t.tbl);
     execute format('create policy member_update on public.%I for update to authenticated
                     using (public.cashier_is_member(shop_id)) with check (public.cashier_can_write(shop_id))', t.tbl);
+  end loop;
+end $$;
+
+-- ===== 0017_loyalty.sql =====
+-- نقاط الولاء. آمن لإعادة التشغيل.
+-- حركات نقاط الزبون (إضافة فقط): points موجبة (كسب، رد، هدية) أو سالبة (صرف، سحب)، ورصيده مجموعها.
+-- القاعدة (كل كم = نقطة، وكل كم نقطة = كم خصمًا) في إعدادات المحل settings.loyalty.
+
+create table if not exists public.cashier_loyalty_entries (
+  id uuid primary key, shop_id uuid not null references public.cashier_shops(id) on delete cascade,
+  customer_id uuid not null,
+  type text not null check (type in ('earn', 'redeem', 'unearn', 'restore', 'adjust')),
+  points integer not null,
+  amount bigint not null default 0,               -- redeem/restore: قيمة الخصم. earn: إجمالي الفاتورة
+  invoice_id uuid,
+  note text check (note is null or length(note) <= 200),
+  device_id uuid, created_by uuid,
+  created_at timestamptz not null default now(), server_seq bigint, server_at timestamptz
+);
+create index if not exists cashier_loyalty_entries_customer on public.cashier_loyalty_entries (shop_id, customer_id);
+
+do $$
+declare
+  t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_loyalty_entries', 'append')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop trigger if exists sync_stamp on public.%I', t.tbl);
+    execute format('create trigger sync_stamp before insert or update on public.%I
+                    for each row execute function public.cashier_sync_stamp(%L)', t.tbl, t.mode);
+    execute format('drop trigger if exists sync_head on public.%I', t.tbl);
+    execute format('create trigger sync_head after insert or update on public.%I
+                    for each row execute function public.cashier_sync_head()', t.tbl);
+    execute format('create index if not exists %I on public.%I (shop_id, server_seq)', t.tbl || '_pull', t.tbl);
+    execute format('alter table public.%I enable row level security', t.tbl);
+    execute format('revoke all on public.%I from anon', t.tbl);
+    execute format('grant select, insert on public.%I to authenticated', t.tbl);
+    execute format('drop policy if exists member_select on public.%I', t.tbl);
+    execute format('create policy member_select on public.%I for select to authenticated
+                    using (public.cashier_is_member(shop_id))', t.tbl);
+  end loop;
+end $$;
+
+-- الكتابة تشترط الترخيص كباقي جداول المحل (0003)
+do $$
+declare t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_loyalty_entries', 'append')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop policy if exists member_insert on public.%I', t.tbl);
+    execute format('create policy member_insert on public.%I for insert to authenticated
+                    with check (public.cashier_can_write(shop_id))', t.tbl);
   end loop;
 end $$;
 

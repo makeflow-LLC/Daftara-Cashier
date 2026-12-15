@@ -1,6 +1,7 @@
 // المصاريف والرواتب (نقي): بنود المصاريف (كهرباء، إيجار، رواتب، مواصلات…)، مجاميعها لفترة،
 // ما خرج منها من الدرج، ورواتب الموظفين: لكل موظف راتب ويوم دفع، وهل دُفع راتب الشهر أم تأخر.
-// الموظفون في settings.payroll للمحل: { employees: [{ id, name, salary, payDay, staffId, since, active }] }
+// الموظفون في settings.payroll للمحل: { employees: [{ id, name, salary, payDay, staffId, since, active, commission, target, bonus }] }
+// (العمولة وهدف المبيعات: domain/commission.js)
 // ودفع الراتب مصروف عادي ببند «رواتب» يحمل employee_id وشهر الراتب period (YYYY-MM).
 import { sum } from './money.js';
 import { dueStatus, isDay } from './dues.js';
@@ -14,6 +15,7 @@ export const EXPENSE_CATEGORIES = Object.freeze([
   { key: 'internet', name: 'إنترنت واتصالات', icon: 'phone' },
   { key: 'transport', name: 'مواصلات ونقل', icon: 'truck' },
   { key: SALARY, name: 'رواتب', icon: 'users' },
+  { key: 'commission', name: 'عمولات', icon: 'chart' },
   { key: 'maintenance', name: 'صيانة', icon: 'sliders' },
   { key: 'supplies', name: 'مستلزمات المحل', icon: 'basket' },
   { key: 'taxes', name: 'رسوم وضرائب', icon: 'clipboard' },

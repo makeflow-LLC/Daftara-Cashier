@@ -50,5 +50,7 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(5).stores({ orders: 'id, status, due_date' });
   // 6: عروض الأسعار وخطط التقسيط
   db.version(6).stores({ quotes: 'id, status, valid_until', installment_plans: 'id, customer_id, status' });
+  // نقاط الولاء
+  db.version(7).stores({ loyalty_entries: 'id, customer_id, invoice_id' });
   return db;
 }
