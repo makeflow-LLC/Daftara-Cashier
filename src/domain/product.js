@@ -110,6 +110,13 @@ export function validateProduct(p) {
   if (!errors.sell_price && !errors.cost_price && p.cost_price > 0 && p.sell_price > 0 && p.sell_price < p.cost_price) {
     warnings.push('سعر البيع أقل من التكلفة — ستبيع بخسارة');
   }
+  // سعر الجملة اختياري (null)؛ إن كُتب فمبلغ صحيح، والعادة أن يكون بين التكلفة وسعر المفرق
+  const w = p.wholesale_price;
+  if (w !== null && w !== undefined && (!Number.isSafeInteger(w) || w < 0)) errors.wholesale_price = 'سعر الجملة غير صحيح';
+  else if (w > 0 && !errors.sell_price) {
+    if (p.sell_price > 0 && w > p.sell_price) warnings.push('سعر الجملة أعلى من سعر المفرق — راجعه');
+    else if (p.cost_price > 0 && w < p.cost_price) warnings.push('سعر الجملة أقل من التكلفة — ستبيع الجملة بخسارة');
+  }
   return { ok: Object.keys(errors).length === 0, errors, warnings };
 }
 
@@ -124,6 +131,7 @@ export function validatePack(u) {
   if (!u.name || !String(u.name).trim()) return 'اكتب اسم العبوة';
   if (!Number.isSafeInteger(u.factor) || u.factor <= 1000) return 'عدد القطع في العبوة يجب أن يكون أكثر من 1';
   if (u.barcode && !isAcceptableBarcode(u.barcode)) return 'باركود العبوة غير صحيح';
+  if (u.wholesale_price !== null && u.wholesale_price !== undefined && (!Number.isSafeInteger(u.wholesale_price) || u.wholesale_price < 0)) return 'سعر جملة العبوة غير صحيح';
   return null;
 }
 

@@ -95,6 +95,114 @@ export function oldestUnpaidAt(entries) {
   return null;
 }
 
+// ---------- حد الدين ----------
+/**
+ * حد دين الزبون (customers.credit_limit بأصغر وحدة): null = بلا حد، 0 = لا يُباع له آجلًا أبدًا.
+ * add = ما سيُضاف على حسابه الآن (بيع آجل أو دين يدوي). يرجع:
+ *   limited   للزبون حد
+ *   available كم يمكن أن يأخذ آجلًا بعد (null = بلا حد)
+ *   after     رصيده بعد هذه العملية
+ *   over      بكم يتجاوز الحد بعدها (0 = ضمن الحد)
+ */
+export function creditCheck({ balance = 0, limit = null, add = 0 } = {}) {
+  const after = balance + Math.max(0, add);
+  if (!Number.isSafeInteger(limit) || limit < 0) return { limited: false, available: null, after, over: 0 };
+  return { limited: true, available: Math.max(0, limit - balance), after, over: add > 0 ? Math.max(0, after - limit) : 0 };
+}
+
+/** يقرأ حد الدين من خانة: فارغة (null) = بلا حد، وإلا مبلغ صحيح ≥ 0. يرجع { value } أو { error }. */
+export function cleanCreditLimit(v) {
+  if (v === null || v === undefined) return { value: null };
+  if (!Number.isSafeInteger(v) || v < 0) return { error: 'حد الدين غير صحيح' };
+  return { value: v };
+}
+
+// ---------- أعمار الديون ----------
+// ما بقي على الزبون مقسومًا حسب عمر كل دين: الدفعات والمرتجعات والخصومات تسدّد الأقدم أولًا (كما في oldestUnpaidAt)،
+// فما يبقى هو الأحدث، ويُعدّ عمره من يوم تسجيله.
+export const AGING_BUCKETS = Object.freeze([
+  { key: 'd30', label: 'حتى 30 يومًا', short: '0–30', max: 30 },
+  { key: 'd60', label: '31 إلى 60 يومًا', short: '31–60', max: 60 },
+  { key: 'd90', label: '61 إلى 90 يومًا', short: '61–90', max: 90 },
+  { key: 'old', label: 'أكثر من 90 يومًا', short: '+90', max: Infinity },
+]);
+const DAY_MS = 86400000;
+
+/** كم يومًا مرّ على هذا التاريخ (0 لليوم نفسه وللمستقبل). */
+export function daysSince(iso, now = Date.now()) {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / DAY_MS)) : 0;
+}
+
+/** رقم فترة العمر (فهرس في AGING_BUCKETS) لعدد أيام. */
+export function bucketOf(days) {
+  return AGING_BUCKETS.findIndex((b) => days <= b.max);
+}
+
+/**
+ * أعمار دين زبون من قيوده (كل القيود: العكسية والملغاة تُستبعد هنا). يرجع
+ * { total, buckets: [مبلغ كل فترة], oldestAt, oldestDays, advance: رصيد له عندك إن دفع أكثر }.
+ * مجموع buckets = رصيده إن كان عليه دين، وصفر إن لم يكن.
+ */
+export function agingOf(entries, now = Date.now()) {
+  const rows = statement(effectiveEntries(entries));
+  let credit = -sum(rows.filter((e) => e.amount < 0), (e) => e.amount);
+  const buckets = AGING_BUCKETS.map(() => 0);
+  let oldestAt = null;
+  for (const e of rows) {
+    if (e.amount <= 0) continue;
+    const paid = Math.min(credit, e.amount);
+    credit -= paid;
+    const left = e.amount - paid;
+    if (!left) continue;
+    if (!oldestAt) oldestAt = e.created_at;
+    buckets[bucketOf(daysSince(e.created_at, now))] += left;
+  }
+  return { total: sum(buckets, (x) => x), buckets, oldestAt, oldestDays: oldestAt ? daysSince(oldestAt, now) : 0, advance: credit };
+}
+
+/**
+ * تقرير أعمار الديون. list = [{ id, name, phone, credit_limit, entries }].
+ * rows: من عليه دين فقط، الأقدم دينًا أولًا. totals: مجموع كل فترة. total: مجموع الديون.
+ */
+export function agingReport(list, now = Date.now()) {
+  const rows = [];
+  for (const c of list) {
+    const a = agingOf(c.entries || [], now);
+    if (a.total > 0) rows.push({ id: c.id, name: c.name, phone: c.phone || null, credit_limit: c.credit_limit ?? null, ...a });
+  }
+  rows.sort((a, b) => b.oldestDays - a.oldestDays || b.total - a.total || a.name.localeCompare(b.name, 'ar'));
+  const totals = AGING_BUCKETS.map((_, i) => sum(rows, (r) => r.buckets[i]));
+  return { rows, totals, total: sum(totals, (x) => x) };
+}
+
+/**
+ * أقسام التصدير (domain/reports.js reportSheets و PDF التقارير). fmt(مبلغ) ← نص.
+ * full = Excel (كل الفترات أعمدة)؛ وإلا PDF (أعمدة أقل لتتسع الصفحة) مع ملخص الفترات.
+ */
+export function agingSections(report, { fmt, full = false }) {
+  const summary = {
+    title: 'الملخص',
+    head: ['عمر الدين', 'المبلغ', 'من الديون'],
+    rows: [
+      ...AGING_BUCKETS.map((b, i) => [b.label, fmt(report.totals[i]), `${report.total ? Math.round((report.totals[i] * 100) / report.total) : 0}%`]),
+      ['المجموع', fmt(report.total), report.total ? '100%' : '0%'],
+    ],
+  };
+  const detail = full
+    ? {
+      title: 'الزبائن',
+      head: ['الزبون', 'الجوال', ...AGING_BUCKETS.map((b) => `${b.short} يوم`), 'المجموع', 'أقدم دين (يوم)'],
+      rows: report.rows.map((r) => [r.name, r.phone || '', ...r.buckets.map(fmt), fmt(r.total), String(r.oldestDays)]),
+    }
+    : {
+      title: 'الزبائن (الأقدم دينًا أولًا)',
+      head: ['الزبون', 'عليه', 'فوق 90 يومًا', 'أقدم دين (يوم)'],
+      rows: report.rows.map((r) => [r.name, fmt(r.total), fmt(r.buckets[AGING_BUCKETS.length - 1]), String(r.oldestDays)]),
+    };
+  return [summary, detail];
+}
+
 /** رقم واتساب دولي بلا +: 0599123456 → 970599123456. يرجع '' إن لم يصلح. */
 export function normalizePhone(raw, cc = DEFAULT_COUNTRY_CODE) {
   const s = String(raw || '').trim()

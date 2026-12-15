@@ -2,7 +2,7 @@
 // تذكير وكشف عبر واتساب، والاستيراد من دفترة.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, iconButton, emptyState, syncBadge, button, money, secretMoney, input, field, dataTable, helpButton } from '../../ui/components.js';
+import { header, iconButton, emptyState, syncBadge, button, money, secretMoney, input, field, dataTable, helpButton, switchRow } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
@@ -18,6 +18,8 @@ import { debtTabs } from './tabs.js';
 import { showVoucher } from './voucher.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { statementSheet } from './statement.js';
+import { creditGate, limitLine } from './limit.js';
+import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesale.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 // من يبيع أو يسجّل ديونًا يضيف زبونًا ويستلم دفعة؛ المراقب يرى فقط
@@ -29,6 +31,14 @@ export function openLink(url) {
   const native = globalThis.Capacitor?.isNativePlatform?.();
   const w = native ? null : window.open(url, '_blank', 'noopener');
   if (!w) window.location.href = url;
+}
+
+/** علامات صغيرة بجانب اسم الزبون في القائمة: فوق حد دينه، زبون جملة. */
+function custTags(c) {
+  const over = Number.isSafeInteger(c.credit_limit) && c.balance > c.credit_limit;
+  const wholesale = app.feature('wholesale') && isWholesaleCustomer(app.shop?.settings, c.id);
+  if (!over && !wholesale) return null;
+  return [over ? h('span', { class: 'tag-over' }, 'فوق الحد') : null, wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : null];
 }
 
 // ============ القائمة ============
@@ -51,7 +61,9 @@ export function renderCustomers(el) {
         button('زبون جديد', { icon: 'plus', onclick: () => editCustomer(null, (c) => navigate(`/customers/view?id=${c.id}`)) }),
         app.can('credit') ? button('استيراد من دفترة', { kind: 'outline', icon: 'clipboard', onclick: () => importFromDaftara(load) }) : null,
       ) : null,
-      app.can('see_debts') ? button('ذكّر الزبائن بديونهم', { kind: 'outline', icon: 'chat', block: true, onclick: () => navigate('/customers/remind') }) : null,
+      app.can('see_debts') ? h('div', { class: 'product-actions' },
+        button('ذكّر الزبائن بديونهم', { kind: 'outline', icon: 'chat', onclick: () => navigate('/customers/remind') }),
+        button('أعمار الديون', { kind: 'outline', icon: 'calendar', onclick: () => navigate('/customers/aging') })) : null,
       body,
     ),
   );
@@ -74,7 +86,7 @@ export function renderCustomers(el) {
         rows: items,
         onRow: (c) => navigate(`/customers/view?id=${c.id}`),
         columns: [
-          { key: 'name', label: 'الزبون', grow: true, by: (c) => c.name, cell: (c) => h('span', { class: 'dt-name' }, h('span', { class: `avatar ${c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)), h('span', null, c.name)) },
+          { key: 'name', label: 'الزبون', grow: true, by: (c) => c.name, cell: (c) => h('span', { class: 'dt-name' }, h('span', { class: `avatar ${c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)), h('span', null, c.name, custTags(c))) },
           { key: 'phone', label: 'الجوال', by: (c) => c.phone || '', cell: (c) => (c.phone ? h('span', { class: 'num' }, c.phone) : h('span', { class: 'muted' }, '—')) },
           { key: 'note', label: 'ملاحظة', cell: (c) => c.note || '' },
           { key: 'balance', label: 'عليه', num: true, by: (c) => c.balance, cell: (c) => (c.balance ? h('span', { class: c.balance > 0 ? 'owed' : 'credit' }, money(c.balance)) : h('span', { class: 'muted' }, 'لا دين')) },
@@ -85,7 +97,7 @@ export function renderCustomers(el) {
     fill(body, items.length ? h('div', { class: 'list' }, ...items.slice(0, 200).map((c) => h('button', {
       class: 'row row-tap', type: 'button', onclick: () => navigate(`/customers/view?id=${c.id}`),
     }, h('span', { class: `avatar ${c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)),
-      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name), c.phone ? h('span', { class: 'row-sub num' }, c.phone) : null),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name, custTags(c)), c.phone ? h('span', { class: 'row-sub num' }, c.phone) : null),
       c.balance ? h('span', { class: `row-end ${c.balance > 0 ? 'owed' : 'credit'}` }, money(c.balance)) : h('span', { class: 'row-end muted small' }, 'لا دين'))))
       : emptyState('search', 'لا نتائج', `لا زبون يطابق «${query}»`));
   }
@@ -129,6 +141,10 @@ export async function renderCustomer(el, params) {
         h('div', { class: 'hero-value' }, money(Math.abs(c.balance))),
         owes && days >= 1 ? h('div', { class: 'hero-mini-label' }, `أقدم دين منذ ${days} يوم`) : null,
         c.note ? h('div', { class: 'hero-mini-label' }, c.note) : null),
+      // حد الدين (من بطاقته) ومتاحه، وعلامة زبون الجملة
+      h('div', { class: 'cust-tags' },
+        c.credit_limit !== null && c.credit_limit !== undefined ? limitLine({ limited: true, limit: c.credit_limit, balance: c.balance, available: Math.max(0, c.credit_limit - c.balance) }) : null,
+        app.feature('wholesale') && isWholesaleCustomer(app.shop?.settings, c.id) ? h('div', { class: 'limit-line tier' }, icon('box', 15), h('span', null, 'زبون جملة: فواتيره بسعر الجملة')) : null),
       canWrite() ? h('div', { class: 'big-actions' },
         h('button', { class: 'big-btn pay', type: 'button', onclick: () => amountSheet('payment') }, icon('cash', 26), h('span', null, 'استلمت دفعة')),
         app.can('credit') ? h('button', { class: 'big-btn debt', type: 'button', onclick: () => amountSheet('debt') }, icon('plus', 26), h('span', null, 'دين جديد')) : null) : null,
@@ -284,6 +300,8 @@ export async function renderCustomer(el, params) {
         if (d === null || d < 0) { feedback.error(); toast('اكتب مبلغ الخصم', { kind: 'error' }); disc.focus(); return; }
         if (v === null || v < 0 || (!v && !d)) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         busy = true;
+        // حد دين الزبون: دين يدوي فوقه يحتاج تأكيدًا أو موافقة
+        if (!isPay && !(await creditGate(c.id, v, { what: 'دين' }))) { busy = false; return; }
         try {
           const entry = isPay ? await app.customers.recordPayment(c.id, v, method, { discount: d, note: note.value }) : await app.customers.addDebt(c.id, v, note.value);
           if (v) app.sms.notify(isPay ? 'payment' : 'debt', c, v); // رسالة SMS تلقائية إن شغّلها صاحب المحل
@@ -340,6 +358,12 @@ export function editCustomer(c, onSaved, onDelete = null) {
   // خصم دائم لهذا الزبون (زبون جملة أو قريب): يُطبَّق على فاتورته تلقائيًا حين يُختار في البيع
   const discs = app.shop?.settings?.customerDiscounts || {};
   const disc = input({ dir: 'ltr', inputmode: 'decimal', placeholder: '0', value: c && discs[c.id] ? formatDecimal(discs[c.id], 2, { trim: true, group: false }) : '' });
+  // حد الدين: لمن يملك «يتجاوز حد دين الزبون» (صاحب المحل والمدير). فارغ = بلا حد، 0 = لا آجل له أبدًا
+  const canLimit = app.can('over_limit') && app.can('credit');
+  const limit = input({ dir: 'ltr', inputmode: 'decimal', placeholder: 'بلا حد', value: c && Number.isSafeInteger(c.credit_limit) ? formatDecimal(c.credit_limit, CURRENCIES[cur()].minor, { trim: true, group: false }) : '' });
+  // زبون جملة: فواتيره بسعر الجملة وحدها (settings.wholesaleCustomers). لمن يعطي خصمًا
+  const canTier = app.feature('wholesale') && app.can('discount');
+  let wholesale = !!c && isWholesaleCustomer(app.shop?.settings, c.id);
   openSheet((close) => h('form', {
     onsubmit: async (e) => {
       e.preventDefault();
@@ -347,7 +371,15 @@ export function editCustomer(c, onSaved, onDelete = null) {
         const data = { name: name.value, phone: phone.value, note: note.value };
         const bp = disc.value.trim() ? parseDecimal(disc.value, 2) : 0;
         if (bp === null || bp < 0 || bp >= 10000) { feedback.error(); toast('الخصم بين 0% و 99%', { kind: 'error' }); return; }
+        if (canLimit) {
+          const lv = limit.value.trim() ? parseMoney(limit.value, cur()) : null;
+          if (limit.value.trim() && (lv === null || lv < 0)) { feedback.error(); toast('حد الدين غير صحيح', { kind: 'error' }); limit.focus(); return; }
+          data.credit_limit = lv;
+        }
         const saved = c ? await app.customers.update(c.id, data) : await app.customers.create(data);
+        if (canTier && wholesale !== isWholesaleCustomer(app.shop?.settings, saved.id)) {
+          await app.updateShopSettings({ wholesaleCustomers: setWholesaleCustomer(app.shop?.settings?.wholesaleCustomers, saved.id, wholesale) });
+        }
         if (app.can('discount') && (bp || 0) !== (discs[saved.id] || 0)) {
           const next = { ...(app.shop?.settings?.customerDiscounts || {}) };
           if (bp) next[saved.id] = bp; else delete next[saved.id];
@@ -356,11 +388,13 @@ export function editCustomer(c, onSaved, onDelete = null) {
         feedback.ok();
         close();
         if (onSaved) onSaved(saved);
-      } catch (err) { feedback.error(); toast(err.errors?.name || 'تعذّر الحفظ', { kind: 'error' }); }
+      } catch (err) { feedback.error(); toast(err.errors?.name || err.errors?.credit_limit || 'تعذّر الحفظ', { kind: 'error' }); }
     },
   },
     field('الاسم', name), field('رقم الجوال (للتذكير وإرسال الفواتير على واتساب)', phone), field('ملاحظة', note),
-    app.can('discount') ? field('خصم دائم لهذا الزبون %', disc, 'يُطبَّق على فواتيره تلقائيًا (زبون جملة مثلًا)') : null,
+    canLimit ? field('حد الدين (اختياري)', limit, 'أقصى ما يكون عليه. فوقه يحتاج البيع بالآجل موافقتك. فارغ = بلا حد، 0 = لا يُباع له بالآجل') : null,
+    canTier ? h('div', { class: 'list' }, switchRow({ title: 'زبون جملة', sub: 'فواتيره بسعر الجملة تلقائيًا حين يُختار في البيع', checked: wholesale, onchange: (v) => { wholesale = v; } })) : null,
+    app.can('discount') ? field('خصم دائم لهذا الزبون %', disc, 'يُطبَّق على فواتيره تلقائيًا') : null,
     button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
     c && onDelete ? button('حذف الزبون', { kind: 'text', onclick: () => { close(); onDelete(); } }) : null,
   ), { title: c ? 'تعديل الزبون' : 'زبون جديد' });

@@ -11,6 +11,7 @@ export const FEATURES = Object.freeze({
   labels:       { name: 'ملصقات الباركود', hint: 'طباعة باركود داخلي للأصناف بلا باركود' },
   stockCount:   { name: 'جرد المخزون', hint: 'عدّ البضاعة ومقارنتها بالمسجّل' },
   quickItems:   { name: 'أزرار البيع السريع', hint: 'أصناف بلا باركود بضغطة واحدة' },
+  wholesale:    { name: 'سعر الجملة', hint: 'سعر ثانٍ للصنف ولكرتونته، تبيع به لزبائن الجملة بضغطة أو لزبون معلَّم «زبون جملة»' },
   directSale:   { name: 'البيع المباشر (نقدًا بضغطة)', hint: 'زر «نقدًا» في شاشة البيع يحفظ الفاتورة فورًا: بلا نافذة دفع ولا انتظار — للزحمة' },
   orders:       { name: 'دفتر الطلبيات', hint: 'طلبية تُستلم الآن وتُسلَّم لاحقًا: تفاصيلها وعربونها وموعدها، ومتابعتها حتى التسليم — للمطابع والخياطة والصيانة' },
   accounting:   { name: 'المحاسبة والصناديق والشيكات', hint: 'سندات قبض وصرف، خزنة وحسابات بنك، شيكات بمواعيدها، وميزان المراجعة للمحاسب' },
@@ -18,7 +19,7 @@ export const FEATURES = Object.freeze({
 
 export const SHOP_TYPES = Object.freeze({
   grocery:     { name: 'بقالة وسوبرماركت', icon: 'basket',
-                 on: ['units', 'expiry', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting'] },
+                 on: ['units', 'expiry', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'wholesale'] },
   clothing:    { name: 'ملابس وأحذية', icon: 'shirt',
                  on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders'] },
   fabrics:     { name: 'أقمشة', icon: 'ruler',
@@ -28,7 +29,7 @@ export const SHOP_TYPES = Object.freeze({
   pharmacy:    { name: 'صيدلية', icon: 'pill',
                  on: ['units', 'expiry', 'splitPayment', 'stockCount', 'accounting'] },
   other:       { name: 'محل آخر', icon: 'store',
-                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders'] },
+                 on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders', 'wholesale'] },
 });
 
 /** خريطة الميزات الافتراضية لنوع محل: { units: true, expiry: false, ... } */

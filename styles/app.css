@@ -1253,6 +1253,39 @@ body{font-weight:500}
 .scan-card-kv strong{font-size:20px}
 .scan-card .btn + .btn{margin-top:var(--space-2)}
 
+/* ---------- سعر الجملة وحد الدين وأعمار الديون ---------- */
+.tier-chip{background:var(--warn-100);color:var(--warn-800)}
+.tier-off{border:2px dashed var(--brand-200);background:#fff;color:var(--brand-700);padding:4px 14px;cursor:pointer;font:inherit;font-weight:700}
+.tier-off:active{background:var(--brand-100)}
+.tier-badge{display:inline-block;margin-right:6px;padding:0 7px;border-radius:var(--radius-pill);background:var(--warn-100);color:var(--warn-800);font-size:12px;font-weight:700;vertical-align:middle}
+.tag-over{display:inline-block;margin-right:6px;padding:0 7px;border-radius:var(--radius-pill);background:var(--danger-100);color:var(--danger-700);font-size:12px;font-weight:700;vertical-align:middle}
+.limit-line{display:flex;align-items:center;gap:6px;margin:0 0 var(--space-2);padding:6px 12px;border-radius:var(--radius-md);background:var(--neutral-200);color:var(--color-muted);font-size:14px;font-weight:600}
+.limit-line.warn{background:var(--warn-100);color:var(--warn-800)}
+.limit-line.bad{background:var(--danger-100);color:var(--danger-700)}
+.limit-line.tier{background:var(--warn-100);color:var(--warn-800)}
+.cust-tags:empty{display:none}
+.cust-tags{margin-bottom:var(--space-2)}
+.limit-gate .rc-kv{margin:0}
+.limit-gate .btn{margin-top:var(--space-2)}
+.age-bar{display:flex;height:10px;border-radius:var(--radius-pill);overflow:hidden;background:var(--neutral-200);margin:var(--space-2) 0}
+.age-bar span{display:block;height:100%}
+.age-0,.age-t0 .age-label::before{background:#2a996c}
+.age-1,.age-t1 .age-label::before{background:#f0a020}
+.age-2,.age-t2 .age-label::before{background:#e2671f}
+.age-3,.age-t3 .age-label::before{background:#aa0b56}
+.age-tiles{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);margin:var(--space-3) 0}
+.age-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:var(--space-2) var(--space-3);border:2px solid var(--color-hairline);border-radius:var(--radius-md);background:var(--color-card);font:inherit;color:inherit;text-align:start;cursor:pointer}
+.age-tile.on{border-color:var(--brand);background:var(--brand-100)}
+.age-tile .age-amt{font-size:18px;font-weight:800}
+.age-t3:not(.zero) .age-amt{color:var(--danger-700)}
+.age-tile.zero .age-amt{color:var(--color-muted)}
+.age-filter{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin:var(--space-2) 0}
+.age-label{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:var(--color-muted)}
+.age-label::before{content:"";width:10px;height:10px;border-radius:3px;flex:none}
+.age-sub{font-size:12.5px;color:var(--color-muted)}
+.age-row .row-main .age-bar{height:6px;margin:4px 0 0;max-width:220px}
+@media (min-width:700px){.age-tiles{grid-template-columns:repeat(4,1fr)}}
+
 @media (min-width:1000px){
   .kbd,.kbd.on{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 6px;border-radius:6px;
     background:#fff;border:1.5px solid var(--frame);border-bottom-width:3px;color:var(--color-muted);

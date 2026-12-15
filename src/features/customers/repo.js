@@ -1,7 +1,7 @@
 // الزبائن على الجهاز. الرصيد لا يُحفظ أبدًا: مجموع قيود الزبون (دين +، دفعة −، مرتجع −).
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, VOID_PREFIX, DISCOUNT_NOTE } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid } from '../../core/ids.js';
 
@@ -48,6 +48,13 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
     return w.append('customer_entries', {
       customer_id: entry.customer_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}`,
     });
+  }
+
+  function limitOf(v) {
+    if (v === undefined) return {};
+    const r = cleanCreditLimit(v);
+    if (r.error) throw invalid({ credit_limit: r.error });
+    return { credit_limit: r.value };
   }
 
   const repo = {
@@ -97,15 +104,33 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       const effective = effectiveEntries(entries);
       return { ...c, balance: balanceOf(entries), entries: ledgerView(entries), raw: effective, oldestUnpaidAt: oldestUnpaidAt(effective) };
     },
-    async create({ name, phone = null, note = null }) {
+    // credit_limit: حد الدين بأصغر وحدة (null = بلا حد، 0 = لا آجل). غير مذكور (undefined) = لا يتغير
+    async create({ name, phone = null, note = null, credit_limit = undefined }) {
       const n = String(name || '').trim();
       if (!n) throw invalid({ name: 'اكتب اسم الزبون' });
-      return store.put('customers', { name: n, phone: phone ? normalizeBarcode(phone) : null, note: note ? String(note).trim() : null });
+      return store.put('customers', { name: n, phone: phone ? normalizeBarcode(phone) : null, note: note ? String(note).trim() : null, ...limitOf(credit_limit) });
     },
-    async update(id, { name, phone, note }) {
+    async update(id, { name, phone, note, credit_limit = undefined }) {
       const n = String(name || '').trim();
       if (!n) throw invalid({ name: 'اكتب اسم الزبون' });
-      return store.patch('customers', id, { name: n, phone: phone ? normalizeBarcode(phone) : null, note: note ? String(note).trim() : null });
+      return store.patch('customers', id, { name: n, phone: phone ? normalizeBarcode(phone) : null, note: note ? String(note).trim() : null, ...limitOf(credit_limit) });
+    },
+    /**
+     * حد دين الزبون الآن: { limit, balance, available, limited } — add (اختياري) ما سيُضاف عليه، فيرجع أيضًا after و over.
+     * زبون غير موجود = بلا حد.
+     */
+    async creditInfo(id, add = 0) {
+      const c = id ? await db.customers.get(id) : null;
+      const limit = c && !c.deleted ? c.credit_limit ?? null : null;
+      const balance = id ? await repo.balance(id) : 0;
+      return { name: c ? c.name : '', limit, balance, ...creditCheck({ balance, limit, add }) };
+    },
+    /** أعمار الديون لكل الزبائن (domain/ledger.js agingReport). */
+    async aging(now = Date.now()) {
+      const [cs, entries] = await Promise.all([db.customers.toArray(), db.customer_entries.toArray()]);
+      const by = new Map();
+      for (const e of entries) { if (!by.has(e.customer_id)) by.set(e.customer_id, []); by.get(e.customer_id).push(e); }
+      return agingReport(cs.filter((c) => !c.deleted).map((c) => ({ ...c, entries: by.get(c.id) || [] })), now);
     },
     remove(id) { return store.remove('customers', id); },
     restore(id) { return store.patch('customers', id, { deleted: false }); },
