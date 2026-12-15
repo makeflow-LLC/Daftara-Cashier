@@ -306,7 +306,7 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           # بصمة شهادة FTP عند Hostinger (نفسها في سير عمل دفترة)؛ إن جدّدوها ضع البصمة الجديدة
-          FTP_CERT: D5:F8:12:83:AA:BE:1E:92:51:FF:84:B3:A5:65:D6:51:91:C9:A5:28
+          FTP_CERT: 58:D0:49:21:BF:37:F7:CA:E2:E7:8B:BB:6F:61:91:0A:36:40:ED:C8
         run: |
           if [ -z "$FTP_SERVER" ]; then echo "::warning::FTP secrets are not set: makeflow.tech was not updated."; exit 0; fi
           echo | openssl s_client -connect "$FTP_SERVER:21" -starttls ftp 2>/dev/null | openssl x509 -noout -subject -enddate -fingerprint -sha1 || true
