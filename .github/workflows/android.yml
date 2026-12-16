@@ -301,7 +301,7 @@ jobs:
           node -e '
             const cfg = { url: process.env.AZURE_AI_KEY ? process.env.AZURE_AI_URL : "", key: process.env.AZURE_AI_KEY || "",
               fast: "gpt-6-luna", smart: "gpt-6.1-terra", license_key: "LQAGz2YjhZJjLP4/6d91+KqTvqbopt+6rH4Lhumxsqc=",
-              limits: { free: 5, ai: 200, per_question: 14, ip: 1500, all: 60000 } };
+              limits: { free: 10, ai: 200, per_question: 14, ip: 1500, all: 60000 } };
             const b = Buffer.from(JSON.stringify(cfg)).toString("base64");
             require("fs").writeFileSync("_site/ai/config.php", `<?php return json_decode(base64_decode(\x27${b}\x27), true);\n`);
           '

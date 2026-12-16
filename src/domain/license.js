@@ -16,7 +16,7 @@ export const PLAN_LABEL = Object.freeze({
   monthly_ai: 'شهري مع المساعد الذكي', yearly_ai: 'سنوي مع المساعد الذكي', ai: 'المساعد الذكي',
 });
 /** أسئلة المساعد الذكي المجانية يوميًا لمن ليس في اشتراكه المساعد (يفرضها وسيط site/ai/). */
-export const AI_FREE_PER_DAY = 5;
+export const AI_FREE_PER_DAY = 10;
 /** زيادة المساعد على الاشتراك: 20 شيكل لكل شهر. */
 export const AI_MONTH_PRICE = 20;
 export const AI_YEAR_PRICE = 200;

@@ -150,3 +150,24 @@ test('license service keeps the assistant code apart from renewals', async () =>
   assert.equal(lic.aiUntil, 0);
   assert.equal(lic.aiCode, plain, 'after the assistant ends, the plain code is sent');
 });
+
+test('assistant switched on from the admin panel reaches the device through checkin', async () => {
+  const { createLicense } = await import('../src/core/license.js');
+  const store = new Map();
+  const meta = { get: async (k, d) => (store.has(k) ? store.get(k) : d), set: async (k, v) => { store.set(k, v); } };
+  const lic = createLicense({ meta, info: { deviceKey: 'abcdef0123456789' }, clock: () => t0, publicKey: btoa(String.fromCharCode(...kp.publicKey)), verifier: async () => nacl.sign.detached.verify });
+  await lic.init();
+  const base = { is_active: true, plan: 'monthly', expires_at: '2026-12-31T00:00:00Z', trial_ends_at: null, server_now: new Date(t0).toISOString() };
+  let answer = { ...base, ai_code: makeCode({ device: 'ZZZZZ-ZZZZZ', expires: '20261231', plan: 'ma' }, sign) };
+  const api = { rest: { rpc: async (fn) => (fn === 'cashier_license_checkin' ? answer : null) } };
+  await lic.gate({ api, ctx: { shopId: 's' } });
+  assert.equal(lic.aiUntil, 0, 'a code for another device is ignored');
+  answer = { ...base, ai_code: makeCode({ device: lic.device, expires: '20261231', plan: 'm' }, sign) };
+  await lic.gate({ api, ctx: { shopId: 's' } });
+  assert.equal(lic.aiUntil, 0, 'a code without the assistant is ignored');
+  const good = makeCode({ device: lic.device, expires: '20261231', plan: 'ma' }, sign);
+  answer = { ...base, ai_code: good };
+  await lic.gate({ api, ctx: { shopId: 's' } });
+  assert.ok(lic.aiUntil > t0 && lic.aiCode === good);
+  assert.equal(lic.codeText, '', 'the subscription code is untouched');
+});
