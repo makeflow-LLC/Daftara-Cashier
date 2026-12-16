@@ -88,6 +88,19 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     return r;
   }
 
+  /** كود مساعد من الخادم: يُقبل إن صحّ توقيعه لهذا الجهاز وكان فيه المساعد، ولا يمسّ كود الاشتراك. */
+  async function adoptAi(text) {
+    try {
+      const verify = await getVerify();
+      const r = verifyCode(text, { device, publicKey: unb64(publicKey), verify, now: trustedNow(clock(), lastSeen) });
+      if (!r.ok || !r.ai) return false;
+      if (ai && Date.parse(ai.expiresAt) > Date.parse(r.expiresAt)) return false;
+      ai = { code: r.code, expiresAt: r.expiresAt };
+      await meta.set('license:ai', ai);
+      return true;
+    } catch { return false; }
+  }
+
   async function setPlay(p) {
     play = p && p.active ? { active: true, plan: p.plan || 'monthly', token: p.token || null, at: clock() } : null;
     await meta.set('license:play', play);
@@ -138,6 +151,8 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     if (!res) return true;
     server = res;
     await meta.set('license:server', server);
+    // المساعد الذكي فُعّل من لوحة الإدارة: الخادم يرسل كوده الموقَّع لهذا الجهاز، فيُحفظ كود المساعد وحده
+    if (res.ai_code && (!ai || ai.code !== res.ai_code)) await adoptAi(res.ai_code);
     const sn = Date.parse(server.server_now);
     if (Number.isFinite(sn) && sn > lastSeen) { lastSeen = sn; await meta.set('lastSeen', sn); }
     compute();

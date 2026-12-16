@@ -507,10 +507,15 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   versions read them as plain codes). `core/license.js` keeps the latest assistant code apart (`license:ai`) so a
   plain renewal does not drop it early; `aiCode` is what the app sends to the proxy.
 - The proxy (`site/ai/`) counts **questions** (`q` id per question, a cap of calls per question), not calls:
-  5 a day without the assistant (`limits.free`), 200 with it (`limits.ai`). Every answer returns `quota`.
+  10 a day without the assistant (`limits.free`), 200 with it (`limits.ai`). Every answer returns `quota`.
 - Google Play builds sell the plain plans only.
 - Voice (1.31.1): `src/core/voice.js` — Android `SpeechPlugin.java` (system `RECOGNIZE_SPEECH` dialog, no mic
   permission of our own), Web Speech in browsers, none on desktop. Home shows the assistant card first («تكلّم» / «اكتب»).
+- **Admin switch (1.31.2):** `cashier_licenses.ai_until` (migration 0018). The MakeFlow panel calls
+  `cashier_admin_ai(shop, monthly_ai | yearly_ai | ai | off, amount, note)`; `cashier_license_checkin`
+  then returns `ai_code`, a `ma`/`ya` code signed for the calling device, and the app's `gate()` keeps it
+  as the assistant code only (the subscription code is untouched). `cashier_admin_issue` (daftara
+  `supabase/admin.sql`) also takes `monthly_ai` / `yearly_ai`.
 
 ## Windows (desktop) and releases
 

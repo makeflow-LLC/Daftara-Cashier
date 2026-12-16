@@ -63,7 +63,7 @@ if (!is_dir($dir)) @mkdir($dir, 0700, true);
 if (!is_file("$dir/.htaccess")) @file_put_contents("$dir/.htaccess", "Require all denied\nDeny from all\n");
 $file = $dir . '/count-' . gmdate('Ymd') . '.json';
 $limits = $cfg['limits'] ?? [];
-$devMax = $unlimited ? (int)($limits['ai'] ?? 200) : (int)($limits['free'] ?? 5);
+$devMax = $unlimited ? (int)($limits['ai'] ?? 200) : (int)($limits['free'] ?? 10);
 $used = 0;
 $fh = @fopen($file, 'c+');
 if ($fh) {
