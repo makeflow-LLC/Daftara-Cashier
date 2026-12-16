@@ -255,13 +255,13 @@ export function renderAsk(el) {
 
 /** بطاقة المساعد في الرئيسية: «تكلّم» يفتح الميكروفون مباشرة، و«اكتب» يفتح الشاشة. */
 export function askBar() {
-  // سطر واحد مدمج حتى لا يدفع أزرار العمل اليومي إلى أسفل الشاشة
+  // سطر واحد مدمج حتى لا يدفع أزرار العمل اليومي إلى أسفل الشاشة: شارة المساعد واسمه، ثم ميكروفون دائري وزر الكتابة
   const card = h('div', { class: 'ask-home' },
     h('button', { class: 'ask-home-main', type: 'button', onclick: () => navigate('/ask') },
-      h('span', { class: 'ask-home-ic' }, '🤖'),
+      h('span', { class: 'ask-home-ic' }, icon('sparkles', 24)),
       h('span', { class: 'row-main' }, h('strong', null, 'المساعد الذكي'), h('span', null, 'اسأل أو اطلب بكلامك'))),
-    h('button', { class: 'btn btn-primary ask-home-talk', type: 'button', hidden: true, 'aria-label': 'تكلّم مع المساعد', onclick: () => askByVoice() }, icon('mic', 22), h('span', null, 'تكلّم')),
-    h('button', { class: 'btn btn-outline ask-home-type', type: 'button', 'aria-label': 'اكتب للمساعد', onclick: () => navigate('/ask') }, icon('chat', 22)));
+    h('button', { class: 'ask-home-talk', type: 'button', hidden: true, 'aria-label': 'تكلّم مع المساعد', title: 'تكلّم', onclick: () => askByVoice() }, icon('mic', 26)),
+    h('button', { class: 'ask-home-type', type: 'button', 'aria-label': 'اكتب للمساعد', title: 'اكتب', onclick: () => navigate('/ask') }, icon('chat', 22)));
   canListen().then((yes) => { card.querySelector('.ask-home-talk').hidden = !yes; });
   return card;
 }
