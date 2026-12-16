@@ -71,7 +71,7 @@ export function renderAsk(el) {
   const paintAi = () => {
     paintQuota();
     fill(aiBtn, aiOn ? '🤖 المساعد الذكي: يعمل' : '🤖 المساعد الذكي: متوقف'); aiBtn.classList.toggle('on', aiOn);
-    fill(aiNote, aiOn ? 'يفهم العامية ويجهّز لك البيع والمصاريف والدفعات لتؤكدها. يرسل سؤالك والأرقام اللازمة للجواب فقط إلى خدمة ذكاء اصطناعي (Microsoft Azure) ولا تُحفظ هناك. بلا إنترنت يجيب من الجهاز.' : 'الإجابة من دفاترك على هذا الجهاز فقط، بلا إنترنت — للأسئلة المعتادة.');
+    fill(aiNote, aiOn ? 'يفهم كلامك العادي ويجهّز لك البيع والمصاريف والدفعات لتؤكدها أنت. بلا إنترنت يجيب عن الأسئلة المعتادة.' : 'يجيب عن الأسئلة المعتادة فقط.');
   };
   app.meta.get(AI_KEY).then((v) => { aiOn = v !== false; paintAi(); });
   app.meta.get(SPEAK_KEY).then((v) => { speakOn = !!v; paintSpeak(); });

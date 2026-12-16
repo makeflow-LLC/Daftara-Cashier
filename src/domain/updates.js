@@ -27,10 +27,12 @@ export function changelogNotes(markdown, version) {
   const out = [];
   for (let i = start + 1; i < lines.length && !lines[i].startsWith('## '); i++) {
     const m = /^-\s+(.*)$/.exec(lines[i].trim());
-    if (m) out.push(m[1].trim());
+    // بنود صاحب الخادم (تحديث الخادم، ملفات SQL) لا تهمّ العميل: لا تظهر في «ما الجديد»
+    if (m && !INTERNAL.test(m[1])) out.push(m[1].trim());
   }
   return out;
 }
+const INTERNAL = /خادم|supabase|\.sql|setup\.sql/i;
 
 /** أول جملة من البند (قبل «:») للعرض المختصر: «الموظفون والصلاحيات». */
 export function noteTitle(note) {
