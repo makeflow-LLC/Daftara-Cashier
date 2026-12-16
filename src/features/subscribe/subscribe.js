@@ -10,7 +10,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
-import { subscribeMessage, PLAN_LABEL, PLAN_PRICE, AI_FREE_PER_DAY, aiUpgradePrice } from '../../domain/license.js';
+import { subscribeMessage, PLAN_LABEL, PLAN_PRICE, aiUpgradePrice } from '../../domain/license.js';
 import { walletNumber, digits, payMessage } from '../../core/pay.js';
 import { openLink } from '../customers/customers.js';
 import { SUPPORT_PHONE } from '../help/feedback.js';
@@ -86,7 +86,7 @@ export function openPaySheet({ pay, plan, meta, onPaid, resume = null, price = P
     });
     mobile.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     fill(box,
-      h('div', { class: 'jp-sum' }, h('span', null, `اشتراك ${PLAN_LABEL[plan]}`), h('strong', { class: 'num' }, `${price} ₪`)),
+      h('div', { class: 'jp-sum' }, h('span', null, plan === 'ai' ? 'المساعد الذكي حتى نهاية اشتراكك' : `اشتراك ${PLAN_LABEL[plan]}`), h('strong', { class: 'num' }, `${price} ₪`)),
       h('label', { class: 'jp-label' }, 'رقم محفظتك في جوال باي'), mobile,
       h('p', { class: 'muted small' }, 'سيصلك رمز تأكيد برسالة نصية على هذا الرقم. لا يُخصم شيء قبل أن تكتب الرمز.'),
       err,
@@ -108,7 +108,7 @@ export function openPaySheet({ pay, plan, meta, onPaid, resume = null, price = P
     });
     otp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     fill(box,
-      h('div', { class: 'jp-sum' }, h('span', null, `اشتراك ${PLAN_LABEL[plan]}`), h('strong', { class: 'num' }, `${Number(r.amount) || price} ₪`)),
+      h('div', { class: 'jp-sum' }, h('span', null, plan === 'ai' ? 'المساعد الذكي حتى نهاية اشتراكك' : `اشتراك ${PLAN_LABEL[plan]}`), h('strong', { class: 'num' }, `${Number(r.amount) || price} ₪`)),
       h('label', { class: 'jp-label' }, 'رمز التأكيد'), otp,
       h('p', { class: 'muted small' }, 'أرسلنا الرمز برسالة نصية إلى ', h('b', { class: 'num', dir: 'ltr' }, mobile), '. بكتابته يُخصم المبلغ من محفظتك ويتفعّل الاشتراك.'),
       err,
@@ -148,6 +148,7 @@ export function renderSubscribe(el) {
   let period = 'yearly';               // yearly | monthly
   let withAi = !!lic.aiUntil;          // مع المساعد الذكي؟ (من عنده المساعد يجدّد به)
   let plan = 'yearly';
+  let renewOpen = false;              // مشترك فتح «تريد تجديد اشتراكك؟»
   const pay = app.pay;
   let payOn = !!(pay && pay.on);      // وسيلة الدفع متاحة الآن؟ تُسأل عند فتح الصفحة
   let manual = false;                 // اختار «وسيلة دفع أخرى، أو التفعيل عبر الدعم الفني»
@@ -159,7 +160,7 @@ export function renderSubscribe(el) {
     fill(statusBox, h('div', { class: `lic-status lic-${t.tone}` },
       h('span', { class: 'lic-status-ic' }, icon(t.tone === 'ok' ? 'check' : t.tone === 'bad' ? 'alert' : 'star', 30)),
       h('div', null, h('strong', null, t.title), h('span', null, t.sub),
-        lic.aiUntil ? h('span', null, `🤖 المساعد الذكي بلا حد حتى ${dateText(lic.aiUntil)}`) : null)));
+        lic.aiUntil ? h('span', null, '🤖 المساعد الذكي مفعّل') : null)));
   }
 
   function planCard(key, title, price, per, note) {
@@ -217,17 +218,22 @@ export function renderSubscribe(el) {
     if (isPlay) withAi = false;
     plan = withAi ? `${period}_ai` : period;
     const price = PLAN_PRICE[plan];
+    // المساعد إضافة بسيطة على السعر نفسه: 30 + 20، أو 300 + 200 — رقم واحد وجملة تشعر بالربح
     const aiCard = isPlay ? null : h('button', { class: `plan plan-ai ${withAi ? 'on' : ''}`, type: 'button', 'aria-pressed': String(withAi), onclick: () => { withAi = !withAi; feedback.tap(); paint(); } },
       h('span', { class: 'plan-check' }, withAi ? '✓' : ''),
       h('span', { class: 'row-main' },
-        h('span', { class: 'plan-title' }, '🤖 مع المساعد الذكي'),
-        h('span', { class: 'plan-per' }, `أسئلة بلا حد، ويحضّر لك البيع والمصاريف والدفعات. بدونه: ${AI_FREE_PER_DAY} أسئلة مجانية يوميًا.`)),
+        h('span', { class: 'plan-title' }, '🤖 أضف المساعد الذكي'),
+        h('span', { class: 'plan-per' }, period === 'yearly' ? 'اسأل واطلب بكلامك بلا حد — وشهران منه مجانًا' : 'اسأل واطلب بكلامك بلا حد — بأقل من شيكل في اليوم')),
       h('span', { class: 'plan-price num' }, period === 'yearly' ? '+200 ₪' : '+20 ₪'));
+    // مشترك الآن: عرض واحد واضح لإضافة المساعد، والتجديد مطويّ حتى يطلبه
     const upgrade = !isPlay && canUpgrade() && (payOn || manual) ? h('div', { class: 'card lic-ai-up' },
-      h('strong', null, '🤖 أضف المساعد الذكي لاشتراكك الحالي'),
-      h('p', { class: 'muted small' }, `حتى نهاية اشتراكك (${dateText(lic.state.until)}) بـ ${aiUpgradePrice(upgradeDays())} ₪ — 20 ₪ لكل شهر متبقٍّ.`),
-      payOn && !manual ? h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: payAi }, `ادفع ${aiUpgradePrice(upgradeDays())} ₪ بجوال باي`)
+      h('div', { class: 'lic-ai-head' },
+        h('span', { class: 'lic-ai-ic' }, '🤖'),
+        h('span', { class: 'row-main' }, h('strong', null, 'أضف المساعد الذكي لاشتراكك'), h('span', { class: 'muted' }, 'اسأل واطلب بكلامك بلا حد')),
+        h('span', { class: 'lic-ai-price' }, h('b', { class: 'num' }, '20 ₪'), h('small', null, 'بالشهر'))),
+      payOn && !manual ? h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', onclick: payAi }, 'أضفه الآن')
         : h('button', { class: 'btn btn-wa btn-block', type: 'button', onclick: () => openLink(`https://wa.me/${SUPPORT_PHONE}?text=${encodeURIComponent(subscribeMessage({ shopName: app.shop?.name || '', device: lic.device, plan: 'ai', shopId: app.config.syncEnabled ? app.ctx.shopId : null, until: lic.state.until }))}`) }, icon('chat', 20), h('span', null, 'اطلبه عبر واتساب'))) : null;
+    const folded = !!upgrade && lic.state.daysLeft > 14 && !renewOpen;
     const codeIn = h('textarea', { class: 'input textarea', rows: 3, dir: 'ltr', placeholder: 'DCS-…', autocapitalize: 'off', spellcheck: 'false' });
     const copyDevice = () => {
       try { navigator.clipboard.writeText(lic.device); toast('نُسخ رقم الجهاز', { kind: 'ok' }); } catch { toast(lic.device); }
@@ -239,14 +245,15 @@ export function renderSubscribe(el) {
       stuck ? h('button', { class: 'lic-banner lic-warn', type: 'button', onclick: () => openPaySheet({ pay, plan: stuck.plan || plan, meta: app.meta, onPaid: paid, resume: stuck }) },
         icon('alert', 26), h('span', { class: 'row-main' }, h('strong', null, 'دفعتك قيد التأكيد'), h('span', null, 'لا تدفع مرة ثانية — اضغط للتحقق')), h('span', { class: 'lic-cta' }, 'تحقّق')) : null,
       upgrade,
-      h('h2', { class: 'section-title' }, upgrade ? 'أو جدّد اشتراكك' : 'اختر اشتراكك'),
-      h('div', { class: 'plans' },
-        planCard('yearly', 'سنوي', isPlay ? prices.yearly : `${withAi ? 500 : 300} ₪`, 'في السنة', 'وفّر شهرين'),
-        planCard('monthly', 'شهري', isPlay ? prices.monthly : `${withAi ? 50 : 30} ₪`, 'في الشهر', null)),
-      aiCard,
-      payFirst ? h('button', { class: 'btn btn-primary btn-block btn-lg jp-pay', type: 'button', onclick: payNow },
+      folded ? h('button', { class: 'btn-link jp-other', type: 'button', onclick: () => { renewOpen = true; feedback.tap(); paint(); } }, 'تريد تجديد اشتراكك؟') : null,
+      folded ? null : h('h2', { class: 'section-title' }, upgrade ? 'جدّد اشتراكك' : 'اختر اشتراكك'),
+      folded ? null : h('div', { class: 'plans' },
+        planCard('yearly', 'سنوي', isPlay ? prices.yearly : '300 ₪', 'في السنة', 'وفّر شهرين'),
+        planCard('monthly', 'شهري', isPlay ? prices.monthly : '30 ₪', 'في الشهر', null)),
+      folded ? null : aiCard,
+      folded ? null : payFirst ? h('button', { class: 'btn btn-primary btn-block btn-lg jp-pay', type: 'button', onclick: payNow },
         icon('check', 22), h('span', null, `ادفع ${price} ₪ بجوال باي`)) : null,
-      payFirst ? h('p', { class: 'muted jp-hint' }, 'تدفع من محفظتك في جوال باي ويتفعّل الاشتراك في الحال، بلا انتظار.') : null,
+      !folded && payFirst ? h('p', { class: 'muted jp-hint' }, 'تدفع من محفظتك في جوال باي ويتفعّل الاشتراك في الحال، بلا انتظار.') : null,
       payFirst ? h('button', { class: 'btn-link jp-other', type: 'button', onclick: () => { manual = true; feedback.tap(); paint(); } }, 'وسيلة دفع أخرى، أو التفعيل عبر الدعم الفني') : null,
       !isPlay && payOn && manual ? h('button', { class: 'btn-link jp-other', type: 'button', onclick: () => { manual = false; feedback.tap(); paint(); } }, '→ الرجوع إلى الدفع الفوري بجوال باي') : null,
       isPlay
