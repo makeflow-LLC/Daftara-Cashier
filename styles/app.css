@@ -1639,15 +1639,51 @@ select.input{appearance:auto;min-height:48px}
 .ask-quota{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-1);color:var(--color-muted)}
 .ask-quota .btn-link{font-weight:700}
 /* بطاقة المساعد في الرئيسية (1.31.1): سطر واحد */
-.ask-home{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-3) 0;padding:var(--space-2) var(--space-3);border-radius:var(--radius-lg);background:linear-gradient(135deg,var(--brand-100),#fff);border:2px solid var(--brand);box-shadow:var(--shadow-brand)}
-.ask-home-main{display:flex;align-items:center;gap:var(--space-2);flex:1;min-width:0;text-align:right;background:none;border:0;padding:0;color:inherit}
-.ask-home-main .row-main{display:flex;flex-direction:column;min-width:0}
-.ask-home-main strong{font-size:16px;color:var(--brand-700);white-space:nowrap}
-.ask-home-main .row-main span{display:none}
-.ask-home-ic{flex:none;font-size:28px;line-height:1}
-.ask-home .btn{flex:none;min-height:46px;padding:0 14px;font-size:16px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.ask-home{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-3) 0;padding:10px 12px;border-radius:var(--radius-lg);background:linear-gradient(135deg,var(--brand-100),#fff 70%);border:1.5px solid var(--brand);box-shadow:var(--shadow-brand)}
+.ask-home-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:right;background:none;border:0;padding:0;color:inherit;cursor:pointer}
+.ask-home-main .row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ask-home-main strong{font-size:16px;line-height:1.3;color:var(--brand-700);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ask-home-main .row-main span{font-size:12.5px;color:var(--color-muted,#6b7280);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ask-home-ic{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--brand),#0b5a7a);box-shadow:0 4px 10px rgba(13,110,90,.25)}
+.ask-home-talk{flex:none;position:relative;width:52px;height:52px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--brand),#0b5a7a);box-shadow:0 6px 14px rgba(13,110,90,.35);cursor:pointer}
+.ask-home-talk::after{content:'';position:absolute;top:-5px;right:-5px;bottom:-5px;left:-5px;border-radius:50%;border:2px solid var(--brand);opacity:.35;animation:askRing 2.4s ease-out infinite}
+@keyframes askRing{0%{transform:scale(.9);opacity:.45}70%,100%{transform:scale(1.15);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ask-home-talk::after{animation:none}}
+.ask-home-talk:active{transform:scale(.95)}
 .ask-home-talk[hidden]{display:none}
-.ask-home .ask-home-type{width:48px;padding:0;justify-content:center}
+@media (max-width:360px){.ask-home-main strong{white-space:normal}.ask-home-main .row-main span{display:none}.ask-home-ic{width:38px;height:38px;border-radius:12px}}
+.ask-home-type{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#fff;color:var(--brand-700);border:1.5px solid var(--brand-200);cursor:pointer}
+.ask-mic{flex:none;width:52px;height:48px;padding:0}
+.ask-mic.on{background:var(--danger-100);color:var(--danger-700)}
+.ask-hint{margin:var(--space-3) 0 0}
+.row input[type=time]{flex:none;width:auto;max-width:170px}
+
+/* اسأل دفترة: المساعد الذكي ومسوداته (1.30.0) */
+.ask-ai{display:flex;flex-direction:column;gap:6px;margin-top:var(--space-3)}
+.ask-ai .chip{align-self:flex-start}
+.ask-privacy{margin:0}
+.ask-draft{margin-top:var(--space-3);padding:var(--space-3);border:1.5px dashed var(--neutral-300);border-radius:var(--radius-md);background:var(--color-bg)}
+.ask-draft-head{display:flex;align-items:center;gap:var(--space-2)}
+.ask-draft-tag{margin-right:auto;font-size:12px;font-weight:700;color:var(--color-muted)}
+.ask-draft-tag.ok{color:var(--brand-700)}
+.ask-draft-title{margin:6px 0 0;font-weight:600}
+.ask-draft-lines{margin-top:6px}
+.ask-draft-line{display:flex;justify-content:space-between;gap:var(--space-2);padding:3px 0;font-size:14px}
+.ask-draft-line.total{border-top:1px solid var(--neutral-300);margin-top:4px;padding-top:6px;font-weight:700}
+.ask-draft-warn{margin:6px 0 0;font-size:13px;color:var(--warn-800)}
+.ask-text p{margin:0 0 4px}
+.ask-text p:last-child{margin-bottom:0}
+.ask-li{padding-right:4px}
+.ask-draft .ask-actions .btn-text{width:auto;display:inline-flex}
+/* الاشتراك مع المساعد الذكي (1.31) */
+.plan.plan-ai{flex-direction:row;align-items:center;gap:var(--space-3);width:100%;text-align:start;padding:var(--space-3);margin-bottom:var(--space-3)}
+.plan-ai .row-main{display:flex;flex-direction:column;gap:2px;flex:1}
+.plan-ai .plan-price{font-size:20px}
+.plan-check{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--frame);display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#fff}
+.plan-ai.on .plan-check{background:var(--brand);border-color:var(--brand)}
+.lic-ai-up{display:flex;flex-direction:column;gap:var(--space-2);margin-bottom:var(--space-3);border:2px solid var(--brand)}
+.ask-quota{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-1);color:var(--color-muted)}
+.ask-quota .btn-link{font-weight:700}
 .ask-mic{width:60px;height:52px}
 .ask-mic[hidden]{display:none}
 .ask-mic.on{animation:askPulse 1s ease-in-out infinite}

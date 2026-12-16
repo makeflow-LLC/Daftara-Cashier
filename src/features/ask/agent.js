@@ -43,13 +43,18 @@ async function saveQuota(j) {
 
 async function call(tier, input, context, q) {
   const code = app.license?.aiCode || '';
+  // المساعد فُعّل للمحل من لوحة الإدارة ولم يصل كوده لهذا الجهاز بعد: الوسيط يتحقق من الخادم بجلسة المزامنة
+  let shop = '', token = '';
+  if (!app.license?.aiUntil && app.api && app.ctx?.shopId) {
+    try { token = (await app.api.getSession())?.access_token || ''; shop = token ? app.ctx.shopId : ''; } catch { token = ''; }
+  }
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
     const res = await fetch(AI_URL, {
       method: 'POST', signal: ctl.signal,
       // text/plain: بلا طلب OPTIONS مسبق، كما في وسيط الدفع
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ v: TOOLS_VERSION, tier, input, context, q, device: app.license?.device || '', code }),
+      body: JSON.stringify({ v: TOOLS_VERSION, tier, input, context, q, device: app.license?.device || '', code, ...(token ? { shop, token } : {}) }),
     });
     const j = await res.json().catch(() => null);
     await saveQuota(j && (j.quota || j));
