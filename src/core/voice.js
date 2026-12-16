@@ -1,4 +1,4 @@
-// الكلام بدل الكتابة. على أندرويد: الاستماع داخل التطبيق نفسه (SpeechPlugin.java start) — الكلام يظهر مكتوبًا
+// الكلام بدل الكتابة (متصل: لا يقطع عند أول سكتة، بل حين تضغط الميكروفون ثانية أو تسكت طويلًا). على أندرويد: الاستماع داخل التطبيق نفسه (SpeechPlugin.java start) — الكلام يظهر مكتوبًا
 // وأنت تتكلم، بلا نافذة فوق التطبيق — وإن لم يعمل على الجهاز نرجع لنافذة التعرّف على الكلام في النظام (listen).
 // في المتصفح Web Speech (كروم) مع النص الحي. نسخة الحاسوب (Electron) لا تدعمه.
 import { app } from './app.js';
@@ -48,7 +48,7 @@ async function listenLive(n, { lang, onPartial, onState }) {
   let dead = false;
   const guard = setTimeout(() => { if (!woke) { dead = true; n.cancel().catch(() => {}); } }, 8000);
   try {
-    const r = await n.start({ lang });
+    const r = await n.start({ lang, continuous: true });
     if (dead) throw err('fallback');
     return { text: String(r?.text || '').trim(), alternatives: Array.isArray(r?.alternatives) ? r.alternatives.map(String) : [] };
   } catch (e) {
@@ -84,15 +84,19 @@ export async function listen({ prompt = 'تكلّم الآن…', onPartial = ()
   if (!R) throw err('unavailable');
   return new Promise((resolve, reject) => {
     const r = new R();
-    r.lang = lang; r.interimResults = true; r.maxAlternatives = 1;
-    let text = '';
+    // متصل: لا ينتهي عند أول سكتة. ننهي بضغطة الميكروفون، أو بعد سكتة طويلة بعد الكلام (أو بلا كلام أصلًا)
+    r.lang = lang; r.interimResults = true; r.maxAlternatives = 1; r.continuous = true;
+    let text = '', quiet = null;
+    const hush = (ms) => { clearTimeout(quiet); quiet = setTimeout(() => { try { r.stop(); } catch { /* */ } }, ms); };
+    hush(8000);
     r.onstart = () => onState('ready');
     r.onresult = (e) => {
       text = Array.from(e.results || []).map((x) => x[0]?.transcript || '').join(' ').trim();
       onPartial(text);
+      hush(3500);
     };
     r.onerror = (e) => (e.error === 'no-speech' || e.error === 'aborted' ? resolve('') : reject(err(e.error === 'not-allowed' ? 'denied' : e.error === 'network' ? 'network' : 'unavailable')));
-    r.onend = () => { stopCurrent = null; resolve(text.trim()); };
+    r.onend = () => { clearTimeout(quiet); stopCurrent = null; resolve(text.trim()); };
     stopCurrent = () => { try { r.stop(); } catch { /* */ } };
     try { r.start(); } catch (e) { stopCurrent = null; reject(Object.assign(e, { code: 'unavailable' })); }
   });

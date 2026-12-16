@@ -226,14 +226,16 @@ export function renderAsk(el) {
     if (listening || busy) return;
     listening = true; mic.classList.add('on');
     const live = liveListening();
-    // الكلام يظهر مكتوبًا وأنت تتكلم؛ الضغطة الثانية على الميكروفون تنهي وترسل
-    if (live) { heard.hidden = false; fill(heard, h('span', { class: 'ask-heard-dot' }), h('span', { class: 'ask-heard-text muted' }, 'أسمعك… تكلّم')); }
+    // الكلام يظهر مكتوبًا وأنت تتكلم، والاستماع لا يقطع عند السكتات القصيرة: «أرسل» (أو الميكروفون ثانية) ينهي ويرسل
+    const done = h('button', { class: 'btn btn-primary btn-sm ask-heard-send', type: 'button', onclick: () => stopListening() }, icon('check', 18), h('span', null, 'أرسل'));
+    const bar = (p) => fill(heard, h('span', { class: 'ask-heard-dot' }), p ? h('span', { class: 'ask-heard-text' }, p) : h('span', { class: 'ask-heard-text muted' }, 'أسمعك… خذ راحتك، واضغط «أرسل» حين تنتهي'), done);
+    if (live) { heard.hidden = false; bar(''); }
     try {
       const t = await hear({
-        onPartial: (p) => { if (live && p) fill(heard, h('span', { class: 'ask-heard-dot' }), h('span', { class: 'ask-heard-text' }, p)); },
+        onPartial: (p) => { if (live && p) bar(p); },
         onState: (st, level) => {
           if (st === 'level') mic.style.setProperty('--mic-level', String(level));
-          else if (st === 'processing' && live) heard.classList.add('done');
+          else if (live) heard.classList.toggle('done', st === 'processing');
         },
       });
       if (t) submit(t, { voice: true }); else toast('لم أسمع شيئًا — اضغط الميكروفون وتكلّم');
@@ -247,7 +249,7 @@ export function renderAsk(el) {
   Promise.all([canListen(), restoreHistory()]).then(([yes]) => {
     paint();
     mic.hidden = !yes;
-    fill(hint, yes ? '🎤 اضغط الميكروفون وتكلّم، واضغطه ثانية حين تنتهي. قل «أكّد» لتأكيد المسودة.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.');
+    fill(hint, yes ? '🎤 اضغط الميكروفون وتكلّم براحتك — لا يقطعك إن توقفت لتفكر. اضغط «أرسل» حين تنتهي. قل «أكّد» لتأكيد المسودة.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.');
     if (yes && auto) listen();
     else if (!history.length) setTimeout(() => q.focus(), 300);
   });

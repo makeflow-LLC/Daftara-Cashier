@@ -33,6 +33,14 @@ public class SpeechPlugin extends Plugin {
     private SpeechRecognizer recognizer;
     private PluginCall live;
     private long lastLevel = 0;
+    // الاستماع المتصل: خدمة التعرّف تنهي المقطع عند أول سكتة قصيرة، فنكمل مقطعًا بعد مقطع ونجمع النص،
+    // ولا ننهي إلا حين يضغط المستخدم الميكروفون ثانية، أو يسكت طويلًا (مقطع كامل بلا كلام)، أو تمرّ دقيقتان.
+    private final StringBuilder heard = new StringBuilder();
+    private boolean continuous = false, stopAsked = false;
+    private long startedAt = 0;
+    private Intent liveIntent;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final long MAX_MS = 120000;
 
     private Intent intent(PluginCall call) {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -103,12 +111,21 @@ public class SpeechPlugin extends Plugin {
             try {
                 release(true);
                 live = call;
+                heard.setLength(0);
+                stopAsked = false;
+                continuous = Boolean.TRUE.equals(call.getBoolean("continuous", false));
+                startedAt = System.currentTimeMillis();
                 recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
                 recognizer.setRecognitionListener(new Listener());
                 Intent i = intent(call);
                 i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                 i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
                 i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
+                // سكتة أطول قبل إنهاء المقطع (بعض الخدمات تحترمها وبعضها لا — والاستماع المتصل يكمل في الحالين)
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L);
+                liveIntent = i;
                 recognizer.startListening(i);
             } catch (Exception e) {
                 fail("unavailable");
@@ -120,7 +137,9 @@ public class SpeechPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            try { if (recognizer != null) recognizer.stopListening(); } catch (Exception ignored) { }
+            stopAsked = true;
+            if (restarting) finish(heard.toString(), null); // بين مقطعين: ما جُمع هو الجواب
+            else try { if (recognizer != null) recognizer.stopListening(); } catch (Exception ignored) { }
             call.resolve();
         });
     }
@@ -134,7 +153,33 @@ public class SpeechPlugin extends Plugin {
         });
     }
 
+    private boolean restarting = false;
+    private int retries = 0;
+
+    /** النص المجموع حتى الآن مع المقطع الجاري. */
+    private String joined(String part) {
+        String a = heard.toString().trim(), b = part == null ? "" : part.trim();
+        return a.isEmpty() ? b : b.isEmpty() ? a : a + " " + b;
+    }
+
+    /** مقطع انتهى: نكمل بمقطع جديد ما لم يطلب المستخدم الإنهاء أو طال الاستماع. */
+    private void segmentDone(String text, ArrayList<String> all) {
+        String total = joined(text);
+        if (!continuous || stopAsked || System.currentTimeMillis() - startedAt > MAX_MS || recognizer == null) { finish(total, heard.length() == 0 ? all : null); return; }
+        heard.setLength(0);
+        heard.append(total);
+        restarting = true;
+        handler.postDelayed(() -> {
+            restarting = false;
+            if (live == null || recognizer == null) return;
+            if (stopAsked) { finish(heard.toString(), null); return; }
+            try { recognizer.startListening(liveIntent); } catch (Exception e) { finish(heard.toString(), null); }
+        }, 150);
+    }
+
     private void release(boolean cancelPending) {
+        handler.removeCallbacksAndMessages(null);
+        restarting = false;
         if (recognizer != null) {
             try { recognizer.cancel(); } catch (Exception ignored) { }
             try { recognizer.destroy(); } catch (Exception ignored) { }
@@ -185,7 +230,7 @@ public class SpeechPlugin extends Plugin {
 
     private class Listener implements RecognitionListener {
         @Override public void onReadyForSpeech(Bundle params) { state("ready"); }
-        @Override public void onBeginningOfSpeech() { state("speaking"); }
+        @Override public void onBeginningOfSpeech() { retries = 0; state("speaking"); }
         @Override public void onEndOfSpeech() { state("processing"); }
         @Override public void onBufferReceived(byte[] buffer) { }
         @Override public void onEvent(int eventType, Bundle params) { }
@@ -203,17 +248,22 @@ public class SpeechPlugin extends Plugin {
             String t = first(partial);
             if (t.isEmpty()) return;
             JSObject r = new JSObject();
-            r.put("text", t);
+            r.put("text", joined(t));
             notifyListeners("partial", r);
         }
 
         @Override public void onResults(Bundle results) {
-            finish(first(results), results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION));
+            segmentDone(first(results), results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION));
         }
 
         @Override public void onError(int error) {
             // لم يُسمع كلام: ليس خطأ
-            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { finish("", null); return; }
+            // في الاستماع المتصل: مقطع كامل بلا كلام = سكت المستخدم طويلًا، فننهي بما جُمع
+            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { finish(heard.toString(), null); return; }
+            // الخدمة لم تكن جاهزة لمقطع جديد بعد (مشغولة / خطأ داخلي): نعيد المحاولة مرات قليلة
+            if (continuous && !stopAsked && (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) && retries++ < 3) { segmentDone("", null); return; }
+            // خطأ في مقطع لاحق بعد أن جمعنا كلامًا: لا نضيّعه
+            if (heard.length() > 0 && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { finish(heard.toString(), null); return; }
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { fail("denied"); return; }
             if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) { fail("network"); return; }
             // 12 / 13: اللغة غير مدعومة أو غير منزّلة على هذا الجهاز
