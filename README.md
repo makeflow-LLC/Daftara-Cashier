@@ -516,6 +516,9 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   + `tools-extra.js` (a test keeps the proxy list and the app list identical); every write is a draft card the user
   confirms (`drafts.js`), by button or by the word «أكّد». New ledger operation: customer credit payout
   (`customers.payOut` — an out payment + a positive adjustment entry noted «صرف رصيد»).
+  Admin-enabled assistant without a signed code (1.32.1): the app also sends its shop id and Supabase access
+  token; the proxy calls `cashier_license_checkin(shop, '')` with that token (membership is checked there) and
+  treats `ai_until > now` as unlimited, cached 10 minutes (`data/shops.json`). Config: `supabase_url`, `supabase_anon`.
   Voice: in-app `SpeechRecognizer` with partial results (`RECORD_AUDIO`), falling back to the system dialog.
 - **Admin switch (1.31.2):** `cashier_licenses.ai_until` (migration 0018). The MakeFlow panel calls
   `cashier_admin_ai(shop, monthly_ai | yearly_ai | ai | off, amount, note)`; `cashier_license_checkin`

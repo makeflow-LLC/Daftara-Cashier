@@ -100,6 +100,7 @@ export function renderAsk(el) {
     if (!aiOn) { fill(aiQuota); return; }
     if (app.license?.aiUntil) { fill(aiQuota, h('span', { class: 'small' }, '✓ المساعد الذكي في اشتراكك — اسأل بلا حد')); return; }
     const qt = await quota();
+    if (qt && qt.ai) { fill(aiQuota, h('span', { class: 'small' }, '✓ المساعد الذكي مفعّل لمحلك — اسأل بلا حد')); return; }
     const left = qt && !qt.ai ? qt.left : AI_FREE_PER_DAY;
     fill(aiQuota,
       h('span', { class: 'small' }, left > 0 ? `${AI_FREE_PER_DAY} أسئلة مجانية يوميًا للمساعد الذكي — باقي لك اليوم ${left}` : 'انتهت أسئلة المساعد الذكي المجانية لليوم — تُجاب أسئلتك من الجهاز'),

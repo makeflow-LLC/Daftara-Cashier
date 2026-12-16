@@ -56,13 +56,39 @@ function plan_of(string $code, string $device, string $pub): string {
 }
 $plan = plan_of((string)($req['code'] ?? ''), $device, (string)($cfg['license_key'] ?? ''));
 $unlimited = substr($plan, -1) === 'a';
+$dir = __DIR__ . '/data';
+if (!is_dir($dir)) @mkdir($dir, 0700, true);
+if (!is_file("$dir/.htaccess")) @file_put_contents("$dir/.htaccess", "Require all denied\nDeny from all\n");
+
+// المساعد مفعّل للمحل على الخادم (من لوحة الإدارة) ولم يصل كوده الموقَّع للجهاز بعد: نسأل الخادم مباشرة
+// بجلسة المستخدم نفسه (cashier_license_checkin يتحقق أنه من أهل المحل)، ونحفظ الجواب 10 دقائق.
+function shop_ai_until(string $shop, string $token, array $cfg, string $dir): int {
+  $url = rtrim((string)($cfg['supabase_url'] ?? ''), '/'); $anon = (string)($cfg['supabase_anon'] ?? '');
+  if ($url === '' || $anon === '' || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $shop)
+      || !preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token) || strlen($token) > 4000) return 0;
+  $file = "$dir/shops.json"; $id = hash('sha256', "$shop|$token"); $now = time();
+  $cache = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
+  if (isset($cache[$id]) && $cache[$id]['at'] > $now - 600) return (int)$cache[$id]['until'];
+  $ch = curl_init("$url/rest/v1/rpc/cashier_license_checkin");
+  curl_setopt_array($ch, [
+    CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', "apikey: $anon", "Authorization: Bearer $token"],
+    CURLOPT_POSTFIELDS => json_encode(['p_shop' => $shop, 'p_device_key' => '']),
+  ]);
+  $res = curl_exec($ch); $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+  $j = $status === 200 && is_string($res) ? json_decode($res, true) : null;
+  if (!is_array($j)) return 0; // خطأ مؤقت أو ليس من أهل المحل: لا نحفظ، فيُسأل من جديد
+  $until = ($j['is_active'] ?? true) !== false && !empty($j['ai_until']) ? (int)strtotime((string)$j['ai_until']) : 0;
+  foreach ($cache as $k => $c) if ($c['at'] < $now - 600) unset($cache[$k]);
+  if (count($cache) < 5000) { $cache[$id] = ['until' => $until, 'at' => $now]; @file_put_contents($file, json_encode($cache), LOCK_EX); }
+  return $until;
+}
+if (!$unlimited && !empty($req['shop']) && !empty($req['token'])
+    && shop_ai_until((string)$req['shop'], (string)$req['token'], $cfg, $dir) > time()) $unlimited = true;
 // السؤال الواحد قد يحتاج عدة نداءات (أدوات، تحويل للنموذج الأقوى): الحد يُعدّ بالأسئلة، والنداءات لها سقف لكل سؤال
 $qid = preg_match('/^[A-Za-z0-9_-]{6,40}$/', (string)($req['q'] ?? '')) ? (string)$req['q'] : bin2hex(random_bytes(8));
 
 // ---------- حد الاستعمال اليومي: للجهاز، وللعنوان، وللوسيط كله ----------
-$dir = __DIR__ . '/data';
-if (!is_dir($dir)) @mkdir($dir, 0700, true);
-if (!is_file("$dir/.htaccess")) @file_put_contents("$dir/.htaccess", "Require all denied\nDeny from all\n");
 $file = $dir . '/count-' . gmdate('Ymd') . '.json';
 $limits = $cfg['limits'] ?? [];
 $devMax = $unlimited ? (int)($limits['ai'] ?? 200) : (int)($limits['free'] ?? 10);
