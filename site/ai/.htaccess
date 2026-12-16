@@ -1,0 +1,7 @@
+# وسيط «اسأل دفترة»: index.php وحده يُفتح. config.php (المفتاح) وdata/ (العدّاد) لا يُقرآن من الخارج.
+DirectoryIndex index.php
+Options -Indexes
+<FilesMatch "^(config\.php|.*\.json)$">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 ^.*/ai/data/.*$

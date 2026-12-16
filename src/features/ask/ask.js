@@ -1,5 +1,6 @@
-// «اسأل دفترة»: اكتب سؤالك (أو قله بميكروفون لوحة المفاتيح) فيجيب من دفاتر المحل على الجهاز نفسه —
-// بلا إنترنت، وبياناتك لا تخرج. الإجابة جملة قصيرة، وتحتها التفاصيل وزر للشاشة المعنية، و«اقرأ» بالصوت إن أردت.
+// «اسأل دفترة»: اكتب سؤالك أو طلبك (أو قله بميكروفون لوحة المفاتيح).
+// مع الإنترنت يجيب المساعد الذكي (agent.js): يفهم العامية والطلبات، ويجهّز مسودات يؤكدها المستخدم (drafts.js).
+// بلا إنترنت، أو إن أوقفه المستخدم، يجيب المحرك المحلي (answer.js) عن الأسئلة المعتادة وبياناتك لا تخرج.
 import { h, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, button } from '../../ui/components.js';
@@ -7,6 +8,8 @@ import { navigate } from '../../core/router.js';
 import { app } from '../../core/app.js';
 import { EXAMPLES, speakable } from '../../domain/ask.js';
 import { answer } from './answer.js';
+import { ask as askAi, aiAvailable, errorText, AI_KEY } from './agent.js';
+import { draftCard } from './drafts.js';
 
 let history = []; // المحادثة تبقى ما دام التطبيق مفتوحًا
 const SPEAK_KEY = 'ask:speak';
@@ -34,6 +37,13 @@ function recognizer() {
   return r;
 }
 
+/** نص المساعد: **عريض** وسطور «- » كقائمة، بلا HTML من النموذج. */
+function richText(text) {
+  const inline = (line) => String(line).split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((part) => (/^\*\*[^*]+\*\*$/.test(part) ? h('strong', null, part.slice(2, -2)) : part));
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return h('div', { class: 'ask-text' }, ...lines.map((l) => (/^[-•*]\s+/.test(l) ? h('div', { class: 'ask-li' }, '• ', ...inline(l.replace(/^[-•*]\s+/, ''))) : h('p', null, ...inline(l.replace(/^#+\s*/, ''))))));
+}
+
 export function renderAsk(el) {
   const log = h('div', { class: 'ask-log', 'aria-live': 'polite' });
   const q = h('textarea', { class: 'input ask-input', rows: 1, placeholder: 'اكتب سؤالك…', enterkeyhint: 'send' });
@@ -44,6 +54,15 @@ export function renderAsk(el) {
   const speakBtn = h('button', { class: 'chip', type: 'button', onclick: async () => { speakOn = !speakOn; await app.meta.set(SPEAK_KEY, speakOn); paintSpeak(); } });
   const paintSpeak = () => { fill(speakBtn, speakOn ? '🔊 القراءة بالصوت: تعمل' : '🔈 القراءة بالصوت: متوقفة'); speakBtn.classList.toggle('on', speakOn); };
   const voiceBox = h('div', { class: 'ask-voice' });
+  // المساعد الذكي: يعمل ما لم يوقفه المستخدم
+  let aiOn = true;
+  const aiBtn = h('button', { class: 'chip', type: 'button', onclick: async () => { aiOn = !aiOn; await app.meta.set(AI_KEY, aiOn); paintAi(); } });
+  const aiNote = h('p', { class: 'muted small ask-privacy' });
+  const paintAi = () => {
+    fill(aiBtn, aiOn ? '🤖 المساعد الذكي: يعمل' : '🤖 المساعد الذكي: متوقف'); aiBtn.classList.toggle('on', aiOn);
+    fill(aiNote, aiOn ? 'يفهم العامية ويجهّز لك البيع والمصاريف والدفعات لتؤكدها. يرسل سؤالك والأرقام اللازمة للجواب فقط إلى خدمة ذكاء اصطناعي (Microsoft Azure) ولا تُحفظ هناك. بلا إنترنت يجيب من الجهاز.' : 'الإجابة من دفاترك على هذا الجهاز فقط، بلا إنترنت — للأسئلة المعتادة.');
+  };
+  app.meta.get(AI_KEY).then((v) => { aiOn = v !== false; paintAi(); });
   app.meta.get(SPEAK_KEY).then((v) => { speakOn = !!v; paintSpeak(); });
   // الأصوات تُحمّل بعد لحظة في بعض المتصفحات
   const showVoice = () => fill(voiceBox, arabicVoice() ? speakBtn : null);
@@ -56,7 +75,8 @@ export function renderAsk(el) {
   el.append(header('اسأل دفترة', { back: true }), h('div', { class: 'page ask-page' },
     h('div', { class: 'ask-intro' },
       h('div', { class: 'ask-badge' }, icon('bulb', 28)),
-      h('div', null, h('strong', null, 'اسأل عن محلك بكلامك'), h('p', { class: 'muted small' }, 'المبيعات، الأرباح، الديون، المخزون، المواعيد — الإجابة من دفاترك على هذا الجهاز، بلا إنترنت.'))),
+      h('div', null, h('strong', null, 'اسأل عن محلك واطلب بكلامك'), h('p', { class: 'muted small' }, 'المبيعات، الأرباح، الديون، المخزون، المواعيد — أو «سجّل مصروف كهربا 150» و«بيع لأبو خالد 2 سكر دين».'))),
+    h('div', { class: 'ask-ai' }, aiBtn, aiNote),
     h('div', { class: 'chips ask-examples' }, ...EXAMPLES.map((e) => h('button', { class: 'chip', type: 'button', onclick: () => submit(e) }, e))),
     log,
     voiceBox,
@@ -66,7 +86,7 @@ export function renderAsk(el) {
   const paint = () => {
     fill(log, ...history.map((x) => [
       h('div', { class: 'ask-q' }, x.q),
-      x.a ? answerCard(x.a) : h('div', { class: 'ask-a muted' }, 'لحظة…'),
+      x.a ? answerCard(x.a) : h('div', { class: 'ask-a muted' }, x.stage || 'لحظة…'),
     ]).flat());
     const last = log.lastElementChild;
     if (last) last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -74,7 +94,9 @@ export function renderAsk(el) {
 
   function answerCard(a) {
     return h('div', { class: `ask-a ${a.unknown ? 'ask-unknown' : ''}` },
-      h('p', { class: 'ask-text' }, a.text),
+      a.note ? h('p', { class: 'muted small' }, a.note) : null,
+      richText(a.text),
+      ...(a.drafts || []).map((d) => draftCard(d)),
       a.rows && a.rows.length ? h('div', { class: 'list ask-rows' }, ...a.rows.map((r) => {
         const go = r.ask ? () => submit(r.title) : r.route ? () => navigate(r.route) : null;
         return h(go ? 'button' : 'div', { class: `row ${r.tone ? `row-${r.tone}` : ''} ${go ? 'row-tap' : ''}`, type: go ? 'button' : null, onclick: go },
@@ -93,8 +115,19 @@ export function renderAsk(el) {
     const item = { q: t, a: null };
     history = [...history, item].slice(-20);
     paint();
-    try { item.a = await answer(t); }
-    catch (e) { console.error(e); item.a = { text: 'تعذّر حساب الإجابة — حاول مرة أخرى.' }; }
+    try {
+      if (aiOn && await aiAvailable()) {
+        const past = history.filter((x) => x !== item && x.a && x.a.text).map((x) => ({ q: x.q, text: x.a.text }));
+        try {
+          item.a = await askAi(t, { past, onStage: (s) => { item.stage = s === 'smart' ? 'أراجع طلبك بدقة أكبر…' : 'أبحث في دفاترك…'; paint(); } });
+        } catch (e) {
+          // المساعد تعذّر: الأسئلة المعتادة تجاب من الجهاز
+          console.warn(e);
+          const local = await answer(t);
+          item.a = local.unknown ? { text: errorText(e.code) } : { ...local, note: errorText(e.code) };
+        }
+      } else item.a = await answer(t);
+    } catch (e) { console.error(e); item.a = { text: 'تعذّر حساب الإجابة — حاول مرة أخرى.' }; }
     paint();
     if (speakOn) speak(item.a.text);
   }

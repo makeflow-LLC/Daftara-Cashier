@@ -23,9 +23,9 @@ export function createAgenda(app) {
       };
     },
     /** قائمة يوم واحد. */
-    async on(day, { stock = true, perGroup = Infinity, sources = null } = {}) {
+    async on(day, { stock = true, perGroup = Infinity, sources = null, within = 0 } = {}) {
       const src = sources || (await a.sources({ stock }));
-      return agendaFor(src, day, { currency: app.shop?.base_currency || 'ILS', stock, perGroup });
+      return agendaFor(src, day, { currency: app.shop?.base_currency || 'ILS', stock, perGroup, within });
     },
   };
   return a;

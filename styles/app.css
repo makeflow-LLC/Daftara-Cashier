@@ -1613,3 +1613,21 @@ select.input{appearance:auto;min-height:48px}
 .row input[type=time]{flex:none;width:auto;max-width:170px}
 .ask-home{display:flex;align-items:center;gap:var(--space-3);width:100%;margin-top:var(--space-4);padding:var(--space-3);text-align:right;border-radius:var(--radius-lg);background:var(--color-card);border:2px solid var(--brand-200);color:var(--brand-700);box-shadow:var(--shadow-sm)}
 .ask-home .row-main span{font-size:13.5px;color:var(--color-muted)}
+
+/* اسأل دفترة: المساعد الذكي ومسوداته (1.30.0) */
+.ask-ai{display:flex;flex-direction:column;gap:6px;margin-top:var(--space-3)}
+.ask-ai .chip{align-self:flex-start}
+.ask-privacy{margin:0}
+.ask-draft{margin-top:var(--space-3);padding:var(--space-3);border:1.5px dashed var(--neutral-300);border-radius:var(--radius-md);background:var(--color-bg)}
+.ask-draft-head{display:flex;align-items:center;gap:var(--space-2)}
+.ask-draft-tag{margin-right:auto;font-size:12px;font-weight:700;color:var(--color-muted)}
+.ask-draft-tag.ok{color:var(--brand-700)}
+.ask-draft-title{margin:6px 0 0;font-weight:600}
+.ask-draft-lines{margin-top:6px}
+.ask-draft-line{display:flex;justify-content:space-between;gap:var(--space-2);padding:3px 0;font-size:14px}
+.ask-draft-line.total{border-top:1px solid var(--neutral-300);margin-top:4px;padding-top:6px;font-weight:700}
+.ask-draft-warn{margin:6px 0 0;font-size:13px;color:var(--warn-800)}
+.ask-text p{margin:0 0 4px}
+.ask-text p:last-child{margin-bottom:0}
+.ask-li{padding-right:4px}
+.ask-draft .ask-actions .btn-text{width:auto;display:inline-flex}
