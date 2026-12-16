@@ -46,7 +46,7 @@ async function call(tier, input, context, q) {
   // المساعد فُعّل للمحل من لوحة الإدارة ولم يصل كوده لهذا الجهاز بعد: الوسيط يتحقق من الخادم بجلسة المزامنة
   let shop = '', token = '';
   if (!app.license?.aiUntil && app.api && app.ctx?.shopId) {
-    try { token = (await app.api.getSession())?.access_token || ''; shop = token ? app.ctx.shopId : ''; } catch { token = ''; }
+    try { token = (await app.api.auth.getSession())?.access_token || ''; shop = token ? app.ctx.shopId : ''; } catch { token = ''; }
   }
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
@@ -58,7 +58,8 @@ async function call(tier, input, context, q) {
     });
     const j = await res.json().catch(() => null);
     await saveQuota(j && (j.quota || j));
-    if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || 'network' });
+    // shop: ما وجده الوسيط حين سأل الخادم عن مساعد المحل (on/off/http403…) — يظهر مع رسالة الحد للتشخيص
+    if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || 'network', shop: j?.shop || '' });
     return j;
   } catch (e) {
     if (e.code) throw e;
@@ -72,7 +73,7 @@ const ERRORS = {
   busy: 'المساعد مشغول الآن — حاول بعد قليل.',
   network: 'تعذّر الاتصال بالمساعد — تأكد من الإنترنت.',
 };
-export const errorText = (code) => ERRORS[code] || 'المساعد غير متاح الآن — حاول بعد قليل.';
+export const errorText = (code, shop = '') => (ERRORS[code] || 'المساعد غير متاح الآن — حاول بعد قليل.') + (code === 'daily limit' && shop && shop !== 'off' ? ` (رمز: ${shop})` : '');
 
 /**
  * يسأل المساعد. past: آخر أسئلة وأجوبة [{ q, text }] لمتابعة الحديث («وأم محمد؟»).

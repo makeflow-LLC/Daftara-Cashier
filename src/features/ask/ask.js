@@ -209,7 +209,7 @@ export function renderAsk(el) {
           // المساعد تعذّر: الأسئلة المعتادة تجاب من الجهاز
           console.warn(e);
           const local = await answer(t);
-          item.a = local.unknown ? { text: errorText(e.code) } : { ...local, note: errorText(e.code) };
+          item.a = local.unknown ? { text: errorText(e.code, e.shop) } : { ...local, note: errorText(e.code, e.shop) };
           if (e.code === 'daily limit') item.a.upgrade = true;
         }
       } else item.a = await answer(t);
