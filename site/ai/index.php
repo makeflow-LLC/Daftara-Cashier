@@ -63,12 +63,13 @@ if (!is_file("$dir/.htaccess")) @file_put_contents("$dir/.htaccess", "Require al
 // المساعد مفعّل للمحل على الخادم (من لوحة الإدارة) ولم يصل كوده الموقَّع للجهاز بعد: نسأل الخادم مباشرة
 // بجلسة المستخدم نفسه (cashier_license_checkin يتحقق أنه من أهل المحل)، ونحفظ الجواب 10 دقائق.
 function shop_ai_until(string $shop, string $token, array $cfg, string $dir): int {
+  global $shopCheck;
   $url = rtrim((string)($cfg['supabase_url'] ?? ''), '/'); $anon = (string)($cfg['supabase_anon'] ?? '');
   if ($url === '' || $anon === '' || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $shop)
-      || !preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token) || strlen($token) > 4000) return 0;
+      || !preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token) || strlen($token) > 4000) { $shopCheck = $url === '' ? 'nocfg' : 'bad'; return 0; }
   $file = "$dir/shops.json"; $id = hash('sha256', "$shop|$token"); $now = time();
   $cache = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
-  if (isset($cache[$id]) && $cache[$id]['at'] > $now - 600) return (int)$cache[$id]['until'];
+  if (isset($cache[$id]) && $cache[$id]['at'] > $now - 600) { $shopCheck = $cache[$id]['until'] > $now ? 'on' : 'off'; return (int)$cache[$id]['until']; }
   $ch = curl_init("$url/rest/v1/rpc/cashier_license_checkin");
   curl_setopt_array($ch, [
     CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4,
@@ -77,12 +78,14 @@ function shop_ai_until(string $shop, string $token, array $cfg, string $dir): in
   ]);
   $res = curl_exec($ch); $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
   $j = $status === 200 && is_string($res) ? json_decode($res, true) : null;
-  if (!is_array($j)) return 0; // خطأ مؤقت أو ليس من أهل المحل: لا نحفظ، فيُسأل من جديد
+  if (!is_array($j)) { $shopCheck = "http$status"; return 0; } // خطأ مؤقت أو ليس من أهل المحل: لا نحفظ، فيُسأل من جديد
   $until = ($j['is_active'] ?? true) !== false && !empty($j['ai_until']) ? (int)strtotime((string)$j['ai_until']) : 0;
   foreach ($cache as $k => $c) if ($c['at'] < $now - 600) unset($cache[$k]);
   if (count($cache) < 5000) { $cache[$id] = ['until' => $until, 'at' => $now]; @file_put_contents($file, json_encode($cache), LOCK_EX); }
+  $shopCheck = $until > $now ? 'on' : 'off';
   return $until;
 }
+$shopCheck = '';
 if (!$unlimited && !empty($req['shop']) && !empty($req['token'])
     && shop_ai_until((string)$req['shop'], (string)$req['token'], $cfg, $dir) > time()) $unlimited = true;
 // السؤال الواحد قد يحتاج عدة نداءات (أدوات، تحويل للنموذج الأقوى): الحد يُعدّ بالأسئلة، والنداءات لها سقف لكل سؤال
@@ -99,7 +102,7 @@ if ($fh) {
   $n = json_decode(stream_get_contents($fh) ?: '{}', true) ?: [];
   $ip = 'ip:' . substr(hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? '')), 0, 16);
   $stop = function (string $err, int $http) use ($fh, $devMax, $unlimited) {
-    flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => $err, 'limit' => $devMax, 'left' => 0, 'ai' => $unlimited], $http);
+    flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => $err, 'limit' => $devMax, 'left' => 0, 'ai' => $unlimited, 'shop' => $GLOBALS['shopCheck']], $http);
   };
   $qs = $n["q:$device"] ?? [];            // أسئلة اليوم: {qid: عدد النداءات}
   if (!isset($qs[$qid])) {
@@ -115,7 +118,7 @@ if ($fh) {
   // أيام قديمة: لا حاجة لها
   foreach (glob("$dir/count-*.json") ?: [] as $old) if ($old !== $file && filemtime($old) < time() - 3 * 86400) @unlink($old);
 }
-$quota = ['limit' => $devMax, 'left' => max(0, $devMax - $used), 'ai' => $unlimited];
+$quota = ['limit' => $devMax, 'left' => max(0, $devMax - $used), 'ai' => $unlimited, 'shop' => $shopCheck];
 
 // ---------- التعليمات والأدوات ----------
 $instructions = <<<TXT
