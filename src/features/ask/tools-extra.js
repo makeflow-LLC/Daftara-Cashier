@@ -1,0 +1,373 @@
+// أدوات «اسأل دفترة» الإضافية (نسخة الأدوات 2): كشوف الحساب وحركة الديون، تفاصيل الصنف والمخزون،
+// قوائم الفواتير، الموظفون، الشيكات والأقساط والطلبيات والعروض، «كيف أعمل كذا؟»، فتح الشاشات،
+// ومسودات: صرف رصيد زبون، دين يدوي، تعديل زبون أو صنف، تاجر جديد، جرد وتالف، الصندوق، واتساب، أسعار مجموعة.
+// كلها تُنفَّذ على الجهاز، تحترم صلاحيات المستخدم، والمسودات لا تُحفظ قبل أن يضغط «تأكيد».
+import { stockWorth } from '../../domain/inventory.js';
+import { unit as unitOf, UNITS } from '../../domain/units.js';
+import { localDay } from '../../domain/offers.js';
+import { normalizeArabic } from '../../domain/product.js';
+import { reminderText, statementText, SUPPLIER_ENTRY_LABELS, normalizePhone } from '../../domain/ledger.js';
+import { staffName } from '../../domain/staff.js';
+import { hourLabel } from '../../domain/daily.js';
+import { quoteState, QUOTE_STATUS } from '../../domain/quotes.js';
+import { ORDER_STATUS, isOpen as orderOpen } from '../../domain/orders.js';
+import { chequeTotals, chequeLabel } from '../../domain/cheques.js';
+import { findByName } from '../../domain/ask.js';
+import { debtActivity, statementRow, bulkPrice, searchHelp, SCREENS, toMilli } from '../../domain/assistant.js';
+import { app } from '../../core/app.js';
+import { loadHealth } from '../reports/health.js';
+
+const INVOICE_TYPE = { sale: 'بيع', sale_return: 'مرتجع بيع', purchase: 'شراء', purchase_return: 'مرتجع شراء' };
+
+/** env: ما تشاركه مع tools.js — { ctx, now, code, money, minor, fm, qty, can, report, data, product, person, draft, productView, rangeOf, NO }. */
+export function extraTools(env) {
+  const { ctx, now, code, money, minor, fm, qty, can, report, data, product, person, draft, productView, rangeOf, NO } = env;
+  const today = localDay(now);
+  const seesCustomer = () => can('see_debts') || can('credit');
+  const link = (route, label) => { if (!ctx.links.some((l) => l.route === route)) ctx.links.push({ route, label }); };
+  const daysSince = (iso) => (iso ? Math.max(0, Math.floor((now.getTime() - Date.parse(iso)) / 86400000)) : null);
+
+  return {
+    // ---------- الزبائن ----------
+    async list_customers({ query } = {}) {
+      if (!can('sell') && !seesCustomer()) return NO;
+      const { customers } = await data();
+      const hits = query ? app.customers.search(customers, String(query)) : customers;
+      const rows = (hits.length || !query ? hits : findByName(customers, query, 10)).slice(0, 25);
+      return { count: hits.length, customers: rows.map((c) => ({ name: c.name, ...(c.phone ? { phone: c.phone } : {}), ...(seesCustomer() ? { debt: money(Math.max(0, c.balance)), ...(c.balance < 0 ? { credit_for_customer: money(-c.balance) } : {}) } : {}) })) };
+    },
+    async get_customer_statement({ customer, limit }) {
+      if (!seesCustomer()) return NO;
+      const r = await person('customers', customer); if (r.error) return r;
+      const c = await app.customers.get(r.c.id);
+      if (!c) return { error: 'الزبون لم يعد موجودًا' };
+      const rows = c.entries.filter((e) => !e.cancelled).slice(0, Math.min(40, Math.max(5, Number(limit) || 15)));
+      const invs = new Map((await app.db.invoices.bulkGet(rows.map((e) => e.invoice_id).filter(Boolean))).filter(Boolean).map((i) => [i.id, i.number]));
+      const plans = app.feature('installments') ? (await app.installments.forCustomer(c.id)).filter((p) => p.progress.status === 'active') : [];
+      link(`/customers/view?id=${c.id}`, `صفحة ${c.name}`);
+      return {
+        currency: code, name: c.name, ...(c.phone ? { phone: c.phone } : {}),
+        debt: money(Math.max(0, c.balance)), ...(c.balance < 0 ? { credit_for_customer: money(-c.balance), note: 'له رصيد عند المحل (دفع أكثر من دينه أو رجّع بضاعة)' } : {}),
+        ...(c.credit_limit != null ? { credit_limit: money(c.credit_limit) } : {}),
+        ...(c.balance > 0 && c.oldestUnpaidAt ? { oldest_unpaid_days: daysSince(c.oldestUnpaidAt) } : {}),
+        entries_newest_first: rows.map((e) => { const x = statementRow(e); return { date: x.date, what: x.what, ...(x.note ? { note: x.note } : {}), ...(e.invoice_id && invs.get(e.invoice_id) ? { invoice: invs.get(e.invoice_id) } : {}), [e.amount >= 0 ? 'added_to_debt' : 'reduced_debt']: money(Math.abs(e.amount)), balance_after: money(e.balance) }; }),
+        total_entries: c.entries.filter((e) => !e.cancelled).length,
+        ...(plans.length ? { installment_plans: plans.map((p) => ({ number: p.plan.number, remaining: money(p.progress.remaining), overdue: money(p.progress.overdue), next_due: p.progress.next ? p.progress.next.due : null })) } : {}),
+      };
+    },
+    async get_debt_activity(args = {}) {
+      if (!can('see_debts')) return NO;
+      const r = rangeOf(args);
+      const [{ customers }, entries] = await Promise.all([data(), app.db.customer_entries.toArray()]);
+      const a = debtActivity(entries, r.cur.from, r.cur.to);
+      const by = new Map(customers.map((c) => [c.id, c]));
+      const owing = customers.filter((c) => c.balance > 0);
+      return {
+        period: r.label, currency: code,
+        new_debts: money(a.newDebt), collected_from_debts: money(a.collected),
+        ...(a.discounts ? { discounts_on_debts: money(a.discounts) } : {}), ...(a.returned ? { returns_reducing_debts: money(a.returned) } : {}), ...(a.paidOut ? { credit_paid_out_to_customers: money(a.paidOut) } : {}),
+        customers: a.rows.slice(0, 25).map((x) => ({ name: by.get(x.customer_id)?.name || 'زبون محذوف', ...(x.newDebt ? { new_debt: money(x.newDebt) } : {}), ...(x.collected ? { paid: money(x.collected) } : {}), ...(x.discounts ? { discount: money(x.discounts) } : {}), ...(x.returned ? { returned: money(x.returned) } : {}), ...(x.paidOut ? { credit_paid_out: money(x.paidOut) } : {}), balance_now: money(by.get(x.customer_id)?.balance || 0) })),
+        ...(a.rows.length ? {} : { note: 'لا حركة على ديون الزبائن في هذه الفترة' }),
+        all_debts_now: { total: money(owing.reduce((s, c) => s + c.balance, 0)), customers: owing.length },
+      };
+    },
+
+    // ---------- التجار ----------
+    async get_supplier_statement({ supplier, limit }) {
+      if (!can('purchases')) return NO;
+      const r = await person('suppliers', supplier); if (r.error) return r;
+      const s = await app.inventory.supplier(r.c.id);
+      if (!s) return { error: 'التاجر لم يعد موجودًا' };
+      const rows = s.entries.filter((e) => !e.cancelled).slice(0, Math.min(40, Math.max(5, Number(limit) || 15)));
+      link(`/suppliers/view?id=${s.id}`, `حساب ${s.name}`);
+      return {
+        currency: code, name: s.name, ...(s.phone ? { phone: s.phone } : {}), we_owe: money(Math.max(0, s.balance)), ...(s.balance < 0 ? { they_owe_us: money(-s.balance) } : {}),
+        entries_newest_first: rows.map((e) => ({ date: String(e.created_at).slice(0, 10), what: SUPPLIER_ENTRY_LABELS[e.type] || 'قيد', ...(e.note ? { note: e.note } : {}), [e.amount >= 0 ? 'added_to_what_we_owe' : 'reduced_what_we_owe']: money(Math.abs(e.amount)), balance_after: money(e.balance) })),
+      };
+    },
+
+    // ---------- الأصناف والمخزون ----------
+    async get_product_details({ product: name }) {
+      const r = await product(name); if (r.error) return r;
+      const p = r.p;
+      const [packs, cats, sold, moves] = await Promise.all([
+        app.db.product_units.where('product_id').equals(p.id).toArray(), app.products.categories(),
+        app.inventory.soldSince(new Date(now.getTime() - 30 * 86400000).toISOString()),
+        can('purchases') ? app.db.movements.where('product_id').equals(p.id).toArray() : [],
+      ]);
+      const lastBuy = moves.filter((m) => m.type === 'purchase').sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
+      link(`/products/edit?id=${p.id}`, `بطاقة ${p.name}`);
+      return {
+        currency: code, ...productView(p),
+        ...(p.wholesale_price != null ? { wholesale_price: money(p.wholesale_price) } : {}),
+        ...(p.category_id ? { category: cats.find((c) => c.id === p.category_id)?.name || null } : {}),
+        ...(p.expiry_date ? { expiry_date: p.expiry_date } : {}),
+        ...(p.low_stock != null ? { low_stock_alert_at: qty(p.low_stock) } : {}),
+        sold_last_30_days: qty(sold.get(p.id) || 0),
+        ...(p.last_sale_at ? { last_sale: String(p.last_sale_at).slice(0, 10) } : {}),
+        ...(lastBuy && can('see_cost') ? { last_purchase: { date: String(lastBuy.created_at).slice(0, 10), qty: qty(Math.abs(lastBuy.qty)), ...(lastBuy.unit_cost ? { unit_cost: money(lastBuy.unit_cost) } : {}) } } : {}),
+        ...(packs.filter((u) => !u.deleted).length ? { packs: packs.filter((u) => !u.deleted).map((u) => ({ name: u.name, contains: qty(u.factor), ...(u.sell_price != null ? { price: money(u.sell_price) } : {}), ...(u.barcode ? { barcode: u.barcode } : {}) })) } : {}),
+      };
+    },
+    async get_stock_overview() {
+      if (!can('purchases') && !can('reports')) return NO;
+      const { products } = await data();
+      const [alerts, worth] = [await app.inventory.alerts(), stockWorth(products)];
+      return {
+        currency: code, products: products.length, in_stock: products.filter((p) => p.qty > 0).length,
+        ...(can('see_cost') ? { stock_value_at_cost: money(worth.cost) } : {}), stock_value_at_sell_price: money(worth.sell),
+        out_of_stock: alerts.out.length, low: alerts.low.length,
+        expiring_soon: alerts.expiring.slice(0, 12).map((p) => ({ name: p.name, expiry_date: p.expiry_date, stock: qty(p.qty) })),
+        not_sold_for_two_months: alerts.dead.length,
+        ...(alerts.dead.length ? { slowest: alerts.dead.slice(0, 8).map((p) => ({ name: p.name, stock: qty(p.qty) })) } : {}),
+      };
+    },
+
+    // ---------- الفواتير ----------
+    async list_invoices(args = {}) {
+      const r = rangeOf(args.period || args.from ? args : { period: 'today' });
+      const type = INVOICE_TYPE[args.type] ? args.type : null;
+      if ((type || '').startsWith('purchase') && !can('purchases')) return NO;
+      let cust = null;
+      if (args.customer) { const x = await person('customers', args.customer); if (x.error) return x; cust = x.c; }
+      const all = (await app.db.invoices.where('created_at').between(r.cur.from, r.cur.to, true, false).toArray())
+        .filter((i) => !i.deleted && (type ? i.type === type : (i.type === 'sale' || i.type === 'sale_return' || can('purchases'))) && (!cust || i.customer_id === cust.id))
+        .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+      const shown = all.slice(0, Math.min(30, Math.max(1, Number(args.limit) || 15)));
+      const pays = await app.db.payments.where('invoice_id').anyOf(shown.map((i) => i.id)).toArray();
+      const { customers, suppliers } = await data();
+      const cn = new Map(customers.map((c) => [c.id, c.name])), sn = new Map(suppliers.map((s) => [s.id, s.name]));
+      const paid = (id) => { const k = new Set(pays.filter((p) => p.invoice_id === id && p.direction === 'in').map((p) => (p.method_kind === 'credit' ? 'آجل' : p.method_kind === 'cash' ? 'نقدًا' : 'تحويل'))); return [...k].join(' + ') || null; };
+      link('/invoices', 'الفواتير');
+      return {
+        period: r.label, currency: code, count: all.length,
+        ...(can('reports') ? { total_of_final: money(all.filter((i) => i.status === 'final').reduce((s, i) => s + (i.type === 'sale' || i.type === 'purchase' ? i.total : -i.total), 0)) } : {}),
+        invoices: shown.map((i) => ({ number: i.number, type: INVOICE_TYPE[i.type] || i.type, date: localDay(new Date(i.created_at)), time: new Date(i.created_at).toTimeString().slice(0, 5), total: money(i.total), ...(i.customer_id ? { customer: cn.get(i.customer_id) || null } : {}), ...(i.supplier_id ? { supplier: sn.get(i.supplier_id) || null } : {}), ...(i.type === 'sale' && paid(i.id) ? { paid_by: paid(i.id) } : {}), ...(i.status === 'void' ? { voided: true } : {}) })),
+      };
+    },
+
+    // ---------- الموظفون وصحة المحل ----------
+    async get_staff_sales(args = {}) {
+      if (!can('reports')) return NO;
+      const r = rangeOf(args);
+      const a = await report(r.cur);
+      const st = app.shop?.settings?.staff;
+      return { period: r.label, currency: code, staff: a.byStaff.map((x) => ({ name: st ? staffName(st, x.id) : (x.id ? 'موظف' : 'صاحب المحل'), sales: money(x.sales), invoices: x.count, ...(x.discount ? { discounts_given: money(x.discount) } : {}) })) };
+    },
+    async get_shop_health() {
+      if (!can('reports')) return NO;
+      const h = await loadHealth(now);
+      link('/reports/health', 'صحة المحل');
+      return {
+        currency: code, advice: h.tips.map((t) => t.text || t.title).filter(Boolean).slice(0, 6),
+        best_weekday: h.rhythm.best ? { day: h.rhythm.best.label, avg_sales: money(h.rhythm.best.avg) } : null,
+        weakest_weekday: h.rhythm.worst ? { day: h.rhythm.worst.label, avg_sales: money(h.rhythm.worst.avg) } : null,
+        peak_hours: h.rhythm.peakHours.map((x) => hourLabel(x)),
+        regular_customers_who_stopped_coming: h.lapsed.slice(0, 8).map((x) => ({ name: x.customer.name, days_since_last_visit: x.daysSince, spent: money(x.spent) })),
+        ...(h.showProfit ? { most_profitable: h.margins.best.slice(0, 5).map((x) => x.name), thin_margin: h.margins.thin.slice(0, 5).map((x) => x.name) } : {}),
+      };
+    },
+
+    // ---------- شيكات، أقساط، طلبيات، عروض أسعار ----------
+    async get_records({ kind }) {
+      if (kind === 'cheques') {
+        if (!app.feature('accounting')) return { error: 'ميزة المحاسبة (الشيكات) غير مفعّلة — الإعدادات ← الميزات' };
+        if (!can('cash')) return NO;
+        const list = (await app.accounting.cheques()).filter((c) => !c.deleted);
+        const t = chequeTotals(list);
+        link('/accounting/cheques', 'الشيكات');
+        return { currency: code, pending_to_collect: { total: money(t.inTotal), count: t.inCount }, pending_to_pay: { total: money(t.outTotal), count: t.outCount },
+          pending: list.filter((c) => c.status === 'pending').sort((a, b) => (a.due_date < b.due_date ? -1 : 1)).slice(0, 20).map((c) => ({ label: chequeLabel(c), direction: c.direction === 'in' ? 'لنا' : 'علينا', party: c.party_name || null, amount: money(c.amount), due_date: c.due_date })) };
+      }
+      if (kind === 'installments') {
+        if (!app.feature('installments')) return { error: 'ميزة التقسيط غير مفعّلة — الإعدادات ← الميزات' };
+        if (!can('see_debts')) return NO;
+        const [rows, { customers }] = await Promise.all([app.installments.list(), data()]);
+        const cn = new Map(customers.map((c) => [c.id, c.name]));
+        link('/installments', 'التقسيط');
+        return { currency: code, plans: rows.filter((r) => r.progress.status === 'active').slice(0, 20).map((r) => ({ number: r.plan.number, customer: cn.get(r.plan.customer_id) || null, remaining: money(r.progress.remaining), overdue: money(r.progress.overdue), late_installments: r.progress.lateCount, next_due: r.progress.next ? { date: r.progress.next.due, amount: money(r.progress.next.left) } : null })) };
+      }
+      if (kind === 'orders') {
+        if (!app.feature('orders')) return { error: 'ميزة الطلبيات غير مفعّلة — الإعدادات ← الميزات' };
+        const list = (await app.orders.list()).filter(orderOpen);
+        link('/orders', 'الطلبيات');
+        return { currency: code, open_orders: list.slice(0, 20).map((o) => ({ number: o.number || null, title: o.title, customer: o.customer_name || null, status: ORDER_STATUS[o.status] || o.status, due_date: o.due_date || null, total: money(o.total || 0), delivery: o.delivery === 'delivery' ? 'توصيل' : 'استلام من المحل' })), count: list.length };
+      }
+      if (kind === 'quotes') {
+        if (!app.feature('quotes')) return { error: 'ميزة عروض الأسعار غير مفعّلة — الإعدادات ← الميزات' };
+        if (!can('sell')) return NO;
+        const list = (await app.quotes.list()).filter((q) => quoteState(q, today) === 'open' || quoteState(q, today) === 'expired').sort((a, b) => (a.valid_until < b.valid_until ? -1 : 1));
+        link('/quotes', 'عروض الأسعار');
+        return { currency: code, quotes: list.slice(0, 20).map((q) => ({ number: q.number || null, customer: q.customer_name || null, total: money(q.total), status: QUOTE_STATUS[quoteState(q, today)], valid_until: q.valid_until })), count: list.length };
+      }
+      return { error: 'kind: cheques | installments | orders | quotes' };
+    },
+
+    // ---------- شرح التطبيق وفتح الشاشات ----------
+    async how_to({ question }) {
+      const r = searchHelp(question);
+      if (!r.topics.length && !r.faq.length) { link('/help', 'دليل الاستخدام'); return { found: false, note: 'لا شرح مطابق في الدليل. اشرح مما تعرفه عن أدواتك فقط، واقترح فتح «دليل الاستخدام» أو «الدعم الفني».' }; }
+      if (r.topics[0]) link(`/help/topic?id=${r.topics[0].id}`, `شرح: ${r.topics[0].title}`);
+      const go = r.topics[0]?.route || r.faq[0]?.route;
+      if (go) link(go, 'افتح الشاشة');
+      return { found: true, topics: r.topics.map(({ title, why, steps, tips }) => ({ title, why, steps, tips })), faq: r.faq.map(({ q, a }) => ({ q, a })), note: 'اشرح للمستخدم الخطوات باختصار كما هي هنا. ظهر له زر يفتح الشرح والشاشة.' };
+    },
+    async open_screen({ screen, name }) {
+      const n = String(name || '').trim();
+      if (screen === 'customer' || screen === 'supplier' || screen === 'product') {
+        if (!n) return { error: 'اسم من؟' };
+        if (screen === 'product') { const r = await product(n); if (r.error) return r; if (!can('products')) return NO; link(`/products/edit?id=${r.p.id}`, `بطاقة ${r.p.name}`); return { ok: true, note: 'ظهر للمستخدم زر يفتحها' }; }
+        if (screen === 'supplier' && !can('purchases')) return NO;
+        const r = await person(screen === 'customer' ? 'customers' : 'suppliers', n); if (r.error) return r;
+        link(`/${screen === 'customer' ? 'customers' : 'suppliers'}/view?id=${r.c.id}`, screen === 'customer' ? `صفحة ${r.c.name}` : `حساب ${r.c.name}`);
+        return { ok: true, note: 'ظهر للمستخدم زر يفتحها' };
+      }
+      const s = SCREENS[screen];
+      if (!s) return { error: `شاشة غير معروفة. المتاح: ${Object.keys(SCREENS).join(', ')}, customer, supplier, product` };
+      if (s.feature && !app.feature(s.feature)) return { error: `«${s.label}» ميزة غير مفعّلة — تُفعَّل من الإعدادات ← الميزات` };
+      if (s.perm && !(s.perm === 'owner' ? (!app.staff || app.user?.owner) : can(s.perm))) return NO;
+      link(s.route, s.label);
+      return { ok: true, note: `ظهر للمستخدم زر «افتح ${s.label}» — لا تفتح الشاشة وحدها` };
+    },
+
+    // ---------- مسودات إضافية ----------
+    async draft_customer_refund({ customer, amount, note }) {
+      if (!can('cash') || !(can('credit') || can('sell'))) return NO;
+      const r = await person('customers', customer); if (r.error) return r;
+      const a = minor(amount); if (!a) return { error: 'كم دفعت له؟' };
+      const credit = -r.c.balance;
+      if (credit <= 0) return { error: r.c.balance > 0 ? `ليس لـ ${r.c.name} رصيد عند المحل — بل عليه ${money(r.c.balance)}. إن كان المقصود أنه هو دفع فاستعمل draft_customer_payment، وإن أخذ مالًا دينًا فاستعمل draft_customer_debt` : `حساب ${r.c.name} صافٍ: لا رصيد له ليُصرف. إن أخذ مالًا دينًا فاستعمل draft_customer_debt` };
+      if (a > credit) return { error: `رصيده عند المحل ${money(credit)} فقط — لا يُصرف له أكثر منه (الزائد يُسجَّل دينًا بـ draft_customer_debt)` };
+      return draft({ kind: 'customer_refund', key: r.c.id, title: `صرف رصيد لـ ${r.c.name}: ${fm(a)}`, warnings: [], facts: [['له عندك الآن', fm(credit)], ['يبقى له بعدها', fm(credit - a)], ['يخرج من', 'الصندوق نقدًا']], data: { customerId: r.c.id, name: r.c.name, amount: a, note: note ? String(note).slice(0, 60) : null } });
+    },
+    async draft_customer_debt({ customer, amount, note }) {
+      if (!can('credit')) return NO;
+      const r = await person('customers', customer); if (r.error) return r;
+      const a = minor(amount); if (!a) return { error: 'مبلغ الدين؟' };
+      const info = await app.customers.creditInfo(r.c.id, a);
+      if (info.over && !can('over_limit')) return { error: `يتجاوز حد دين ${r.c.name} (${money(info.limit)}) — يحتاج موافقة المدير: يُسجَّل من صفحة الزبون` };
+      return draft({ kind: 'customer_debt', key: r.c.id, title: `دين على ${r.c.name}: ${fm(a)}`, warnings: info.over ? [`يتجاوز حد دينه (${fm(info.limit)})`] : [], facts: [['عليه الآن', fm(Math.max(0, r.c.balance))], ['يصير عليه', fm(r.c.balance + a)]], data: { customerId: r.c.id, name: r.c.name, amount: a, note: note ? String(note).slice(0, 80) : null } });
+    },
+    async draft_customer_update({ customer, new_name, phone, credit_limit, note }) {
+      if (!can('credit') && !can('sell')) return NO;
+      const r = await person('customers', customer); if (r.error) return r;
+      const ch = {}, facts = [];
+      if (new_name && String(new_name).trim() !== r.c.name) { ch.name = String(new_name).trim().slice(0, 60); facts.push(['الاسم', ch.name]); }
+      if (phone !== undefined && phone !== null) { ch.phone = String(phone).trim() || null; facts.push(['الجوال', ch.phone || 'بلا رقم']); }
+      if (note !== undefined && note !== null) { ch.note = String(note).trim().slice(0, 200) || null; facts.push(['ملاحظة', ch.note || '—']); }
+      if (credit_limit !== undefined && credit_limit !== null) {
+        if (!can('over_limit')) return { error: 'لا صلاحية — تحديد حد الدين ليس من صلاحيات هذا المستخدم' };
+        const l = Number(credit_limit) < 0 ? null : minor(credit_limit);
+        ch.credit_limit = l; facts.push(['حد الدين', l === null ? 'بلا حد' : fm(l)]);
+      }
+      if (!facts.length) return { error: 'ماذا أغيّر؟ (الاسم، الجوال، حد الدين، ملاحظة)' };
+      return draft({ kind: 'customer_update', key: r.c.id, title: `تعديل بيانات ${r.c.name}`, warnings: [], facts, data: { customerId: r.c.id, name: r.c.name, changes: ch } });
+    },
+    async draft_supplier({ name, phone, opening_balance }) {
+      if (!can('purchases')) return NO;
+      const n = String(name || '').trim(); if (!n) return { error: 'اسم التاجر؟' };
+      const { suppliers } = await data();
+      const open = opening_balance ? minor(opening_balance) : 0;
+      if (open === null) return { error: 'الرصيد السابق غير مفهوم' };
+      return draft({ kind: 'supplier', key: n, title: `تاجر جديد: ${n}`, warnings: suppliers.some((s) => s.name.trim() === n) ? ['يوجد تاجر بنفس الاسم'] : [], facts: [...(phone ? [['الجوال', String(phone)]] : []), ...(open ? [['عليك له الآن', fm(open)]] : [])], data: { name: n, phone: phone ? String(phone).trim() : null, opening: open || 0 } });
+    },
+    async draft_supplier_debt({ supplier, amount, note }) {
+      if (!can('purchases')) return NO;
+      const r = await person('suppliers', supplier); if (r.error) return r;
+      const a = minor(amount); if (!a) return { error: 'المبلغ؟' };
+      return draft({ kind: 'supplier_debt', key: r.c.id, title: `بضاعة بالدين من ${r.c.name}: ${fm(a)}`, warnings: ['لا يغيّر المخزون — لإدخال أصناف استعمل فاتورة شراء'], facts: [['عليك له الآن', fm(Math.max(0, r.c.balance))], ['يصير عليك له', fm(r.c.balance + a)]], data: { supplierId: r.c.id, name: r.c.name, amount: a, note: note ? String(note).slice(0, 80) : null } });
+    },
+    async draft_product_update({ product: name, new_name, price, cost, wholesale_price, barcode, low_stock_alert, expiry_date }) {
+      if (!can('products')) return NO;
+      const r = await product(name); if (r.error) return r;
+      const p = r.p, ch = {}, facts = [], warnings = [];
+      if (new_name && String(new_name).trim() !== p.name) { ch.name = String(new_name).trim().slice(0, 80); facts.push(['الاسم', ch.name]); }
+      if (price !== undefined && price !== null) { const v = minor(price); if (!v) return { error: 'السعر الجديد؟' }; ch.sell_price = v; facts.push(['سعر البيع', `${fm(p.sell_price)} ← ${fm(v)}`]); }
+      if (cost !== undefined && cost !== null) { if (!can('see_cost')) return NO; const v = minor(cost); if (v === null) return { error: 'التكلفة؟' }; ch.cost_price = v; facts.push(['التكلفة', `${fm(p.cost_price || 0)} ← ${fm(v)}`]); }
+      if (wholesale_price !== undefined && wholesale_price !== null) { const v = Number(wholesale_price) <= 0 ? null : minor(wholesale_price); ch.wholesale_price = v; facts.push(['سعر الجملة', v === null ? 'بلا سعر جملة' : fm(v)]); }
+      if (barcode !== undefined && barcode !== null) { const b = String(barcode).replace(/\D/g, '') || null; if (b) { const dup = await app.products.findByCode(b); if (dup && dup.product.id !== p.id) return { error: `الباركود مسجّل لـ «${dup.product.name}»` }; } ch.barcode = b; facts.push(['الباركود', b || 'بلا باركود']); }
+      if (low_stock_alert !== undefined && low_stock_alert !== null) { const v = Number(low_stock_alert) > 0 ? toMilli(low_stock_alert) : null; ch.low_stock = v; facts.push(['نبّهني حين يصل', v === null ? 'الافتراضي' : String(qty(v))]); }
+      if (expiry_date !== undefined && expiry_date !== null) { const d = /^\d{4}-\d{2}-\d{2}$/.test(String(expiry_date)) ? String(expiry_date) : null; if (!d && expiry_date) return { error: 'تاريخ الصلاحية هكذا: YYYY-MM-DD' }; ch.expiry_date = d; facts.push(['الصلاحية', d || 'بلا تاريخ']); }
+      if (!facts.length) return { error: 'ماذا أغيّر في الصنف؟' };
+      const newPrice = ch.sell_price ?? p.sell_price, newCost = ch.cost_price ?? (p.avg_cost || p.cost_price);
+      if (newCost && newPrice < newCost) warnings.push('سعر البيع أقل من التكلفة');
+      if (ch.sell_price && p.sell_price && (ch.sell_price > p.sell_price * 2 || ch.sell_price < p.sell_price / 2)) warnings.push('فرق كبير عن السعر الحالي');
+      return draft({ kind: 'product_update', key: p.id, title: `تعديل «${p.name}»`, warnings, facts, data: { productId: p.id, name: p.name, changes: ch } });
+    },
+    async draft_bulk_price_change({ category, query, percent, amount, round_to }) {
+      if (!can('products')) return NO;
+      const pct = Number(percent) || 0, n = Number(amount) || 0, add = n ? (n < 0 ? -minor(-n) : minor(n)) : 0;
+      if (!pct && !add) return { error: 'كم النسبة أو المبلغ؟ (مثال: percent: 5 أو amount: 0.5)' };
+      if (Math.abs(pct) > 90) return { error: 'النسبة كبيرة جدًا — تأكد منها' };
+      const { products } = await data();
+      let list = products, what = 'كل الأصناف';
+      if (category) {
+        const cats = await app.products.categories();
+        const hit = findByName(cats, category, 3);
+        if (!hit.length) return { error: `لا تصنيف باسم «${category}»`, categories: cats.map((c) => c.name).slice(0, 30) };
+        if (hit.length > 1 && normalizeArabic(hit[0].name) !== normalizeArabic(category)) return { error: 'أكثر من تصنيف يطابق — اسأل المستخدم أيها', candidates: hit.map((c) => c.name) };
+        list = products.filter((p) => p.category_id === hit[0].id); what = `تصنيف «${hit[0].name}»`;
+      } else if (query) {
+        const q = normalizeArabic(query);
+        list = products.filter((p) => normalizeArabic(p.name).includes(q)); what = `الأصناف التي في اسمها «${query}»`;
+      }
+      list = list.filter((p) => p.sell_price > 0);
+      if (!list.length) return { error: `لا أصناف في ${what}` };
+      if (list.length > 400) return { error: `${list.length} صنفًا — كثير على مرة واحدة. حدّد تصنيفًا، أو استعمل الأصناف ← أدوات ← «تحديث الأسعار»` };
+      const step = Math.max(1, minor(Number(round_to) > 0 ? Number(round_to) : 0.1) || 1);
+      const lines = list.map((p) => ({ productId: p.id, name: p.name, from: p.sell_price, to: bulkPrice(p.sell_price, { percent: pct, amount: add, step }), cost: p.avg_cost || p.cost_price || 0 })).filter((l) => l.to !== l.from);
+      if (!lines.length) return { error: 'لا يتغير أي سعر بهذا التقريب' };
+      const below = lines.filter((l) => l.cost && l.to < l.cost).length;
+      const how = `${pct ? `${pct > 0 ? '+' : ''}${pct}%` : ''}${pct && add ? ' و' : ''}${add ? `${add > 0 ? '+' : '−'}${fm(Math.abs(add))}` : ''}`;
+      return draft({ kind: 'bulk_price', key: 'bulk', title: `${pct + add >= 0 ? 'رفع' : 'تخفيض'} أسعار ${what} (${how}): ${lines.length} صنف`, warnings: below ? [`${below} صنف يصير سعره أقل من تكلفته`] : [], facts: lines.slice(0, 6).map((l) => [l.name, `${fm(l.from)} ← ${fm(l.to)}`]).concat(lines.length > 6 ? [[`و${lines.length - 6} صنفًا آخر`, '']] : []), data: { lines: lines.map(({ productId, name, from, to }) => ({ productId, name, from, to })) } });
+    },
+    async draft_stock_adjust({ product: name, actual_qty, damaged_qty, note }) {
+      if (!can('purchases')) return NO;
+      const r = await product(name); if (r.error) return r;
+      const p = r.p, u = unitOf(p.unit);
+      if (damaged_qty !== undefined && damaged_qty !== null) {
+        const q = toMilli(damaged_qty); if (!q) return { error: 'كم التالف؟' };
+        if (q % 1000 && !u.measured) return { error: `«${p.name}» يُعدّ بالحبة` };
+        return draft({ kind: 'damage', key: p.id, title: `تالف من «${p.name}»: ${qty(q)} ${u.short}`, warnings: q > p.qty ? [`أكثر من الموجود (${qty(p.qty)})`] : [], facts: [['الموجود الآن', `${qty(p.qty)} ${u.short}`], ['يصير', `${qty(p.qty - q)} ${u.short}`]], data: { productId: p.id, name: p.name, qty: q, note: note ? String(note).slice(0, 80) : null } });
+      }
+      const n = Number(actual_qty);
+      if (!Number.isFinite(n) || n < 0) return { error: 'كم الموجود فعلًا؟ (actual_qty) أو كم التالف؟ (damaged_qty)' };
+      const a = Math.round(n * 1000);
+      if (a % 1000 && !u.measured) return { error: `«${p.name}» يُعدّ بالحبة` };
+      if (a === p.qty) return { error: `المسجّل أصلًا ${qty(p.qty)} — لا فرق` };
+      const warnings = Math.abs(a - p.qty) > Math.max(20000, Math.abs(p.qty)) ? ['فرق كبير عن المسجّل — تأكد من العدد'] : [];
+      return draft({ kind: 'stock_count', key: p.id, title: `جرد «${p.name}»: الموجود ${qty(a)} ${u.short}`, warnings, facts: [['المسجّل في التطبيق', `${qty(p.qty)} ${u.short}`], ['الفرق', `${a > p.qty ? '+' : '−'}${qty(Math.abs(a - p.qty))} ${u.short}`]], data: { productId: p.id, name: p.name, recorded: p.qty, actual: a, unit_cost: p.avg_cost || p.cost_price || 0 } });
+    },
+    async draft_cash({ action, amount }) {
+      if (!can('cash')) return NO;
+      const a = minor(amount); if (a === null) return { error: action === 'open' ? 'كم في الدرج الآن؟' : 'كم عددت في الدرج؟' };
+      const s = await app.cash.summary();
+      if (action === 'open') {
+        if (s.session) return { error: 'الصندوق مفتوح من قبل' };
+        return draft({ kind: 'cash_open', key: 'cash', title: `فتح الصندوق بـ ${fm(a)}`, warnings: [], facts: [], data: { amount: a } });
+      }
+      const diff = a - s.expectedCash;
+      return draft({ kind: 'cash_close', key: 'cash', title: `إغلاق الصندوق: عددت ${fm(a)}`, warnings: diff ? [diff > 0 ? `زيادة ${fm(diff)} عن المتوقع` : `عجز ${fm(-diff)} عن المتوقع`] : [], facts: [['المتوقع في الدرج', fm(s.expectedCash)], ['المعدود', fm(a)], ['النتيجة', diff === 0 ? 'مطابق ✓' : diff > 0 ? `زيادة ${fm(diff)}` : `عجز ${fm(-diff)}`]], data: { counted: a } });
+    },
+    async draft_whatsapp({ customer, kind, text }) {
+      if (!seesCustomer()) return NO;
+      const r = await person('customers', customer); if (r.error) return r;
+      const c = r.c, shopName = app.shop?.name || '';
+      let msg;
+      if (kind === 'statement') {
+        const full = await app.customers.get(c.id);
+        msg = statementText({ shopName, customerName: c.name, entries: full.raw, currency: code });
+      } else if (kind === 'custom') {
+        msg = String(text || '').trim().slice(0, 800);
+        if (!msg) return { error: 'نص الرسالة؟' };
+      } else {
+        if (c.balance <= 0) return { error: `لا دين على ${c.name} ليُذكَّر به` };
+        msg = reminderText({ shopName, customerName: c.name, balance: c.balance, currency: code });
+      }
+      const has = !!normalizePhone(c.phone);
+      return draft({ kind: 'whatsapp', key: `${c.id}:${kind || 'reminder'}`, title: `${kind === 'statement' ? 'كشف حساب' : kind === 'custom' ? 'رسالة' : 'تذكير بالدين'} على واتساب إلى ${c.name}`, warnings: has ? [] : ['لا رقم جوال له — ستختار جهة الاتصال من واتساب'], facts: [], preview: msg, data: { phone: c.phone || null, text: msg, name: c.name } });
+    },
+  };
+}
+
+export const UNIT_KEYS = Object.keys(UNITS);

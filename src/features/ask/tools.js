@@ -8,9 +8,11 @@ import { monthToDate } from '../../domain/health.js';
 import { localDay } from '../../domain/offers.js';
 import { matchesInvoiceNumber } from '../../domain/numbering.js';
 import { findByName } from '../../domain/ask.js';
+import { categoryName } from '../../domain/expenses.js';
 import { resolveOne, toMinor, toMajor, toMilli } from '../../domain/assistant.js';
 import { app } from '../../core/app.js';
 import { loadData } from '../reports/reports.js';
+import { extraTools, UNIT_KEYS } from './tools-extra.js';
 
 const NO = { error: 'لا صلاحية — ليس من صلاحيات هذا المستخدم' };
 const DAY = 86400000;
@@ -38,6 +40,7 @@ function periodOf(kind, now) {
  */
 export function createTools(ctx) {
   const now = ctx.now || new Date();
+  ctx.links = ctx.links || []; // أزرار «افتح الشاشة» التي تظهر مع الجواب
   const code = app.shop?.base_currency || 'ILS';
   const digits = CURRENCIES[code]?.minor ?? 2;
   const money = (v) => toMajor(v, digits);
@@ -64,7 +67,12 @@ export function createTools(ctx) {
     ...(a.returnsTotal ? { returns: money(a.returnsTotal) } : {}),
     ...(profit ? { profit: money(a.profit), expenses: money(a.expensesTotal), net_profit_after_expenses: money(a.netProfit) } : {}),
   });
-  const draft = (d) => { ctx.drafts.push(d); return { status: 'draft_ready', summary: d.title, note: d.kind === 'sale' ? 'المسودة ظاهرة بزر «افتح في البيع»: يفتحها المستخدم في شاشة البيع ويكمل الدفع هناك' : d.kind === 'purchase' ? 'المسودة ظاهرة بزر «افتح في الشراء»: يراجعها المستخدم ويحفظها هناك' : 'المسودة ظاهرة للمستخدم ولن تُحفظ حتى يضغط «تأكيد»', ...(d.warnings.length ? { warnings: d.warnings } : {}) }; };
+  /** مدة باسمها (period) أو بين تاريخين (from, to بصيغة YYYY-MM-DD). */
+  const rangeOf = (a = {}) => (isDay(a.from) && isDay(a.to) && a.from <= a.to
+    ? { cur: periodRange('custom', now, { from: a.from, to: a.to }), prev: null, label: a.from === a.to ? a.from : `من ${a.from} إلى ${a.to}` }
+    : periodOf(a.period, now));
+  // مسودة واحدة لكل شيء بعينه (key): «150… لا لا خليه 180» تبقى الأخيرة، و«كهربا 150 ومي 80» تبقيان معًا
+  const draft = (d) => { ctx.drafts = ctx.drafts.filter((x) => !(x.kind === d.kind && (x.key ?? null) === (d.key ?? null))); ctx.drafts.push(d); return { status: 'draft_ready', summary: d.title, note: d.kind === 'sale' ? 'المسودة ظاهرة بزر «افتح في البيع»: يفتحها المستخدم في شاشة البيع ويكمل الدفع هناك' : d.kind === 'purchase' ? 'المسودة ظاهرة بزر «افتح في الشراء»: يراجعها المستخدم ويحفظها هناك' : d.kind === 'whatsapp' ? 'الرسالة ظاهرة للمستخدم بزر «افتح واتساب»: يرسلها هو بنفسه' : 'المسودة ظاهرة للمستخدم ولن تُحفظ حتى يضغط «تأكيد»', ...(d.warnings.length ? { warnings: d.warnings } : {}) }; };
   async function product(name) {
     const { products } = await data();
     const r = resolveOne(products, name);
@@ -81,12 +89,16 @@ export function createTools(ctx) {
   }
 
   const tools = {
-    async get_sales_summary({ period }) {
+    async get_sales_summary(args = {}) {
       if (!can('reports')) return NO;
-      const r = periodOf(period, now);
+      const r = rangeOf(args);
       const profit = can('see_profit');
       const [a, b] = await Promise.all([report(r.cur), r.prev ? report(r.prev) : null]);
-      return { period: r.label, from: localDay(new Date(r.cur.from)), to: localDay(new Date(Math.min(Date.parse(r.cur.to) - 1, now.getTime()))), currency: code, ...summary(a, profit), ...(b ? { previous: { label: r.prevLabel || 'الفترة السابقة بنفس الطول', ...summary(b, profit) } } : {}) };
+      return { period: r.label, from: localDay(new Date(r.cur.from)), to: localDay(new Date(Math.min(Date.parse(r.cur.to) - 1, now.getTime()))), currency: code, ...summary(a, profit),
+        ...(a.byMethod.length ? { paid_by: a.byMethod.map((x) => ({ method: x.name, total: money(x.total) })) } : {}),
+        ...(a.byCategory.length > 1 ? { by_category: a.byCategory.slice(0, 8).map((x) => ({ category: x.name, sales: money(x.amount), ...(profit ? { profit: money(x.profit) } : {}) })) } : {}),
+        ...(can('purchases') && a.purchasesTotal ? { purchases: money(a.purchasesTotal) } : {}),
+        ...(b ? { previous: { label: r.prevLabel || 'الفترة السابقة بنفس الطول', ...summary(b, profit) } } : {}) };
     },
     async get_daily_sales({ from, to }) {
       if (!can('reports')) return NO;
@@ -105,13 +117,18 @@ export function createTools(ctx) {
     async get_customer_debts({ name } = {}) {
       if (!can('see_debts')) return NO;
       const { customers } = await data();
-      const view = (c) => ({ name: c.name, debt: money(Math.max(0, c.balance)), ...(c.balance < 0 ? { credit_for_customer: money(-c.balance) } : {}), ...(c.credit_limit != null ? { credit_limit: money(c.credit_limit) } : {}), ...(c.phone ? { has_phone: true } : {}) });
+      const view = (c) => ({ name: c.name, debt: money(Math.max(0, c.balance)), ...(c.balance < 0 ? { credit_for_customer: money(-c.balance) } : {}), ...(c.balance > 0 && c.oldestUnpaidAt ? { oldest_unpaid_days: Math.floor((now.getTime() - Date.parse(c.oldestUnpaidAt)) / DAY) } : {}), ...(c.credit_limit != null ? { credit_limit: money(c.credit_limit) } : {}), ...(c.phone ? { has_phone: true } : {}) });
       if (name) {
         const hit = findByName(customers, String(name).replace(/(^|\s)بو\s/, '$1أبو '), 5);
         return hit.length ? { currency: code, customers: hit.map(view) } : { customers: [], note: `لا زبون باسم «${name}»` };
       }
       const owing = customers.filter((c) => c.balance > 0);
-      return { currency: code, total: money(owing.reduce((s, c) => s + c.balance, 0)), count: owing.length, top: owing.slice(0, 15).map(view) };
+      const credit = customers.filter((c) => c.balance < 0);
+      return {
+        currency: code, total: money(owing.reduce((s, c) => s + c.balance, 0)), count: owing.length, top: owing.slice(0, 15).map(view),
+        // زبائن لهم رصيد عند المحل (دفعوا أكثر أو رجّعوا): ليسوا مدينين، والمحل مدين لهم
+        ...(credit.length ? { customers_with_credit: { total: money(-credit.reduce((s, c) => s + c.balance, 0)), list: credit.slice(-10).reverse().map(view) } } : {}),
+      };
     },
     async get_supplier_debts({ name } = {}) {
       if (!can('purchases')) return NO;
@@ -135,19 +152,21 @@ export function createTools(ctx) {
         running_low: as.soon.filter((x) => x.p.qty > 0).slice(0, 15).map((x) => ({ name: x.p.name, stock: qty(x.p.qty), days_left: x.daysLeft, suggested_order: qty(x.qty) })),
       };
     },
-    async get_top_products({ period }) {
+    async get_top_products(args = {}) {
       if (!can('reports')) return NO;
-      const r = periodOf(period, now);
+      const r = rangeOf(args);
       const a = await report(r.cur);
       const profit = can('see_profit');
       const rows = a.best.slice(0, 10).map((x) => ({ name: x.name, qty: qty(x.qty), sales: money(x.amount), ...(profit ? { profit: money(x.profit) } : {}) }));
-      return { period: r.label, currency: code, by_sales: rows, ...(profit ? { by_profit: [...rows].sort((x, y) => y.profit - x.profit).slice(0, 5) } : {}) };
+      return { period: r.label, currency: code, by_sales: rows, ...(profit ? { by_profit: [...rows].sort((x, y) => y.profit - x.profit).slice(0, 5) } : {}),
+        ...(args.include_least ? { least_sold: a.least.slice(0, 8).map((x) => ({ name: x.name, qty: qty(x.qty), sales: money(x.amount) })) } : {}) };
     },
-    async get_expenses({ period }) {
+    async get_expenses(args = {}) {
       if (!can('reports') || !can('cash')) return NO;
-      const r = periodOf(period, now);
-      const a = await report(r.cur);
-      return { period: r.label, currency: code, total: money(a.expensesTotal), by_category: a.expensesByCategory.map((c) => ({ category: c.name, total: money(c.total), times: c.count })) };
+      const r = rangeOf(args);
+      const [a, list] = await Promise.all([report(r.cur), args.details ? app.expenses.list(r.cur.from, r.cur.to) : []]);
+      return { period: r.label, currency: code, total: money(a.expensesTotal), by_category: a.expensesByCategory.map((c) => ({ category: c.name, total: money(c.total), times: c.count })),
+        ...(args.details ? { items_newest_first: list.slice(0, 25).map((e) => ({ date: String(e.spent_at).slice(0, 10), category: categoryName(e.category), amount: money(e.amount), ...(e.note ? { note: e.note } : {}) })) } : {}) };
     },
     async get_agenda() {
       const items = await app.agenda.on(localDay(now), { perGroup: 6, within: 7 });
@@ -171,7 +190,11 @@ export function createTools(ctx) {
     async get_cash_drawer() {
       if (!can('cash')) return NO;
       const s = await app.cash.summary();
-      return { currency: code, expected_in_drawer: money(s.expectedCash) };
+      return {
+        currency: code, drawer_is_open: !!s.session, since: s.since, opening_cash: money(s.opening), cash_in: money(s.cashIn), cash_out: money(s.cashOut),
+        ...(s.expenses ? { expenses_from_drawer: money(s.expenses) } : {}), expected_in_drawer: money(s.expectedCash),
+        ...(s.methods.length ? { transfers: s.methods.map((x) => ({ method: x.name, total: money(x.total) })) } : {}), ...(s.credit ? { sold_on_credit: money(s.credit) } : {}),
+      };
     },
 
     // ---------- المسودات ----------
@@ -181,31 +204,36 @@ export function createTools(ctx) {
       if (!a) return { error: 'مبلغ المصروف؟' };
       const cat = String(category || '').trim().slice(0, 40);
       if (!cat) return { error: 'بند المصروف؟ (كهرباء، إيجار، نقل…)' };
-      return draft({ kind: 'expense', title: `مصروف ${cat}: ${fm(a)}`, warnings: [], data: { amount: a, category: cat, note: note ? String(note).slice(0, 200) : null } });
+      return draft({ kind: 'expense', key: cat, title: `مصروف ${cat}: ${fm(a)}`, warnings: [], data: { amount: a, category: cat, note: note ? String(note).slice(0, 200) : null } });
     },
-    async draft_customer_payment({ customer, amount }) {
+    async draft_customer_payment({ customer, amount, discount }) {
       if (!can('sell')) return NO;
       const r = await person('customers', customer); if (r.error) return r;
-      const a = minor(amount); if (!a) return { error: 'مبلغ الدفعة؟' };
+      const a = minor(amount); if (!a && !discount) return { error: 'مبلغ الدفعة؟' };
+      const disc = discount ? minor(discount) : 0;
+      if (disc && !can('discount')) return NO;
+      if (disc && disc > r.c.balance - (a || 0)) return { error: `الخصم أكبر من الباقي عليه بعد الدفعة (${money(Math.max(0, r.c.balance - (a || 0)))})` };
       const warnings = [];
       if (a > r.c.balance) warnings.push(r.c.balance > 0 ? `الدفعة أكبر من دينه (${money(r.c.balance)})` : 'لا دين عليه — الدفعة تصير رصيدًا له');
-      return draft({ kind: 'customer_payment', title: `دفعة من ${r.c.name}: ${fm(a)}`, warnings, data: { customerId: r.c.id, name: r.c.name, amount: a, balance: r.c.balance } });
+      const after = r.c.balance - (a || 0) - disc;
+      return draft({ kind: 'customer_payment', key: r.c.id, title: `دفعة من ${r.c.name}: ${fm(a || 0)}${disc ? ` وخصم ${fm(disc)}` : ''}`, warnings, facts: [['عليه الآن', fm(Math.max(0, r.c.balance))], [after >= 0 ? 'يبقى عليه' : 'يصير له عندك', fm(Math.abs(after))]], data: { customerId: r.c.id, name: r.c.name, amount: a || 0, discount: disc, balance: r.c.balance } });
     },
     async draft_supplier_payment({ supplier, amount }) {
       if (!can('purchases')) return NO;
       const r = await person('suppliers', supplier); if (r.error) return r;
       const a = minor(amount); if (!a) return { error: 'مبلغ الدفعة؟' };
       const warnings = a > r.c.balance ? [r.c.balance > 0 ? `أكبر مما عليك له (${money(r.c.balance)})` : 'لا شيء عليك له الآن'] : [];
-      return draft({ kind: 'supplier_payment', title: `دفعة لـ ${r.c.name}: ${fm(a)}`, warnings, data: { supplierId: r.c.id, name: r.c.name, amount: a } });
+      return draft({ kind: 'supplier_payment', key: r.c.id, title: `دفعة لـ ${r.c.name}: ${fm(a)}`, warnings, facts: [['عليك له الآن', fm(Math.max(0, r.c.balance))], ['يبقى عليك له', fm(Math.max(0, r.c.balance - a))]], data: { supplierId: r.c.id, name: r.c.name, amount: a } });
     },
-    async draft_customer({ name, phone }) {
+    async draft_customer({ name, phone, credit_limit }) {
       if (!can('sell') && !can('credit')) return NO;
       const n = String(name || '').trim(); if (!n) return { error: 'اسم الزبون؟' };
       const { customers } = await data();
       const warnings = customers.some((c) => c.name.trim() === n) ? ['يوجد زبون بنفس الاسم'] : [];
-      return draft({ kind: 'customer', title: `زبون جديد: ${n}${phone ? ` — ${phone}` : ''}`, warnings, data: { name: n, phone: phone ? String(phone).trim() : null } });
+      const limit = credit_limit !== undefined && credit_limit !== null && can('over_limit') ? minor(credit_limit) : undefined;
+      return draft({ kind: 'customer', key: n, title: `زبون جديد: ${n}${phone ? ` — ${phone}` : ''}`, warnings, facts: limit !== undefined && limit !== null ? [['حد الدين', fm(limit)]] : [], data: { name: n, phone: phone ? String(phone).trim() : null, ...(limit !== undefined && limit !== null ? { credit_limit: limit } : {}) } });
     },
-    async draft_product({ name, price, cost, barcode }) {
+    async draft_product({ name, price, cost, barcode, unit, stock, category, wholesale_price }) {
       if (!can('products')) return NO;
       const n = String(name || '').trim(); if (!n) return { error: 'اسم الصنف؟' };
       const p = minor(price); if (p === null) return { error: 'سعر البيع؟' };
@@ -215,7 +243,14 @@ export function createTools(ctx) {
       if (products.some((x) => x.name.trim() === n)) warnings.push('يوجد صنف بنفس الاسم');
       if (barcode && await app.products.findByCode(String(barcode))) warnings.push('الباركود مسجّل لصنف آخر');
       if (c && p < c) warnings.push('سعر البيع أقل من التكلفة');
-      return draft({ kind: 'product', title: `صنف جديد: ${n} بـ ${fm(p)}`, warnings, data: { name: n, sell_price: p, cost_price: c || 0, barcode: barcode ? String(barcode).replace(/\D/g, '') || null : null } });
+      const u = UNIT_KEYS.includes(unit) ? unit : 'piece';
+      const st = stock !== undefined && stock !== null && can('purchases') ? Math.round(Number(stock) * 1000) : null;
+      if (st !== null && (!Number.isFinite(st) || st < 0)) return { error: 'الكمية الموجودة؟' };
+      let cat = null;
+      if (category) { const hit = findByName(await app.products.categories(), category, 1)[0]; if (hit) cat = { id: hit.id, name: hit.name }; }
+      const w = wholesale_price ? minor(wholesale_price) : null;
+      const facts = [...(c ? [['التكلفة', fm(c)]] : []), ...(w ? [['سعر الجملة', fm(w)]] : []), ['الوحدة', unitOf(u).name], ...(st ? [['الكمية الموجودة', String(st / 1000)]] : []), ...(cat ? [['التصنيف', cat.name]] : []), ...(barcode ? [['الباركود', String(barcode)]] : [])];
+      return draft({ kind: 'product', key: n, title: `صنف جديد: ${n} بـ ${fm(p)}`, warnings, facts, data: { name: n, sell_price: p, cost_price: c || 0, barcode: barcode ? String(barcode).replace(/\D/g, '') || null : null, unit: u, qty: st, category_id: cat ? cat.id : null, wholesale_price: w } });
     },
     async draft_price_change({ product: name, new_price }) {
       if (!can('products')) return NO;
@@ -225,11 +260,9 @@ export function createTools(ctx) {
       const cost = r.p.avg_cost || r.p.cost_price;
       if (cost && p < cost) warnings.push(`أقل من التكلفة (${money(cost)})`);
       if (r.p.sell_price && (p > r.p.sell_price * 2 || p < r.p.sell_price / 2)) warnings.push(`فرق كبير عن السعر الحالي (${money(r.p.sell_price)})`);
-      // نُبقي آخر تغيير لكل صنف
-      ctx.drafts = ctx.drafts.filter((d) => !(d.kind === 'price' && d.data.productId === r.p.id));
-      return draft({ kind: 'price', title: `سعر ${r.p.name}: ${fm(r.p.sell_price)} ← ${fm(p)}`, warnings, data: { productId: r.p.id, name: r.p.name, from: r.p.sell_price, to: p } });
+      return draft({ kind: 'price', key: r.p.id, title: `سعر ${r.p.name}: ${fm(r.p.sell_price)} ← ${fm(p)}`, warnings, data: { productId: r.p.id, name: r.p.name, from: r.p.sell_price, to: p } });
     },
-    async draft_sale({ items, customer, payment, discount }) {
+    async draft_sale({ items, customer, payment, discount, wholesale }) {
       if (!can('sell')) return NO;
       const lines = [], warnings = [];
       for (const it of items || []) {
@@ -237,7 +270,18 @@ export function createTools(ctx) {
         const q = toMilli(it.qty); if (!q) return { error: `كمية «${r.p.name}»؟` };
         if (q % 1000 && !unitOf(r.p.unit).measured) return { error: `«${r.p.name}» يُباع بالحبة — الكمية ${it.qty}؟` };
         if (r.p.qty < q) warnings.push(`المتوفر من ${r.p.name}: ${qty(r.p.qty)}`);
-        lines.push({ productId: r.p.id, name: r.p.name, qty: q, price: r.p.sell_price });
+        let price = wholesale && r.p.wholesale_price != null ? r.p.wholesale_price : r.p.sell_price, custom = false;
+        if (it.price !== undefined && it.price !== null) {
+          // سعر قاله المستخدم لهذه الفاتورة («3 كيلو بندورة بـ 10»): لمن له صلاحية تغيير السعر
+          const v = minor(it.price);
+          if (v && v !== price) {
+            if (!can('discount')) return { error: 'لا صلاحية — تغيير السعر في البيع ليس من صلاحيات هذا المستخدم' };
+            const cost = r.p.avg_cost || r.p.cost_price;
+            if (cost && v < cost) warnings.push(`سعر ${r.p.name} (${money(v)}) أقل من تكلفته`);
+            price = v; custom = true;
+          }
+        }
+        lines.push({ productId: r.p.id, name: r.p.name, qty: q, price, ...(custom ? { custom: true } : {}) });
       }
       if (!lines.length) return { error: 'أي أصناف؟' };
       let cust = null;
@@ -250,8 +294,7 @@ export function createTools(ctx) {
       if (disc > subtotal) return { error: 'الخصم أكبر من الفاتورة' };
       const total = subtotal - disc;
       if (cust && payment === 'debt' && cust.credit_limit != null && cust.balance + total > cust.credit_limit) warnings.push(`يتجاوز حد دين ${cust.name}: عليه ${money(cust.balance)} والحد ${money(cust.credit_limit)}`);
-      ctx.drafts = ctx.drafts.filter((d) => d.kind !== 'sale');
-      return draft({ kind: 'sale', title: `فاتورة بيع ${payment === 'debt' ? `على حساب ${cust.name}` : cust ? `لـ ${cust.name}` : 'نقدًا'}: ${fm(total)}`, warnings, data: { lines, customer: cust ? { id: cust.id, name: cust.name, phone: cust.phone || null } : null, payment: payment === 'debt' ? 'debt' : 'cash', discount: disc, total } });
+      return draft({ kind: 'sale', title: `فاتورة بيع ${payment === 'debt' ? `على حساب ${cust.name}` : cust ? `لـ ${cust.name}` : 'نقدًا'}: ${fm(total)}`, warnings, data: { lines, customer: cust ? { id: cust.id, name: cust.name, phone: cust.phone || null } : null, payment: payment === 'debt' ? 'debt' : 'cash', discount: disc, total, wholesale: !!wholesale } });
     },
     async draft_purchase({ supplier, items }) {
       if (!can('purchases')) return NO;
@@ -268,15 +311,10 @@ export function createTools(ctx) {
       }
       if (!lines.length) return { error: 'أي أصناف؟' };
       const total = lines.reduce((s, l) => s + (l.cost === null ? 0 : Math.round((l.cost * l.qty) / 1000)), 0);
-      ctx.drafts = ctx.drafts.filter((d) => d.kind !== 'purchase');
       return draft({ kind: 'purchase', title: `شراء${sup ? ` من ${sup.name}` : ''}: ${lines.length} صنف${total ? ` بـ ${fm(total)}` : ''}`, warnings, data: { lines, supplier: sup ? { id: sup.id, name: sup.name } : null, total } });
     },
   };
-  // مسودة واحدة لكل نوع بسيط: «150… لا لا خليه 180» تبقى الأخيرة
-  for (const k of ['draft_expense', 'draft_customer_payment', 'draft_supplier_payment', 'draft_customer', 'draft_product']) {
-    const fn = tools[k];
-    tools[k] = async (args) => { const before = ctx.drafts.length; const r = await fn(args); if (ctx.drafts.length > before) { const d = ctx.drafts[ctx.drafts.length - 1]; ctx.drafts = [...ctx.drafts.slice(0, -1).filter((x) => x.kind !== d.kind), d]; } return r; };
-  }
+  Object.assign(tools, extraTools({ ctx, now, code, money, minor, fm, qty, can, report, data, product, person, draft, productView, rangeOf, NO }));
   return {
     names: Object.keys(tools),
     async run(name, args) {

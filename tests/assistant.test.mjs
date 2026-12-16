@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTier, escalateReason, toMinor, toMajor, toMilli, resolveOne, textOf, callsOf, contextText, FAST_ROUNDS } from '../src/domain/assistant.js';
+import { readFileSync } from 'node:fs';
+import {
+  startTier, escalateReason, toMinor, toMajor, toMilli, resolveOne, textOf, callsOf, contextText, FAST_ROUNDS,
+  pastText, splitSuggestions, confirmWord, debtActivity, bulkPrice, searchHelp, SCREENS, TOOLS_VERSION, MAX_ROUNDS,
+} from '../src/domain/assistant.js';
 
 test('start tier: short Arabic questions go to the fast model, hard ones straight to the smart one', () => {
   assert.equal(startTier('قديش بعت اليوم'), 'fast');
@@ -67,4 +71,90 @@ test('context: date, week start, and what a staff member may not see', () => {
   assert.match(owner, /صاحب المحل/);
   const staff = contextText({ now, role: 'staff', can: (p) => p !== 'see_profit' });
   assert.match(staff, /ليس له صلاحية: الربح والتكلفة/);
+});
+
+// ---------- نسخة الأدوات 2 ----------
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('proxy and app agree: every tool the proxy offers is implemented on the device, and the reverse', () => {
+  const php = read('site/ai/index.php');
+  const v2 = php.slice(php.indexOf('if ($v >= 2) {'), php.indexOf("if ($tier === 'fast') $tools[] = tool('escalate'"));
+  const v1 = php.slice(php.indexOf('$tools = ['), php.indexOf('if ($v >= 2) {'));
+  const names = (src) => [...src.matchAll(/tool\('([a-z_]+)'/g)].map((m) => m[1]).sort();
+  const app = [...`${read('src/features/ask/tools.js')}\n${read('src/features/ask/tools-extra.js')}`.matchAll(/^ {4}async ([a-z]+_[a-z_]+)\(/gm)].map((m) => m[1]).sort();
+  assert.deepEqual(names(v2), app);
+  // تطبيق قديم (بلا v) لا يرى إلا ما كان يعرفه
+  for (const n of names(v1)) assert.ok(app.includes(n), n);
+  assert.ok(names(v1).length < names(v2).length);
+  assert.match(php, /\$v = max\(1, min\(2, \(int\)\(\$req\['v'\] \?\? 1\)\)\);/);
+  assert.equal(TOOLS_VERSION, 2);
+  // النداءات لكل سؤال تكفي جولات النموذجين
+  const cap = Number(php.match(/per_question'\] \?\? (\d+)/)[1]);
+  assert.ok(cap >= MAX_ROUNDS * 2);
+  assert.match(read('.github/workflows/android.yml'), new RegExp(`per_question: ${cap}\\b`));
+  // كل شاشة يذكرها الوسيط يعرفها التطبيق
+  const screens = php.match(/screen واحدة من: ([a-z_, ]+) —/)[1].split(',').map((x) => x.trim());
+  assert.deepEqual(screens.sort(), Object.keys(SCREENS).sort());
+});
+
+test('every screen the assistant can open is a real route', () => {
+  const routes = new Set([...read('src/features/index.js').matchAll(/path: '([^']+)'/g)].map((m) => m[1]));
+  for (const [k, s] of Object.entries(SCREENS)) assert.ok(routes.has(s.route), `${k} → ${s.route}`);
+});
+
+test('confirm by word: only a bare yes / no acts on the shown draft', () => {
+  for (const w of ['أكّد', 'نعم', 'تمام', 'احفظها', 'نعم احفظها', 'أيوه', 'يلا سجّلها', 'ok']) assert.equal(confirmWord(w), 'yes', w);
+  for (const w of ['لا', 'الغِ', 'الغيها', 'بلاش', 'لا تحفظ']) assert.equal(confirmWord(w), 'no', w);
+  for (const w of ['لا خليها 180', 'كم بعت اليوم', 'نعم وسجل كمان مصروف مي 80', 'أكّد دفعة أبو خالد 200 شيكل', '']) assert.equal(confirmWord(w), null, w);
+});
+
+test('follow-up suggestions are split off the answer; earlier drafts are told to the model', () => {
+  assert.deepEqual(splitSuggestions('على أحمد **210 ₪**.\n>> كشف حساب أحمد | ذكّره واتساب'), { text: 'على أحمد **210 ₪**.', suggestions: ['كشف حساب أحمد', 'ذكّره واتساب'] });
+  assert.deepEqual(splitSuggestions('جواب بلا اقتراحات'), { text: 'جواب بلا اقتراحات', suggestions: [] });
+  assert.equal(splitSuggestions('نص\n>> واحد | اثنان | ثلاثة | أربعة').suggestions.length, 3);
+  const t = pastText({ text: 'جهّزتها لك', drafts: [{ title: 'مصروف كهرباء: 150 ₪' }, { title: 'دفعة من أحمد: 50 ₪', state: 'done' }] });
+  assert.match(t, /مصروف كهرباء: 150 ₪ \(مسودة لم تُؤكَّد بعد\)/);
+  assert.match(t, /دفعة من أحمد: 50 ₪ \(أكّدها المستخدم وحُفظت\)/);
+  assert.equal(pastText({ text: 'فقط نص' }), 'فقط نص');
+});
+
+test('debt activity: who borrowed and who paid in a period; voided entries and carried balances do not count', () => {
+  const e = (id, customer_id, type, amount, at, x = {}) => ({ id, customer_id, type, amount, created_at: `2026-12-${at}T10:00:00.000Z`, ...x });
+  const entries = [
+    e('1', 'a', 'sale_credit', 5000, '15', { invoice_id: 'i1' }),
+    e('2', 'a', 'payment', -2000, '16', { payment_id: 'p1' }),
+    e('3', 'b', 'adjustment', 3000, '16'),
+    e('4', 'b', 'adjustment', -500, '16', { note: 'خصم' }),
+    e('5', 'c', 'payment', -1000, '16', { payment_id: 'p2' }),
+    e('6', 'c', 'payment', 1000, '16', { payment_id: 'p3', note: 'void:5' }),
+    e('7', 'd', 'opening', 9000, '16'),
+    e('8', 'a', 'return_credit', -700, '16', { invoice_id: 'i2' }),
+    e('9', 'e', 'adjustment', 400, '16', { payment_id: 'p4', note: 'صرف رصيد' }),
+  ];
+  const a = debtActivity(entries, '2026-12-16T00:00:00.000Z', '2026-12-17T00:00:00.000Z');
+  assert.deepEqual([a.newDebt, a.collected, a.discounts, a.returned, a.paidOut], [3000, 2000, 500, 700, 400]);
+  assert.deepEqual(a.rows.map((r) => r.customer_id), ['b', 'a', 'e']);
+  assert.equal(debtActivity(entries, '2026-12-15T00:00:00.000Z', '2026-12-16T00:00:00.000Z').newDebt, 5000);
+});
+
+test('bulk price: percent or amount, rounded to the step, never below one step', () => {
+  assert.equal(bulkPrice(450, { percent: 5, step: 10 }), 470);
+  assert.equal(bulkPrice(450, { percent: 5, step: 50 }), 450);
+  assert.equal(bulkPrice(1000, { percent: -10, step: 10 }), 900);
+  assert.equal(bulkPrice(450, { amount: 50, step: 10 }), 500);
+  assert.equal(bulkPrice(20, { percent: -90, step: 50 }), 50);
+});
+
+test('how-to search finds the guide topic for a plain question', () => {
+  assert.equal(searchHelp('كيف اطبع ملصقات الباركود').topics[0].id, 'labels');
+  assert.equal(searchHelp('كيف أعمل مرتجع؟').topics[0].id, 'returns');
+  assert.ok(searchHelp('كيف اضيف اصنافي بسرعة').faq.length > 0);
+  assert.deepEqual(searchHelp('كيف'), { topics: [], faq: [] });
+});
+
+test('context tells the model which optional features are on and that the question was spoken', () => {
+  const t = contextText({ now: new Date(2026, 11, 16, 9, 5), features: ['التقسيط', 'الطلبيات'], voice: true });
+  assert.match(t, /ميزات مفعّلة في المحل: التقسيط، الطلبيات\./);
+  assert.match(t, /قيل بالميكروفون/);
+  assert.doesNotMatch(contextText({}), /الميكروفون|ميزات/);
 });

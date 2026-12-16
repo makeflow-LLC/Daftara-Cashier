@@ -10,7 +10,7 @@
 //   شيكات برسم التحصيل = الشيكات الواردة التي لم تُصرف بعد
 import { divRound } from './money.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
-import { isVoidEntry, isDiscountEntry, DISCOUNT_NOTE } from './ledger.js';
+import { isVoidEntry, isDiscountEntry, isPayoutEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
 import { dateTimeText } from './invoice.js';
 import { closingLabel } from './closing.js';
@@ -372,7 +372,8 @@ export function buildJournal(data, chart) {
     const who = ce.length || p.customer_id ? 'customer' : se.length || p.supplier_id ? 'supplier' : null;
     const fix = [...ce, ...se].some(isVoidEntry);
     const cid = p.customer_id || ce[0]?.customer_id, sid = p.supplier_id || se[0]?.supplier_id;
-    const memo = who === 'customer' ? `${fix ? 'تصحيح دفعة' : 'دفعة'} من ${cn(cid)}` : who === 'supplier' ? `${fix ? 'تصحيح دفعة' : 'دفعة'} إلى ${sn(sid)}` : p.direction === 'in' ? 'استلام بلا فاتورة (محفظة)' : 'دفعة بلا مرجع';
+    const payout = ce.some((x) => isPayoutEntry(x));
+    const memo = who === 'customer' ? (payout ? `صرف رصيد لـ ${cn(cid)}` : `${fix ? 'تصحيح دفعة' : 'دفعة'} من ${cn(cid)}`) : who === 'supplier' ? `${fix ? 'تصحيح دفعة' : 'دفعة'} إلى ${sn(sid)}` : p.direction === 'in' ? 'استلام بلا فاتورة (محفظة)' : 'دفعة بلا مرجع';
     const e = entry(`pay:${p.id}`, p.created_at, who === 'supplier' ? 'supplier_payment' : who === 'customer' ? 'customer_payment' : 'payment', memo,
       { number: p.number || null, ref: who === 'customer' ? { type: 'customer', id: p.customer_id || ce[0]?.customer_id } : who === 'supplier' ? { type: 'supplier', id: p.supplier_id || se[0]?.supplier_id } : null });
     money(e, p, p.fee || 0);

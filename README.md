@@ -511,6 +511,12 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - Google Play builds sell the plain plans only.
 - Voice (1.31.1): `src/core/voice.js` — Android `SpeechPlugin.java` (system `RECOGNIZE_SPEECH` dialog, no mic
   permission of our own), Web Speech in browsers, none on desktop. Home shows the assistant card first («تكلّم» / «اكتب»).
+- **Assistant v2 (1.32.0):** the app sends `v: 2` (`TOOLS_VERSION` in `domain/assistant.js`); the proxy offers the
+  v2 instructions and tool list only then, so older apps keep the v1 set. Tools live in `features/ask/tools.js`
+  + `tools-extra.js` (a test keeps the proxy list and the app list identical); every write is a draft card the user
+  confirms (`drafts.js`), by button or by the word «أكّد». New ledger operation: customer credit payout
+  (`customers.payOut` — an out payment + a positive adjustment entry noted «صرف رصيد»).
+  Voice: in-app `SpeechRecognizer` with partial results (`RECORD_AUDIO`), falling back to the system dialog.
 - **Admin switch (1.31.2):** `cashier_licenses.ai_until` (migration 0018). The MakeFlow panel calls
   `cashier_admin_ai(shop, monthly_ai | yearly_ai | ai | off, amount, note)`; `cashier_license_checkin`
   then returns `ai_code`, a `ma`/`ya` code signed for the calling device, and the app's `gate()` keeps it
