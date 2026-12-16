@@ -113,3 +113,40 @@ test('owner generator page: up to date, and its codes are accepted by the app', 
   assert.ok(nacl.sign.detached.verify(new TextEncoder().encode(resetMessage(q.phone, q.request)), sig, keys.publicKey));
   void unb64;
 });
+
+test('smart assistant plans: ma/ya codes, upgrade price, request message', async () => {
+  const { aiUpgradePrice, planHasAi, PLAN_PRICE } = await import('../src/domain/license.js');
+  assert.deepEqual([PLAN_PRICE.monthly, PLAN_PRICE.yearly, PLAN_PRICE.monthly_ai, PLAN_PRICE.yearly_ai], [30, 300, 50, 500]);
+  // 20 لكل شهر متبقٍّ أو جزء منه، وسقفه 200 (نفس حساب cashier_pay_begin)
+  assert.deepEqual([1, 21, 31, 32, 33, 101, 366, 800].map(aiUpgradePrice), [20, 20, 20, 20, 40, 80, 200, 200]);
+  assert.ok(planHasAi('ma') && planHasAi('ya') && !planHasAi('m') && !planHasAi('y'));
+  const until = '20270115';
+  for (const [p, plan, ai] of [['m', 'monthly', false], ['y', 'yearly', false], ['ma', 'monthly', true], ['ya', 'yearly', true]]) {
+    const r = verifyCode(makeCode({ device: 'ABCDE-FGHJK', expires: until, plan: p }, sign), ctx());
+    assert.deepEqual([r.ok, r.plan, r.ai], [true, plan, ai], p);
+  }
+  assert.match(subscribeMessage({ shopName: 'ب', device: 'ABCDE-FGHJK', plan: 'yearly_ai' }), /سنوي مع المساعد الذكي — 500 شيكل/);
+  assert.match(subscribeMessage({ shopName: 'ب', device: 'ABCDE-FGHJK', plan: 'ai', until: Date.UTC(2027, 0, 15, 12) }), /إضافة المساعد الذكي[\s\S]*الاشتراك الحالي حتى: 2027-01-15/);
+});
+
+test('license service keeps the assistant code apart from renewals', async () => {
+  const { createLicense } = await import('../src/core/license.js');
+  const store = new Map();
+  const meta = { get: async (k, d) => (store.has(k) ? store.get(k) : d), set: async (k, v) => { store.set(k, v); } };
+  let now = t0;
+  const lic = createLicense({ meta, info: { deviceKey: 'abcdef0123456789' }, clock: () => now, publicKey: btoa(String.fromCharCode(...kp.publicKey)), verifier: async () => nacl.sign.detached.verify });
+  await lic.init();
+  const dev = lic.device;
+  const mk = (expires, plan) => makeCode({ device: dev, expires, plan }, sign);
+  assert.equal(lic.aiUntil, 0);
+  assert.ok((await lic.redeem(mk('20261210', 'ma'))).ok);
+  assert.ok(lic.aiUntil > now && lic.aiCode.startsWith('DCS-'));
+  // تجديد عادي بعده: الاشتراك يطول، والمساعد يبقى حتى موعده
+  const plain = mk('20270110', 'm');
+  assert.ok((await lic.redeem(plain)).ok);
+  assert.equal(lic.codeText, plain);
+  assert.ok(lic.aiUntil > 0 && lic.aiCode !== plain);
+  now = Date.parse('2026-12-20T08:00:00Z');
+  assert.equal(lic.aiUntil, 0);
+  assert.equal(lic.aiCode, plain, 'after the assistant ends, the plain code is sent');
+});

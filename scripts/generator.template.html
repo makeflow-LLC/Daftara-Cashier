@@ -6,7 +6,7 @@
 <title>مولّد أكواد اشتراك دفترة كاشير</title>
 <meta name="robots" content="noindex, nofollow">
 <!--
-  أداة MakeFlow الخاصة: تصنع كود اشتراك (شهري أو سنوي) لجهاز عميل دفترة كاشير.
+  أداة MakeFlow الخاصة: تصنع كود اشتراك (شهري أو سنوي، مع المساعد الذكي أو بدونه) لجهاز عميل دفترة كاشير.
   المفتاح الخاص مدمج في هذه الصفحة **مشفّرًا** (PBKDF2-SHA256 600 ألف دورة ← AES-256-GCM)،
   ولا يُفك إلا بكلمة سر MakeFlow، وفي ذاكرة المتصفح فقط. بدون كلمة السر الصفحة لا تصنع شيئًا.
   تُقفل وحدها بعد 15 دقيقة بلا استعمال.
@@ -61,6 +61,9 @@
   <div class="kinds">
     <label><input type="radio" name="plan" value="m" checked> <span><b>شهري</b> <small>— 30 شيكل</small></span></label>
     <label><input type="radio" name="plan" value="y"> <span><b>سنوي</b> <small>— 300 شيكل</small></span></label>
+    <label><input type="radio" name="plan" value="ma"> <span><b>شهري مع المساعد الذكي</b> <small>— 50 شيكل</small></span></label>
+    <label><input type="radio" name="plan" value="ya"> <span><b>سنوي مع المساعد الذكي</b> <small>— 500 شيكل</small></span></label>
+    <label><input type="radio" name="plan" value="a"> <span><b>إضافة المساعد لاشتراك قائم</b> <small>— 20 شيكل لكل شهر متبقٍّ، حتى نهاية اشتراكه</small></span></label>
   </div>
   <label for="until">ينتهي الاشتراك في (من اليوم، أو من نهاية اشتراكه الحالي)</label>
   <input id="until" type="date">
@@ -168,7 +171,8 @@ function findCashierDevice(text) {
     var m = /(?:الاشتراك الحالي|التجربة المجانية) حتى:\s*(\d{4})-(\d{2})-(\d{2})/.exec($('req').value);
     var base = new Date();
     if (m) { var cur = new Date(+m[1], +m[2] - 1, +m[3]); if (cur > base) base = cur; }
-    return ymd(plan() === 'y' ? new Date(base.getFullYear() + 1, base.getMonth(), base.getDate()) : new Date(base.getFullYear(), base.getMonth() + 1, base.getDate()));
+    if (plan() === 'a') return ymd(base);   // المساعد حتى نهاية الاشتراك الحالي
+    return ymd(plan()[0] === 'y' ? new Date(base.getFullYear() + 1, base.getMonth(), base.getDate()) : new Date(base.getFullYear(), base.getMonth() + 1, base.getDate()));
   }
   function paintPlan() { if (!$('until').dataset.touched) $('until').value = defaultUntil(); }
   document.querySelectorAll('input[name=plan]').forEach(function (r) { r.addEventListener('change', paintPlan); });
@@ -176,7 +180,10 @@ function findCashierDevice(text) {
   $('req').addEventListener('input', function () {
     var t = $('req').value;
     delete $('until').dataset.touched;
-    if (/سنوي/.test(t)) document.querySelector('input[name=plan][value=y]').checked = true;
+    if (/إضافة المساعد/.test(t)) document.querySelector('input[name=plan][value=a]').checked = true;
+    else if (/سنوي مع المساعد/.test(t)) document.querySelector('input[name=plan][value=ya]').checked = true;
+    else if (/شهري مع المساعد/.test(t)) document.querySelector('input[name=plan][value=ma]').checked = true;
+    else if (/سنوي/.test(t)) document.querySelector('input[name=plan][value=y]').checked = true;
     else if (/شهري/.test(t)) document.querySelector('input[name=plan][value=m]').checked = true;
     paintPlan();
   });
@@ -190,9 +197,12 @@ function findCashierDevice(text) {
     if (!device) { $('err').textContent = 'لم أجد رقم جهاز بالشكل ABCDE-FGHJK في الرسالة.'; return; }
     var until = $('until').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || new Date(until) < new Date(ymd(new Date()))) { $('err').textContent = 'اختر تاريخ انتهاء في المستقبل.'; return; }
-    var code = makeCashierCode(nacl, sk, device, until.replace(/-/g, ''), plan());
+    // إضافة المساعد: كود بالمدة الحالية نفسها، وحرف الخطة من طولها
+    var p = plan() === 'a' ? ((new Date(until) - new Date()) / 86400000 > 40 ? 'ya' : 'ma') : plan();
+    var code = makeCashierCode(nacl, sk, device, until.replace(/-/g, ''), p);
     $('dev').textContent = device;
-    $('reply').value = 'تم تفعيل اشتراكك في دفترة كاشير (' + (plan() === 'y' ? 'سنوي' : 'شهري') + ') حتى ' + until + ' ✅\n\nانسخ هذه الرسالة كاملة، ثم افتح التطبيق: المزيد ← الاشتراك ← «عندي كود تفعيل» والصقها:\n\n' + code + '\n\nشكرًا لثقتك — MakeFlow';
+    var label = { m: 'شهري', y: 'سنوي', ma: 'شهري مع المساعد الذكي', ya: 'سنوي مع المساعد الذكي' }[p];
+    $('reply').value = (plan() === 'a' ? 'تمت إضافة المساعد الذكي لاشتراكك في دفترة كاشير' : 'تم تفعيل اشتراكك في دفترة كاشير (' + label + ')') + ' حتى ' + until + ' ✅\n\nانسخ هذه الرسالة كاملة، ثم افتح التطبيق: المزيد ← الاشتراك ← «عندي كود تفعيل» والصقها:\n\n' + code + '\n\nشكرًا لثقتك — MakeFlow';
     $('out').style.display = 'block';
     $('copied').textContent = '';
   });

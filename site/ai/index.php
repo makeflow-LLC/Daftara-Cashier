@@ -39,38 +39,55 @@ $input = $req['input'] ?? null;
 if (!is_array($input) || !$input || count($input) > 80) out(['ok' => false, 'error' => 'bad input'], 400);
 $context = mb_substr(trim((string)($req['context'] ?? '')), 0, 800);
 
-// ---------- من يحق له: كود اشتراك موقَّع لهذا الجهاز يرفع الحد ----------
+// ---------- من يحق له ----------
+// كود اشتراك موقَّع لهذا الجهاز وخطته تنتهي بـ a (ma / ya: «مع المساعد الذكي») ولم ينتهِ = بلا حد عملي.
+// غيره (التجربة، الاشتراك العادي، بلا كود): عدد قليل من الأسئلة المجانية يوميًا.
 function b64url(string $s): string { return (string)base64_decode(strtr($s, '-_', '+/') . str_repeat('=', (4 - strlen($s) % 4) % 4), true); }
-function licensed(string $code, string $device, string $pub): bool {
-  if (!preg_match('/^DCS-([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/', $code, $m) || !function_exists('sodium_crypto_sign_verify_detached')) return false;
+function plan_of(string $code, string $device, string $pub): string {
+  if (!preg_match('/^DCS-([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/', $code, $m) || !function_exists('sodium_crypto_sign_verify_detached')) return '';
   $payload = b64url($m[1]); $sig = b64url($m[2]);
   $parts = explode('|', $payload);
-  if (count($parts) !== 3 || strlen($sig) !== 64 || $parts[0] !== $device || !preg_match('/^\d{8}$/', $parts[1])) return false;
-  if ($parts[1] < gmdate('Ymd', time() - 86400)) return false;
-  try { return sodium_crypto_sign_verify_detached($sig, 'cashier-license-v1|' . $payload, base64_decode($pub)); } catch (Throwable $e) { return false; }
+  if (count($parts) !== 3 || strlen($sig) !== 64 || $parts[0] !== $device || !preg_match('/^\d{8}$/', $parts[1])) return '';
+  if ($parts[1] < gmdate('Ymd', time() - 86400)) return '';
+  try { $ok = sodium_crypto_sign_verify_detached($sig, 'cashier-license-v1|' . $payload, base64_decode($pub)); } catch (Throwable $e) { $ok = false; }
+  return $ok ? $parts[2] : '';
 }
-$isPaid = licensed((string)($req['code'] ?? ''), $device, (string)($cfg['license_key'] ?? ''));
+$plan = plan_of((string)($req['code'] ?? ''), $device, (string)($cfg['license_key'] ?? ''));
+$unlimited = substr($plan, -1) === 'a';
+// السؤال الواحد قد يحتاج عدة نداءات (أدوات، تحويل للنموذج الأقوى): الحد يُعدّ بالأسئلة، والنداءات لها سقف لكل سؤال
+$qid = preg_match('/^[A-Za-z0-9_-]{6,40}$/', (string)($req['q'] ?? '')) ? (string)$req['q'] : bin2hex(random_bytes(8));
 
 // ---------- حد الاستعمال اليومي: للجهاز، وللعنوان، وللوسيط كله ----------
 $dir = __DIR__ . '/data';
 if (!is_dir($dir)) @mkdir($dir, 0700, true);
 if (!is_file("$dir/.htaccess")) @file_put_contents("$dir/.htaccess", "Require all denied\nDeny from all\n");
 $file = $dir . '/count-' . gmdate('Ymd') . '.json';
+$limits = $cfg['limits'] ?? [];
+$devMax = $unlimited ? (int)($limits['ai'] ?? 200) : (int)($limits['free'] ?? 5);
+$used = 0;
 $fh = @fopen($file, 'c+');
 if ($fh) {
   flock($fh, LOCK_EX);
   $n = json_decode(stream_get_contents($fh) ?: '{}', true) ?: [];
   $ip = 'ip:' . substr(hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? '')), 0, 16);
-  $limits = $cfg['limits'] ?? [];
-  $devMax = $isPaid ? (int)($limits['paid'] ?? 400) : (int)($limits['trial'] ?? 150);
-  if (($n["d:$device"] ?? 0) >= $devMax) { flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => 'daily limit'], 429); }
-  if (($n[$ip] ?? 0) >= (int)($limits['ip'] ?? 1500)) { flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => 'daily limit'], 429); }
-  if (($n['all'] ?? 0) >= (int)($limits['all'] ?? 60000)) { flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => 'busy'], 503); }
-  $n["d:$device"] = ($n["d:$device"] ?? 0) + 1; $n[$ip] = ($n[$ip] ?? 0) + 1; $n['all'] = ($n['all'] ?? 0) + 1;
+  $stop = function (string $err, int $http) use ($fh, $devMax, $unlimited) {
+    flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => $err, 'limit' => $devMax, 'left' => 0, 'ai' => $unlimited], $http);
+  };
+  $qs = $n["q:$device"] ?? [];            // أسئلة اليوم: {qid: عدد النداءات}
+  if (!isset($qs[$qid])) {
+    if (count($qs) >= $devMax) $stop('daily limit', 429);
+    $qs[$qid] = 0;
+  }
+  if ($qs[$qid] >= (int)($limits['per_question'] ?? 14)) $stop('too long', 429);
+  if (($n[$ip] ?? 0) >= (int)($limits['ip'] ?? 1500)) $stop('daily limit', 429);
+  if (($n['all'] ?? 0) >= (int)($limits['all'] ?? 60000)) $stop('busy', 503);
+  $qs[$qid]++; $n["q:$device"] = $qs; $n[$ip] = ($n[$ip] ?? 0) + 1; $n['all'] = ($n['all'] ?? 0) + 1;
+  $used = count($qs);
   ftruncate($fh, 0); rewind($fh); fwrite($fh, json_encode($n)); fflush($fh); flock($fh, LOCK_UN); fclose($fh);
   // أيام قديمة: لا حاجة لها
   foreach (glob("$dir/count-*.json") ?: [] as $old) if ($old !== $file && filemtime($old) < time() - 3 * 86400) @unlink($old);
 }
+$quota = ['limit' => $devMax, 'left' => max(0, $devMax - $used), 'ai' => $unlimited];
 
 // ---------- التعليمات والأدوات ----------
 $instructions = <<<TXT
@@ -150,6 +167,7 @@ if ($status !== 200 || !is_array($j) || !isset($j['output'])) {
 out([
   'ok' => true,
   'tier' => $tier,
+  'quota' => $quota,
   'output' => $j['output'],
   'usage' => ['in' => $j['usage']['input_tokens'] ?? 0, 'out' => $j['usage']['output_tokens'] ?? 0],
 ]);

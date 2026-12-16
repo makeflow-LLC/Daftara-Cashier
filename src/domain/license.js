@@ -8,8 +8,29 @@
 
 export const TRIAL_DAYS = 30;
 export const GRACE_DAYS = 3;
-export const PRICES = Object.freeze({ monthly: 3000, yearly: 30000 }); // بالأغورة
-export const PLAN_LABEL = Object.freeze({ monthly: 'شهري', yearly: 'سنوي', trial: 'تجربة', m: 'شهري', y: 'سنوي' });
+export const PRICES = Object.freeze({ monthly: 3000, yearly: 30000, monthly_ai: 5000, yearly_ai: 50000 }); // بالأغورة
+/** السعر بالشيكل لكل خطة تُدفع (ai = إضافة المساعد لاشتراك قائم: السعر من aiUpgradePrice). */
+export const PLAN_PRICE = Object.freeze({ monthly: 30, yearly: 300, monthly_ai: 50, yearly_ai: 500 });
+export const PLAN_LABEL = Object.freeze({
+  monthly: 'شهري', yearly: 'سنوي', trial: 'تجربة', m: 'شهري', y: 'سنوي',
+  monthly_ai: 'شهري مع المساعد الذكي', yearly_ai: 'سنوي مع المساعد الذكي', ai: 'المساعد الذكي',
+});
+/** أسئلة المساعد الذكي المجانية يوميًا لمن ليس في اشتراكه المساعد (يفرضها وسيط site/ai/). */
+export const AI_FREE_PER_DAY = 5;
+/** زيادة المساعد على الاشتراك: 20 شيكل لكل شهر. */
+export const AI_MONTH_PRICE = 20;
+export const AI_YEAR_PRICE = 200;
+
+/**
+ * ثمن إضافة المساعد لاشتراك قائم حتى نهايته: 20 شيكل لكل شهر متبقٍّ (أو جزء منه)، وسقفه 200.
+ * days: الأيام من اليوم حتى آخر يوم في الاشتراك، شاملة. (المرجع: cashier_pay_begin في pay.sql.)
+ */
+export function aiUpgradePrice(days) {
+  const months = Math.max(1, Math.ceil((Math.max(1, days) - 1) / 31));
+  return Math.min(AI_YEAR_PRICE, AI_MONTH_PRICE * months);
+}
+/** هل خطة الكود (m / y / ma / ya) تشمل المساعد الذكي؟ */
+export const planHasAi = (p) => /^[my]a$/.test(String(p || ''));
 export const LICENSE_PREFIX = 'DCS-';
 export const SIGN_CONTEXT = 'cashier-license-v1|';
 const DAY = 86400000;
@@ -81,7 +102,7 @@ export function unb64(str) {
   return Uint8Array.from(atob(str.trim()), (c) => c.charCodeAt(0));
 }
 
-/** الرسالة الموقَّعة لكود: رقم الجهاز | تاريخ الانتهاء YYYYMMDD | الخطة (m أو y). */
+/** الرسالة الموقَّعة لكود: رقم الجهاز | تاريخ الانتهاء YYYYMMDD | الخطة (m أو y، و ma أو ya مع المساعد الذكي). */
 export function codePayload({ device, expires, plan }) {
   return `${device}|${expires}|${plan}`;
 }
@@ -120,7 +141,8 @@ export function verifyCode(text, { device, publicKey, verify, now = Date.now() }
   const e = parts[1];
   const expiresAt = new Date(Number(e.slice(0, 4)), Number(e.slice(4, 6)) - 1, Number(e.slice(6, 8)), 23, 59, 59).toISOString();
   if (Date.parse(expiresAt) < now) return { ok: false, reason: 'انتهت مدة هذا الكود' };
-  return { ok: true, expiresAt, plan: parts[2] === 'y' ? 'yearly' : 'monthly', code };
+  // الإصدارات القديمة تقرأ ma/ya شهريًا عاديًا: الكود يبقى صالحًا عندها
+  return { ok: true, expiresAt, plan: parts[2][0] === 'y' ? 'yearly' : 'monthly', ai: planHasAi(parts[2]), code };
 }
 
 /** رسالة طلب الاشتراك التي يرسلها صاحب المحل على واتساب. */
@@ -128,7 +150,9 @@ export function subscribeMessage({ shopName, device, plan, shopId, until = null,
   const d = until ? new Date(until) : null;
   const t = !d && trialUntil ? new Date(trialUntil) : null;
   const two = (x) => String(x).padStart(2, '0');
-  return `مرحبًا، أريد الاشتراك في دفترة كاشير (${PLAN_LABEL[plan]} — ${plan === 'yearly' ? '300' : '30'} شيكل)\nالمحل: ${shopName}\nرقم الجهاز: ${device}`
+  const price = plan === 'ai' ? `${AI_MONTH_PRICE} شيكل لكل شهر متبقٍّ` : `${PLAN_PRICE[plan] ?? 30} شيكل`;
+  const what = plan === 'ai' ? 'إضافة المساعد الذكي لاشتراكي في دفترة كاشير' : `الاشتراك في دفترة كاشير (${PLAN_LABEL[plan]}`;
+  return `مرحبًا، أريد ${what}${plan === 'ai' ? ' (' : ' — '}${price})\nالمحل: ${shopName}\nرقم الجهاز: ${device}`
     + (d ? `\nالاشتراك الحالي حتى: ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` : '')
     // أيام التجربة المتبقية لا تضيع: أداة الأكواد تبدأ الاشتراك من نهاية التجربة
     + (t ? `\nالتجربة المجانية حتى: ${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}` : '')

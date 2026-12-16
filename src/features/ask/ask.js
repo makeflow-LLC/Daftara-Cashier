@@ -8,7 +8,8 @@ import { navigate } from '../../core/router.js';
 import { app } from '../../core/app.js';
 import { EXAMPLES, speakable } from '../../domain/ask.js';
 import { answer } from './answer.js';
-import { ask as askAi, aiAvailable, errorText, AI_KEY } from './agent.js';
+import { ask as askAi, aiAvailable, errorText, quota, AI_KEY } from './agent.js';
+import { AI_FREE_PER_DAY } from '../../domain/license.js';
 import { draftCard } from './drafts.js';
 
 let history = []; // المحادثة تبقى ما دام التطبيق مفتوحًا
@@ -58,7 +59,20 @@ export function renderAsk(el) {
   let aiOn = true;
   const aiBtn = h('button', { class: 'chip', type: 'button', onclick: async () => { aiOn = !aiOn; await app.meta.set(AI_KEY, aiOn); paintAi(); } });
   const aiNote = h('p', { class: 'muted small ask-privacy' });
+  const aiQuota = h('div', { class: 'ask-quota' });
+  // من يستطيع الشراء من التطبيق (ليست نسخة Google Play) يرى زر التفعيل
+  const canBuy = () => !app.license?.hasBilling;
+  async function paintQuota() {
+    if (!aiOn) { fill(aiQuota); return; }
+    if (app.license?.aiUntil) { fill(aiQuota, h('span', { class: 'small' }, '✓ المساعد الذكي في اشتراكك — اسأل بلا حد')); return; }
+    const qt = await quota();
+    const left = qt && !qt.ai ? qt.left : AI_FREE_PER_DAY;
+    fill(aiQuota,
+      h('span', { class: 'small' }, left > 0 ? `${AI_FREE_PER_DAY} أسئلة مجانية يوميًا للمساعد الذكي — باقي لك اليوم ${left}` : 'انتهت أسئلة المساعد الذكي المجانية لليوم — تُجاب أسئلتك من الجهاز'),
+      canBuy() ? h('button', { class: 'btn-link', type: 'button', onclick: () => navigate('/subscribe') }, 'فعّله بلا حد') : null);
+  }
   const paintAi = () => {
+    paintQuota();
     fill(aiBtn, aiOn ? '🤖 المساعد الذكي: يعمل' : '🤖 المساعد الذكي: متوقف'); aiBtn.classList.toggle('on', aiOn);
     fill(aiNote, aiOn ? 'يفهم العامية ويجهّز لك البيع والمصاريف والدفعات لتؤكدها. يرسل سؤالك والأرقام اللازمة للجواب فقط إلى خدمة ذكاء اصطناعي (Microsoft Azure) ولا تُحفظ هناك. بلا إنترنت يجيب من الجهاز.' : 'الإجابة من دفاترك على هذا الجهاز فقط، بلا إنترنت — للأسئلة المعتادة.');
   };
@@ -76,7 +90,7 @@ export function renderAsk(el) {
     h('div', { class: 'ask-intro' },
       h('div', { class: 'ask-badge' }, icon('bulb', 28)),
       h('div', null, h('strong', null, 'اسأل عن محلك واطلب بكلامك'), h('p', { class: 'muted small' }, 'المبيعات، الأرباح، الديون، المخزون، المواعيد — أو «سجّل مصروف كهربا 150» و«بيع لأبو خالد 2 سكر دين».'))),
-    h('div', { class: 'ask-ai' }, aiBtn, aiNote),
+    h('div', { class: 'ask-ai' }, aiBtn, aiNote, aiQuota),
     h('div', { class: 'chips ask-examples' }, ...EXAMPLES.map((e) => h('button', { class: 'chip', type: 'button', onclick: () => submit(e) }, e))),
     log,
     voiceBox,
@@ -105,6 +119,7 @@ export function renderAsk(el) {
       })) : null,
       h('div', { class: 'ask-actions' },
         a.route ? button(`افتح ${a.routeLabel || ''}`.trim(), { kind: 'outline', size: 'sm', onclick: () => navigate(a.route) }) : null,
+        a.upgrade && canBuy() ? button('فعّل المساعد بلا حد', { kind: 'primary', size: 'sm', onclick: () => navigate('/subscribe') }) : null,
         arabicVoice() ? h('button', { class: 'btn btn-text', type: 'button', onclick: () => speak(a.text) }, '🔊 اقرأ') : null));
   }
 
@@ -125,10 +140,12 @@ export function renderAsk(el) {
           console.warn(e);
           const local = await answer(t);
           item.a = local.unknown ? { text: errorText(e.code) } : { ...local, note: errorText(e.code) };
+          if (e.code === 'daily limit') item.a.upgrade = true;
         }
       } else item.a = await answer(t);
     } catch (e) { console.error(e); item.a = { text: 'تعذّر حساب الإجابة — حاول مرة أخرى.' }; }
     paint();
+    paintQuota();
     if (speakOn) speak(item.a.text);
   }
 

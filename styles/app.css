@@ -1631,3 +1631,12 @@ select.input{appearance:auto;min-height:48px}
 .ask-text p:last-child{margin-bottom:0}
 .ask-li{padding-right:4px}
 .ask-draft .ask-actions .btn-text{width:auto;display:inline-flex}
+/* الاشتراك مع المساعد الذكي (1.31) */
+.plan.plan-ai{flex-direction:row;align-items:center;gap:var(--space-3);width:100%;text-align:start;padding:var(--space-3);margin-bottom:var(--space-3)}
+.plan-ai .row-main{display:flex;flex-direction:column;gap:2px;flex:1}
+.plan-ai .plan-price{font-size:20px}
+.plan-check{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--frame);display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#fff}
+.plan-ai.on .plan-check{background:var(--brand);border-color:var(--brand)}
+.lic-ai-up{display:flex;flex-direction:column;gap:var(--space-2);margin-bottom:var(--space-3);border:2px solid var(--brand)}
+.ask-quota{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-1);color:var(--color-muted)}
+.ask-quota .btn-link{font-weight:700}

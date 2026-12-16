@@ -7,7 +7,7 @@ export const LICENSE_PUBLIC_KEY = 'LQAGz2YjhZJjLP4/6d91+KqTvqbopt+6rH4Lhumxsqc='
 const DAY = 86400000;
 /** مفاتيح meta التي تبقى عند استعادة نسخة احتياطية. */
 // deviceKey: مفتاح ترخيص الجهاز إن تغيّر رقمه (دخل محلًا آخر بحسابه) — يبقى كما كان قبل التغيير
-export const LICENSE_META = ['deviceKey', 'installedAt', 'lastSeen', 'license:server', 'license:code', 'license:codeSent', 'license:play', 'pay:pending'];
+export const LICENSE_META = ['deviceKey', 'installedAt', 'lastSeen', 'license:server', 'license:code', 'license:codeSent', 'license:play', 'license:ai', 'pay:pending'];
 
 export class LicenseError extends Error {
   constructor() {
@@ -36,6 +36,8 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
   const deviceKey = String(info.deviceKey || String(deviceId || '').replace(/-/g, '')).slice(0, 32);
   const device = deviceCode(deviceKey);
   let installedAt = null, lastSeen = 0, server = null, code = null, play = null;
+  // كود فيه المساعد الذكي (ma / ya): يُحفظ وحده، فتجديد الاشتراك العادي بعده لا يُسقط المساعد قبل موعده
+  let ai = null;
   let state = { status: 'trial', readOnly: false, daysLeft: 30, until: null, plan: 'trial' };
 
   function compute() {
@@ -57,6 +59,7 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     server = await meta.get('license:server');
     code = await meta.get('license:code');
     play = await meta.get('license:play');
+    ai = await meta.get('license:ai');
     compute();
     if (code) recheckCode();
     if (billing) refreshPlay();
@@ -69,6 +72,7 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
       const verify = await getVerify();
       const r = verifyCode(code.code, { device, publicKey: unb64(publicKey), verify, now: 0 });
       if (!r.ok) { code = null; await meta.set('license:code', null); compute(); }
+      if (ai && !verifyCode(ai.code, { device, publicKey: unb64(publicKey), verify, now: 0 }).ok) { ai = null; await meta.set('license:ai', null); }
     } catch { /* تعذّر تحميل المكتبة: نُبقي الحال */ }
   }
 
@@ -79,6 +83,7 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     if (!r.ok) return r;
     code = { code: r.code, expiresAt: r.expiresAt, plan: r.plan };
     await meta.set('license:code', code);
+    if (r.ai && (!ai || Date.parse(r.expiresAt) >= Date.parse(ai.expiresAt))) { ai = { code: r.code, expiresAt: r.expiresAt }; await meta.set('license:ai', ai); }
     compute();
     return r;
   }
@@ -147,6 +152,10 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     get hasBilling() { return !!billing; },
     /** كود التفعيل المحفوظ على هذا الجهاز (للتجديد بجوال باي: المدة الجديدة تبدأ بعده)، أو ''. */
     get codeText() { return code ? code.code : ''; },
+    /** المساعد الذكي بلا حد: حتى متى (ملّي ثانية)، أو 0 إن لم يكن في الاشتراك. */
+    get aiUntil() { const t = ai ? Date.parse(ai.expiresAt) : 0; return t && t >= trustedNow(clock(), lastSeen) ? t : 0; },
+    /** الكود الذي يُرسل لوسيط المساعد: كود المساعد إن كان ساريًا، وإلا كود الاشتراك. */
+    get aiCode() { return this.aiUntil ? ai.code : (code ? code.code : ''); },
     /** يرمي LicenseError إن كان الجدول مقفلًا في وضع القراءة فقط. */
     guard(table) {
       if (state.readOnly && LOCKED_TABLES.includes(table)) throw new LicenseError();
