@@ -1711,6 +1711,8 @@ select.input{appearance:auto;min-height:48px}
 .ask-next .chip{min-height:38px;font-size:14px;font-weight:600;border-color:var(--brand);color:var(--brand-700)}
 .ask-heard{position:absolute;bottom:100%;left:0;right:0;display:flex;align-items:center;gap:var(--space-2);padding:10px var(--space-3);background:var(--color-card);border-top:2px solid var(--danger-700);font-size:17px;font-weight:600;line-height:1.5}
 .ask-heard[hidden]{display:none}
+.ask-heard-text{flex:1;min-width:0}
+.ask-heard-send{flex:none;min-height:36px;padding:0 12px;display:inline-flex;align-items:center;gap:4px}
 .ask-heard.done{border-top-color:var(--brand)}
 .ask-heard-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--danger-700);animation:askPulse 1s ease-in-out infinite}
 .ask-heard.done .ask-heard-dot{background:var(--brand)}
