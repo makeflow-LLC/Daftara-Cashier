@@ -6,20 +6,56 @@ import { icon } from '../../ui/icons.js';
 import { header, button } from '../../ui/components.js';
 import { navigate } from '../../core/router.js';
 import { app } from '../../core/app.js';
-import { EXAMPLES, speakable } from '../../domain/ask.js';
+import { EXAMPLES, AI_EXAMPLES, speakable } from '../../domain/ask.js';
+import { confirmWord } from '../../domain/assistant.js';
 import { answer } from './answer.js';
 import { ask as askAi, aiAvailable, errorText, quota, AI_KEY } from './agent.js';
 import { AI_FREE_PER_DAY } from '../../domain/license.js';
-import { draftCard } from './drafts.js';
-import { canListen, listen as hear } from '../../core/voice.js';
+import { draftCard, confirmDraft, draftError } from './drafts.js';
+import { canListen, listen as hear, stopListening, liveListening } from '../../core/voice.js';
 import { toast } from '../../ui/overlay.js';
 
 let voiceNext = false; // فُتحت الشاشة من زر «تكلّم» في الرئيسية: نبدأ الاستماع فورًا
 /** يفتح «اسأل دفترة» ويبدأ الاستماع. */
 export function askByVoice() { voiceNext = true; navigate('/ask'); }
 
-let history = []; // المحادثة تبقى ما دام التطبيق مفتوحًا
+let history = []; // المحادثة تبقى بعد إغلاق التطبيق أيضًا (آخر 20 سؤالًا)، حتى «محادثة جديدة»
+let restored = false;
 const SPEAK_KEY = 'ask:speak';
+const HISTORY_KEY = 'ask:history';
+
+/** ما يُحفظ من المحادثة: النص والأزرار، والمسودات بعنوانها وحالها فقط (غير المؤكدة تنتهي مع إغلاق التطبيق). */
+function saveHistory() {
+  const lite = history.filter((x) => x.a).slice(-20).map((x) => ({
+    q: x.q, voice: !!x.voice,
+    a: {
+      text: x.a.text, note: x.a.note || null, unknown: !!x.a.unknown, rows: (x.a.rows || []).map((r) => ({ title: r.title, sub: r.sub || null, end: r.end || null, tone: r.tone || null, route: r.route || null, ask: !!r.ask })),
+      route: x.a.route || null, routeLabel: x.a.routeLabel || null, links: x.a.links || [],
+      drafts: (x.a.drafts || []).map((d) => ({ kind: d.kind, title: d.title, warnings: d.warnings || [], facts: d.facts || [], preview: d.preview || null, state: d.state || 'pending', data: { lines: (d.data?.lines || []).map((l) => ({ name: l.name, qty: l.qty, price: l.price ?? 0, cost: l.cost ?? null })), total: d.data?.total || 0, discount: d.data?.discount || 0, payment: d.data?.payment || null } })),
+    },
+  }));
+  return app.meta.set(HISTORY_KEY, lite).catch((e) => console.warn(e));
+}
+async function restoreHistory() {
+  if (restored) return;
+  restored = true;
+  if (history.length) return;
+  const saved = await app.meta.get(HISTORY_KEY).catch(() => null);
+  if (Array.isArray(saved)) history = saved.map((x) => ({ ...x, a: { ...x.a, drafts: (x.a.drafts || []).map((d) => ({ ...d, state: d.state === 'pending' ? 'expired' : d.state })) } }));
+}
+
+/** ما يُكتب تحت السؤال والمساعد يعمل، حسب الأداة التي يستعملها. */
+function stageText(s) {
+  if (s === 'smart') return 'أراجع طلبك بدقة أكبر…';
+  if (s.startsWith('draft_')) return 'أجهّز لك المسودة…';
+  if (s === 'how_to') return 'أراجع دليل التطبيق…';
+  if (s === 'open_screen') return 'أجهّز لك الزر…';
+  if (/customer|debt/.test(s)) return 'أراجع حسابات الزبائن…';
+  if (/supplier/.test(s)) return 'أراجع حسابات التجار…';
+  if (/product|stock/.test(s)) return 'أبحث في الأصناف والمخزون…';
+  if (/sales|invoice|top|staff|health|expenses|cash/.test(s)) return 'أحسب من دفاترك…';
+  return 'أبحث في دفاترك…';
+}
 
 /** صوت عربي على الجهاز للقراءة؟ */
 function arabicVoice() {
@@ -46,7 +82,8 @@ export function renderAsk(el) {
   const log = h('div', { class: 'ask-log', 'aria-live': 'polite' });
   const q = h('textarea', { class: 'input ask-input', rows: 1, placeholder: 'اكتب سؤالك…', enterkeyhint: 'send' });
   const send = h('button', { class: 'btn btn-primary ask-send', type: 'button', 'aria-label': 'اسأل', onclick: () => submit() }, icon('send', 22));
-  const mic = h('button', { class: 'btn btn-outline ask-mic', type: 'button', 'aria-label': 'اسأل بالصوت', hidden: true, onclick: () => listen() }, icon('mic', 24));
+  const mic = h('button', { class: 'btn btn-outline ask-mic', type: 'button', 'aria-label': 'اسأل بالصوت', hidden: true, onclick: () => (listening ? stopListening() : listen()) }, icon('mic', 24));
+  const heard = h('div', { class: 'ask-heard', hidden: true, 'aria-live': 'polite' });
   const hint = h('p', { class: 'ask-hint muted small' });
   let speakOn = false;
   const speakBtn = h('button', { class: 'chip', type: 'button', onclick: async () => { speakOn = !speakOn; await app.meta.set(SPEAK_KEY, speakOn); paintSpeak(); } });
@@ -71,8 +108,17 @@ export function renderAsk(el) {
   const paintAi = () => {
     paintQuota();
     fill(aiBtn, aiOn ? '🤖 المساعد الذكي: يعمل' : '🤖 المساعد الذكي: متوقف'); aiBtn.classList.toggle('on', aiOn);
-    fill(aiNote, aiOn ? 'يفهم كلامك العادي ويجهّز لك البيع والمصاريف والدفعات لتؤكدها أنت. بلا إنترنت يجيب عن الأسئلة المعتادة.' : 'يجيب عن الأسئلة المعتادة فقط.');
+    fill(aiNote, aiOn ? 'يفهم كلامك العادي، يجيب عن كل ما في دفاترك، ويجهّز لك أي تسجيل لتؤكده أنت بضغطة أو بكلمة «أكّد». بلا إنترنت يجيب عن الأسئلة المعتادة.' : 'يجيب عن الأسئلة المعتادة فقط.');
+    paintExamples();
   };
+  const examples = h('div', { class: 'ask-examples' });
+  function paintExamples() {
+    const chip = (e) => h('button', { class: 'chip', type: 'button', onclick: () => submit(e) }, e);
+    if (history.length) { fill(examples); return; }
+    fill(examples, ...(aiOn
+      ? AI_EXAMPLES.map((g) => h('div', { class: 'ask-ex-group' }, h('span', { class: 'ask-ex-title' }, g.title), h('div', { class: 'chips' }, ...g.items.map(chip))))
+      : [h('div', { class: 'chips' }, ...EXAMPLES.map(chip))]));
+  }
   app.meta.get(AI_KEY).then((v) => { aiOn = v !== false; paintAi(); });
   app.meta.get(SPEAK_KEY).then((v) => { speakOn = !!v; paintSpeak(); });
   // الأصوات تُحمّل بعد لحظة في بعض المتصفحات
@@ -86,28 +132,32 @@ export function renderAsk(el) {
   el.append(header('اسأل دفترة', { back: true }), h('div', { class: 'page ask-page' },
     h('div', { class: 'ask-intro' },
       h('div', { class: 'ask-badge' }, icon('bulb', 28)),
-      h('div', null, h('strong', null, 'اسأل عن محلك واطلب بكلامك'), h('p', { class: 'muted small' }, 'المبيعات، الأرباح، الديون، المخزون، المواعيد — أو «سجّل مصروف كهربا 150» و«بيع لأبو خالد 2 سكر دين».'))),
+      h('div', null, h('strong', null, 'اسأل عن محلك واطلب بكلامك'), h('p', { class: 'muted small' }, 'كل ما في دفاترك: المبيعات، الأرباح، كشوف الحساب، المخزون، المواعيد — وسجّل بكلامك: مصروف، دفعة، بيع، جرد، إغلاق صندوق… وأنت تؤكد.'))),
     h('div', { class: 'ask-ai' }, aiBtn, aiNote, aiQuota),
-    h('div', { class: 'chips ask-examples' }, ...EXAMPLES.map((e) => h('button', { class: 'chip', type: 'button', onclick: () => submit(e) }, e))),
+    examples,
     log,
     voiceBox,
     hint),
-  h('div', { class: 'ask-bar' }, q, mic, send));
+  h('div', { class: 'ask-bar' }, heard, q, mic, send));
 
   const paint = () => {
-    fill(log, ...history.map((x) => [
-      h('div', { class: 'ask-q' }, x.q),
-      x.a ? answerCard(x.a) : h('div', { class: 'ask-a muted' }, x.stage || 'لحظة…'),
-    ]).flat());
+    paintExamples();
+    const lastItem = history[history.length - 1];
+    fill(log,
+      history.length ? h('div', { class: 'ask-log-head' }, h('button', { class: 'btn-link', type: 'button', onclick: async () => { history = []; await app.meta.set(HISTORY_KEY, []); paint(); q.focus(); } }, '＋ محادثة جديدة')) : null,
+      ...history.map((x) => [
+        h('div', { class: 'ask-q' }, x.voice ? '🎤 ' : null, x.q),
+        x.a ? answerCard(x.a, x === lastItem) : h('div', { class: 'ask-a ask-wait' }, h('span', { class: 'ask-dots' }, h('i'), h('i'), h('i')), h('span', { class: 'muted' }, x.stage || 'لحظة…')),
+      ]).flat());
     const last = log.lastElementChild;
     if (last) last.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
-  function answerCard(a) {
+  function answerCard(a, isLast = false) {
     return h('div', { class: `ask-a ${a.unknown ? 'ask-unknown' : ''}` },
       a.note ? h('p', { class: 'muted small' }, a.note) : null,
       richText(a.text),
-      ...(a.drafts || []).map((d) => draftCard(d)),
+      ...(a.drafts || []).map((d) => draftCard(d, saveHistory)),
       a.rows && a.rows.length ? h('div', { class: 'list ask-rows' }, ...a.rows.map((r) => {
         const go = r.ask ? () => submit(r.title) : r.route ? () => navigate(r.route) : null;
         return h(go ? 'button' : 'div', { class: `row ${r.tone ? `row-${r.tone}` : ''} ${go ? 'row-tap' : ''}`, type: go ? 'button' : null, onclick: go },
@@ -116,22 +166,44 @@ export function renderAsk(el) {
       })) : null,
       h('div', { class: 'ask-actions' },
         a.route ? button(`افتح ${a.routeLabel || ''}`.trim(), { kind: 'outline', size: 'sm', onclick: () => navigate(a.route) }) : null,
+        ...(a.links || []).map((l) => button(l.label.startsWith('شرح') || l.label.startsWith('افتح') ? l.label : `افتح ${l.label}`, { kind: 'outline', size: 'sm', onclick: () => navigate(l.route) })),
         a.upgrade && canBuy() ? button('فعّل المساعد بلا حد', { kind: 'primary', size: 'sm', onclick: () => navigate('/subscribe') }) : null,
-        arabicVoice() ? h('button', { class: 'btn btn-text', type: 'button', onclick: () => speak(a.text) }, '🔊 اقرأ') : null));
+        arabicVoice() ? h('button', { class: 'btn btn-text', type: 'button', onclick: () => speak(a.text) }, '🔊 اقرأ') : null),
+      // اقتراحات للمتابعة بضغطة (آخر جواب فقط)
+      isLast && (a.suggestions || []).length ? h('div', { class: 'chips ask-next' }, ...a.suggestions.map((sg) => h('button', { class: 'chip', type: 'button', onclick: () => submit(sg) }, sg))) : null);
   }
 
-  async function submit(text = q.value) {
+  /** «أكّد» أو «الغِ» بالكلام أو الكتابة على المسودة المعروضة: تُنفَّذ هنا بلا سؤال المساعد. يرجع جوابًا أو null. */
+  async function quickConfirm(t) {
+    const w = confirmWord(t);
+    const last = history[history.length - 1];
+    const pending = w && last && last.a ? (last.a.drafts || []).filter((d) => !d.state) : [];
+    if (!pending.length) return null;
+    if (pending.length > 1) return { text: `عندك ${pending.length} مسودات — اضغط «${w === 'yes' ? 'تأكيد' : 'إلغاء'}» على التي تريدها.` };
+    const d = pending[0];
+    if (w === 'no') { d.state = 'cancelled'; d.onchange?.(); return { text: `أُلغيت: ${d.title}.` }; }
+    try {
+      const msg = await confirmDraft(d);
+      return msg ? { text: `✓ ${msg}.` } : null;
+    } catch (e) { console.error(e); return { text: draftError(e) }; }
+  }
+
+  let busy = false;
+  async function submit(text = q.value, { voice = false } = {}) {
     const t = String(text || '').trim();
-    if (!t) return;
+    if (!t || busy) return;
+    busy = true;
     q.value = ''; q.style.height = 'auto';
-    const item = { q: t, a: null };
+    const quick = await quickConfirm(t);
+    const item = { q: t, a: quick, voice };
     history = [...history, item].slice(-20);
     paint();
+    if (quick) { busy = false; saveHistory(); if (speakOn) speak(quick.text); return; }
     try {
       if (aiOn && await aiAvailable()) {
-        const past = history.filter((x) => x !== item && x.a && x.a.text).map((x) => ({ q: x.q, text: x.a.text }));
+        const past = history.filter((x) => x !== item && x.a && x.a.text).map((x) => ({ q: x.q, text: x.a.text, drafts: x.a.drafts || [] }));
         try {
-          item.a = await askAi(t, { past, onStage: (s) => { item.stage = s === 'smart' ? 'أراجع طلبك بدقة أكبر…' : 'أبحث في دفاترك…'; paint(); } });
+          item.a = await askAi(t, { past, voice, onStage: (s) => { item.stage = stageText(s); paint(); } });
         } catch (e) {
           // المساعد تعذّر: الأسئلة المعتادة تجاب من الجهاز
           console.warn(e);
@@ -141,28 +213,40 @@ export function renderAsk(el) {
         }
       } else item.a = await answer(t);
     } catch (e) { console.error(e); item.a = { text: 'تعذّر حساب الإجابة — حاول مرة أخرى.' }; }
+    busy = false;
     paint();
+    saveHistory();
     paintQuota();
     if (speakOn) speak(item.a.text);
   }
 
   let listening = false;
   async function listen() {
-    if (listening) return;
+    if (listening || busy) return;
     listening = true; mic.classList.add('on');
+    const live = liveListening();
+    // الكلام يظهر مكتوبًا وأنت تتكلم؛ الضغطة الثانية على الميكروفون تنهي وترسل
+    if (live) { heard.hidden = false; fill(heard, h('span', { class: 'ask-heard-dot' }), h('span', { class: 'ask-heard-text muted' }, 'أسمعك… تكلّم')); }
     try {
-      const t = await hear();
-      if (t) submit(t); else toast('لم أسمع شيئًا — اضغط الميكروفون وتكلّم');
+      const t = await hear({
+        onPartial: (p) => { if (live && p) fill(heard, h('span', { class: 'ask-heard-dot' }), h('span', { class: 'ask-heard-text' }, p)); },
+        onState: (st, level) => {
+          if (st === 'level') mic.style.setProperty('--mic-level', String(level));
+          else if (st === 'processing' && live) heard.classList.add('done');
+        },
+      });
+      if (t) submit(t, { voice: true }); else toast('لم أسمع شيئًا — اضغط الميكروفون وتكلّم');
     } catch (e) {
-      toast(e.code === 'denied' ? 'اسمح للتطبيق باستعمال الميكروفون ثم حاول' : 'الإدخال بالصوت غير متاح على هذا الجهاز — اكتب سؤالك', { kind: 'error' });
-    } finally { listening = false; mic.classList.remove('on'); }
+      toast(e.code === 'denied' ? 'اسمح للتطبيق باستعمال الميكروفون ثم حاول' : e.code === 'network' ? 'التعرّف على الكلام يحتاج الإنترنت الآن — اكتب سؤالك' : 'الإدخال بالصوت غير متاح على هذا الجهاز — اكتب سؤالك', { kind: 'error' });
+    } finally { listening = false; mic.classList.remove('on'); mic.style.removeProperty('--mic-level'); heard.hidden = true; heard.classList.remove('done'); fill(heard); }
   }
 
   paint();
   const auto = voiceNext; voiceNext = false;
-  canListen().then((yes) => {
+  Promise.all([canListen(), restoreHistory()]).then(([yes]) => {
+    paint();
     mic.hidden = !yes;
-    fill(hint, yes ? '🎤 اضغط الميكروفون وتكلّم: اسأل أو اطلب بكلامك.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.');
+    fill(hint, yes ? '🎤 اضغط الميكروفون وتكلّم، واضغطه ثانية حين تنتهي. قل «أكّد» لتأكيد المسودة.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.');
     if (yes && auto) listen();
     else if (!history.length) setTimeout(() => q.focus(), 300);
   });

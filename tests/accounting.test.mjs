@@ -38,6 +38,8 @@ import { createFakeServer } from './helpers/fake-server.mjs';
 import { validateBackup, makeBackup } from '../src/domain/tools.js';
 import { resolveFeatures, presetFor } from '../src/domain/features.js';
 import { SIDE } from '../src/domain/nav.js';
+import { isPayoutEntry } from '../src/domain/ledger.js';
+import { debtActivity } from '../src/domain/assistant.js';
 
 let n = 0;
 async function setup() {
@@ -757,4 +759,59 @@ test('debt discount: alone, capped at what is left, editable and removable', asy
   assertBalanced(b);
   assert.equal(bal(b, 'ar'), await t.customers.balance(c.id));
   assert.equal(bal(b, 'suspense'), 0);
+});
+
+// ---------- صرف رصيد للزبون: «له عندي 210، دفعت له 50» ----------
+test('customer credit payout: lowers what the shop owes him, leaves the drawer, books stay balanced', async () => {
+  const t = await setup();
+  await t.cash.open(100000);
+  const c = await t.customers.create({ name: 'أحمد' });
+  // دفع 210 وليس عليه شيء: صار له رصيد عند المحل
+  await t.customers.recordPayment(c.id, 21000, t.cashMethod);
+  assert.equal(await t.customers.balance(c.id), -21000);
+  const drawer0 = (await t.cash.summary()).expectedCash;
+
+  await assert.rejects(t.customers.payOut(c.id, 30000, t.cashMethod), (e) => /أكبر من رصيده/.test(e.errors.amount));
+  await assert.rejects(t.customers.payOut(c.id, 0, t.cashMethod), (e) => !!e.errors.amount);
+  const entry = await t.customers.payOut(c.id, 5000, t.cashMethod, { note: 'أخذها ابنه' });
+  assert.equal(await t.customers.balance(c.id), -16000);
+  assert.equal((await t.cash.summary()).expectedCash, drawer0 - 5000);
+
+  const view = (await t.customers.get(c.id)).entries;
+  const row = view.find((e) => e.id === entry.id);
+  assert.equal(isPayoutEntry(row), true);
+  assert.equal(entryLabel(row), 'صرف رصيد له');
+  assert.equal(entryNote(row), 'أخذها ابنه');
+  assert.equal(row.balance, -16000);
+  // ليس سند قبض، ولا يُحسب دينًا جديدًا ولا تحصيلًا
+  assert.equal((await t.customers.receipts()).length, 1);
+  const act = debtActivity(await t.db.customer_entries.toArray(), '2000-01-01', '2999-01-01');
+  assert.deepEqual([act.newDebt, act.collected, act.paidOut], [0, 21000, 5000]);
+
+  t.accounting.invalidate();
+  let b = await t.accounting.books();
+  assertBalanced(b);
+  assert.equal(bal(b, 'ar'), -16000);
+  assert.ok(b.entries.some((e) => e.memo === 'صرف رصيد لـ أحمد'));
+
+  // تعديل المبلغ إلى 70: الصندوق والرصيد يتبعان، ويبقى صرفًا
+  const edited = await t.customers.editEntry(row, 7000, null);
+  assert.equal(await t.customers.balance(c.id), -14000);
+  assert.equal((await t.cash.summary()).expectedCash, drawer0 - 7000);
+  assert.equal(isPayoutEntry(edited), true);
+  assert.equal(entryNote(edited), 'أخذها ابنه');
+  // حذفه يعيد كل شيء
+  const again = (await t.customers.get(c.id)).entries.find((e) => e.id === edited.id);
+  await t.customers.voidEntry(again);
+  assert.equal(await t.customers.balance(c.id), -21000);
+  assert.equal((await t.cash.summary()).expectedCash, drawer0);
+  t.accounting.invalidate();
+  b = await t.accounting.books();
+  assertBalanced(b);
+  assert.equal(bal(b, 'ar'), -21000);
+
+  // من عليه دين لا رصيد له ليُصرف
+  const d = await t.customers.create({ name: 'خالد' });
+  await t.customers.addDebt(d.id, 4000);
+  await assert.rejects(t.customers.payOut(d.id, 1000, t.cashMethod), (e) => /لا رصيد له/.test(e.errors.amount));
 });

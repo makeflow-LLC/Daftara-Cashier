@@ -22,10 +22,23 @@ export const ENTRY_LABELS = Object.freeze({
 // الدين اليدوي موجب دائمًا، وقيد إلغائه ملاحظته void:… فالسالب غير العكسي خصمٌ دائمًا.
 export const DISCOUNT_NOTE = 'خصم';
 export const isDiscountEntry = (e) => e.type === 'adjustment' && e.amount < 0 && !e.invoice_id && !isVoidEntry(e);
+// ---------- صرف رصيد للزبون: «له عندي 210، دفعت له 50» ----------
+// الزبون الذي دفع أكثر من دينه (أو رجّع بضاعة) له رصيد عند المحل. حين يأخذه نقدًا يُحفظ قيد adjustment موجب
+// (ينقص رصيده) مع دفعة خارجة من الصندوق (payment_id)، وملاحظته تبدأ بـ PAYOUT_NOTE — لا نوع جديد في الخادم.
+export const PAYOUT_NOTE = 'صرف رصيد';
+export const isPayoutEntry = (e) => e.type === 'adjustment' && e.amount > 0 && !!e.payment_id && !e.invoice_id
+  && typeof e.note === 'string' && e.note.startsWith(PAYOUT_NOTE);
+/** ملاحظة قيد الصرف كما تُحفظ: «صرف رصيد» أو «صرف رصيد · ملاحظة». */
+export const payoutNote = (note) => { const t = String(note ?? '').trim().slice(0, 60); return t ? `${PAYOUT_NOTE} · ${t}` : PAYOUT_NOTE; };
 /** اسم القيد في الكشف. */
-export const entryLabel = (e) => (isDiscountEntry(e) ? 'خصم' : ENTRY_LABELS[e.type] || '');
-/** ملاحظة القيد للعرض: «خصم» وحدها لا تُكرَّر بجانب اسم القيد. */
-export const entryNote = (e) => (e.note && !(isDiscountEntry(e) && e.note === DISCOUNT_NOTE) ? e.note : null);
+export const entryLabel = (e) => (isDiscountEntry(e) ? 'خصم' : isPayoutEntry(e) ? 'صرف رصيد له' : ENTRY_LABELS[e.type] || '');
+/** ملاحظة القيد للعرض: «خصم» و«صرف رصيد» وحدهما لا تُكرَّران بجانب اسم القيد. */
+export const entryNote = (e) => {
+  if (!e.note) return null;
+  if (isDiscountEntry(e) && e.note === DISCOUNT_NOTE) return null;
+  if (isPayoutEntry(e)) return e.note.slice(PAYOUT_NOTE.length).replace(/^\s*·\s*/, '') || null;
+  return e.note;
+};
 
 export function balanceOf(entries) {
   return sum(entries, (e) => e.amount);

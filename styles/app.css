@@ -1659,3 +1659,27 @@ select.input{appearance:auto;min-height:48px}
 .lic-ai-price{display:flex;flex-direction:column;align-items:center;color:var(--brand-700)}
 .lic-ai-price b{font-size:26px}
 .lic-ai-price small{font-size:13px;color:var(--color-muted)}
+
+/* «اسأل دفترة» 1.32: أمثلة مجمّعة، كلام حيّ، نقاط الانتظار، اقتراحات المتابعة */
+.ask-ex-group{margin-bottom:var(--space-2)}
+.ask-ex-title{display:block;font-size:13px;font-weight:700;color:var(--color-muted);margin-bottom:4px}
+.ask-log-head{display:flex;justify-content:flex-end}
+.ask-log-head .btn-link{font-weight:700;font-size:14px}
+.ask-wait{display:flex;align-items:center;gap:var(--space-2)}
+.ask-dots{display:inline-flex;gap:4px}
+.ask-dots i{width:7px;height:7px;border-radius:50%;background:var(--brand);animation:askDot 1.1s ease-in-out infinite}
+.ask-dots i:nth-child(2){animation-delay:.18s}
+.ask-dots i:nth-child(3){animation-delay:.36s}
+@keyframes askDot{0%,70%,100%{opacity:.25;transform:translateY(0)}35%{opacity:1;transform:translateY(-4px)}}
+.ask-next{margin-top:var(--space-3)}
+.ask-next .chip{min-height:38px;font-size:14px;font-weight:600;border-color:var(--brand);color:var(--brand-700)}
+.ask-heard{position:absolute;bottom:100%;left:0;right:0;display:flex;align-items:center;gap:var(--space-2);padding:10px var(--space-3);background:var(--color-card);border-top:2px solid var(--danger-700);font-size:17px;font-weight:600;line-height:1.5}
+.ask-heard[hidden]{display:none}
+.ask-heard.done{border-top-color:var(--brand)}
+.ask-heard-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--danger-700);animation:askPulse 1s ease-in-out infinite}
+.ask-heard.done .ask-heard-dot{background:var(--brand)}
+.ask-mic.on{box-shadow:0 0 0 calc(var(--mic-level,0) * 10px) rgba(200,40,40,.18)}
+.ask-draft-preview{margin:6px 0 0;padding:8px 10px;border-radius:var(--radius-md);background:var(--color-card);font-size:14px;line-height:1.6;white-space:pre-wrap}
+@media (prefers-reduced-motion:reduce){.ask-dots i,.ask-heard-dot{animation:none}}
+.ask-text,.ask-q,.ask-draft-title,.ask-draft-line span{overflow-wrap:anywhere;min-width:0}
+.ask-a{min-width:0;max-width:100%}

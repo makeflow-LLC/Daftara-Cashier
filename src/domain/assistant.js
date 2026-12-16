@@ -3,10 +3,15 @@
 // أو حين يبدو الطلب صعبًا من أوله. هنا: اختيار البداية، ومتى نحوّل، وتحويل المبالغ والكميات، ومطابقة الأسماء.
 import { normalizeArabic } from './product.js';
 import { findByName } from './ask.js';
+import { effectiveEntries, isDiscountEntry, isPayoutEntry, entryLabel, entryNote } from './ledger.js';
+import { TOPICS, topicText } from './guide.js';
+import { FAQ } from './faq.js';
 
 export const AI_URL = 'https://makeflow.tech/apps/cashier/ai/';
+/** نسخة أدوات التطبيق: الوسيط يعرض على النموذج ما يعرف هذا التطبيق تنفيذه فقط (site/ai/index.php). */
+export const TOOLS_VERSION = 2;
 /** أقصى عدد جولات مع النموذج للسؤال الواحد. */
-export const MAX_ROUNDS = 7;
+export const MAX_ROUNDS = 8;
 /** جولات «fast» قبل أن نعدّه متعثرًا. */
 export const FAST_ROUNDS = 5;
 
@@ -95,7 +100,7 @@ export function callsOf(output = []) {
 }
 
 /** سطور السياق التي تُضاف للتعليمات: التاريخ واسم المحل والعملة وصلاحيات المستخدم. */
-export function contextText({ now = new Date(), shop = '', currency = '₪', role = 'owner', can = () => true } = {}) {
+export function contextText({ now = new Date(), shop = '', currency = '₪', role = 'owner', can = () => true, features = [], voice = false } = {}) {
   const days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const two = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
@@ -106,5 +111,153 @@ export function contextText({ now = new Date(), shop = '', currency = '₪', rol
     shop ? `المحل: ${shop}.` : '',
     `العملة: ${currency}.`,
     role === 'owner' ? 'المستخدم: صاحب المحل.' : `المستخدم: موظف.${no.length ? ` ليس له صلاحية: ${no.join('، ')} — لا تذكر له أرقامها.` : ''}`,
+    features.length ? `ميزات مفعّلة في المحل: ${features.join('، ')}.` : '',
+    voice ? 'هذا السؤال قيل بالميكروفون: قد تكون فيه كلمات سُمعت خطأ — طابقها مع أسماء المحل.' : '',
   ].filter(Boolean).join('\n');
 }
+
+// ---------- متابعة الحديث ----------
+/** ما يراه النموذج من جواب سابق: نصه وما جُهّز معه من مسودات وحالها («لا، خليها 180» تحتاج أن يعرف ما كانت). */
+export function pastText(a) {
+  const drafts = (a.drafts || []).map((d) => `${d.title} (${d.state === 'done' ? 'أكّدها المستخدم وحُفظت' : d.state === 'cancelled' ? 'ألغاها المستخدم' : 'مسودة لم تُؤكَّد بعد'})`);
+  return [a.text || '', drafts.length ? `[مسودات جهّزتها: ${drafts.join('؛ ')}]` : ''].filter(Boolean).join('\n');
+}
+
+/**
+ * آخر سطر في جواب النموذج قد يكون اقتراحات للمتابعة: «>> اقتراح | اقتراح».
+ * يرجع { text: الجواب بلا السطر, suggestions: [حتى 3] }.
+ */
+export function splitSuggestions(text) {
+  const lines = String(text || '').split('\n');
+  const i = lines.findIndex((l) => /^\s*(>>|»»)/.test(l));
+  if (i < 0) return { text: String(text || '').trim(), suggestions: [] };
+  const suggestions = lines.slice(i).join(' ').replace(/>>|»»/g, ' ').split('|')
+    .map((x) => x.replace(/[«»"]/g, '').trim()).filter((x) => x.length > 1 && x.length <= 60).slice(0, 3);
+  return { text: lines.slice(0, i).join('\n').trim(), suggestions };
+}
+
+const YES = ['اكد', 'اكدها', 'اكده', 'تاكيد', 'اكيد', 'نعم', 'ايوه', 'ايوا', 'اه', 'تمام', 'موافق', 'احفظ', 'احفظها', 'احفظه', 'سجل', 'سجلها', 'سجله', 'ماشي', 'يلا', 'اوكي', 'اوك', 'ok', 'yes', 'صح', 'مزبوط', 'مضبوط', 'افتحها', 'افتح'];
+const NO_WORDS = ['الغ', 'الغي', 'الغيها', 'الغاء', 'لا', 'لا تحفظ', 'بلاش', 'خلص بلاش', 'امسحها', 'cancel', 'no', 'تراجع'];
+/**
+ * هل كلام المستخدم مجرد تأكيد أو إلغاء للمسودة المعروضة؟ 'yes' | 'no' | null.
+ * كلمة أو كلمتان فقط: «أكّد»، «نعم احفظها»، «لا» — وأي كلام أطول يذهب للمساعد.
+ */
+export function confirmWord(text) {
+  const q = normalizeArabic(String(text || '').replace(/[.!؟?،,]/g, ' ')).trim();
+  if (!q || q.split(/\s+/).length > 3) return null;
+  const words = q.split(/\s+/);
+  if (NO_WORDS.includes(q) || (words[0] === 'لا' && words.length <= 2 && !YES.includes(words[1] || ''))) return 'no';
+  if (words.every((w) => YES.includes(w) || w === 'يا' || w === 'ريت')) return 'yes';
+  return null;
+}
+
+// ---------- حركة الديون في فترة ----------
+/**
+ * entries: كل قيود الزبائن. يرجع ما جرى بين from و to (ISO، to غير داخل):
+ * { newDebt, collected, discounts, returned, paidOut, rows: [{ customer_id, newDebt, collected, discounts, returned, paidOut, moves }] }
+ * الملغى وقيده العكسي لا يُحسبان. الأكثر دينًا جديدًا أولًا.
+ */
+export function debtActivity(entries, from, to) {
+  const by = new Map();
+  const total = { newDebt: 0, collected: 0, discounts: 0, returned: 0, paidOut: 0 };
+  for (const e of effectiveEntries(entries)) {
+    if (e.created_at < from || e.created_at >= to) continue;
+    const r = by.get(e.customer_id) || { customer_id: e.customer_id, newDebt: 0, collected: 0, discounts: 0, returned: 0, paidOut: 0, moves: 0 };
+    let k;
+    if (e.type === 'payment') k = 'collected';
+    else if (e.type === 'return_credit') k = 'returned';
+    else if (isDiscountEntry(e)) k = 'discounts';
+    else if (isPayoutEntry(e)) k = 'paidOut';
+    else if (e.type === 'opening' || e.type === 'import') continue; // رصيد منقول، ليس حركة يوم
+    else k = 'newDebt';
+    const v = k === 'newDebt' || k === 'paidOut' ? e.amount : -e.amount;
+    r[k] += v; total[k] += v; r.moves += 1;
+    by.set(e.customer_id, r);
+  }
+  return { ...total, rows: [...by.values()].sort((a, b) => b.newDebt - a.newDebt || b.collected - a.collected) };
+}
+
+/** سطر من كشف حساب زبون كما يراه النموذج (المبالغ بأصغر وحدة). */
+export function statementRow(e) {
+  return { date: String(e.created_at).slice(0, 10), what: entryLabel(e) || 'قيد', note: entryNote(e), amount: e.amount, balance: e.balance };
+}
+
+// ---------- تغيير أسعار مجموعة ----------
+/**
+ * السعر الجديد بعد نسبة (percent) أو مبلغ (amount بأصغر وحدة)، مقرَّبًا لأقرب step (بأصغر وحدة، 10 = عُشر).
+ * لا ينزل عن step واحد.
+ */
+export function bulkPrice(price, { percent = 0, amount = 0, step = 10 } = {}) {
+  const raw = price * (1 + percent / 100) + amount;
+  const st = Math.max(1, Math.round(step));
+  return Math.max(st, Math.round(raw / st) * st);
+}
+
+// ---------- «كيف أعمل كذا؟»: بحث في دليل التطبيق والأسئلة الشائعة ----------
+const HELP_FILLER = new Set(['كيف', 'كيفيه', 'طريقه', 'اعمل', 'اسوي', 'بدي', 'اريد', 'ممكن', 'وين', 'اين', 'من', 'في', 'على', 'عن', 'الى', 'هل', 'شو', 'ما', 'هو', 'هي', 'او', 'ان', 'لو', 'انا', 'التطبيق', 'بالتطبيق', 'دفتره', 'زر', 'شاشه', 'صفحه'].map(normalizeArabic));
+const strip = (w) => (w.length > 4 && w.startsWith('ال') ? w.slice(2) : w);
+/**
+ * أقرب مواضيع الدليل والأسئلة الشائعة لسؤال: { topics: [{ id, title, why, steps, tips, route }], faq: [{ q, a, route }] }.
+ */
+export function searchHelp(question, { topics = TOPICS, faq = FAQ, max = 2 } = {}) {
+  const words = [...new Set(normalizeArabic(question).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !HELP_FILLER.has(w)).map(strip))];
+  if (!words.length) return { topics: [], faq: [] };
+  const score = (title, body) => {
+    const t = normalizeArabic(title), b = normalizeArabic(body);
+    let s = 0;
+    for (const w of words) { if (t.includes(w)) s += 3; else if (b.includes(w)) s += 1; }
+    return s;
+  };
+  const need = Math.max(1, Math.ceil(words.length / 2));
+  const ts = topics.map((t) => ({ t, s: score(`${t.title} ${t.keys || ''}`, topicText(t)) })).filter((x) => x.s >= need + 1)
+    .sort((a, b) => b.s - a.s).slice(0, max)
+    .map(({ t }) => ({ id: t.id, title: t.title, why: t.why, steps: t.steps, tips: (t.tips || []).slice(0, 3), route: (t.routes || [])[0] || null }));
+  const fs = faq.flatMap((g) => g.items).map((it) => ({ it, s: score(it.q, it.a) })).filter((x) => x.s >= need + 1)
+    .sort((a, b) => b.s - a.s).slice(0, max + 1)
+    .map(({ it }) => ({ q: it.q, a: it.a, route: it.go ? it.go[0] : null }));
+  return { topics: ts, faq: fs };
+}
+
+// ---------- الشاشات التي يستطيع المساعد أن يفتحها بزر ----------
+/** key → { route, label, perm?, feature? }. الصفحات التي تحتاج اسمًا (زبون، تاجر، صنف) تُحلّ في features/ask. */
+export const SCREENS = Object.freeze({
+  home: { route: '/', label: 'الرئيسية' },
+  sale: { route: '/sale', label: 'البيع', perm: 'sell' },
+  returns: { route: '/sale/returns', label: 'المرتجع', perm: 'returns' },
+  invoices: { route: '/invoices', label: 'الفواتير' },
+  products: { route: '/products', label: 'الأصناف' },
+  new_product: { route: '/products/edit', label: 'صنف جديد', perm: 'products' },
+  quick_add: { route: '/products/rapid', label: 'إضافة سريعة بالمسح', perm: 'products' },
+  offers: { route: '/offers', label: 'العروض', perm: 'products' },
+  price_update: { route: '/tools/prices', label: 'تحديث الأسعار', perm: 'products' },
+  labels: { route: '/tools/labels', label: 'طباعة الملصقات', perm: 'products' },
+  import_excel: { route: '/tools/import', label: 'استيراد من Excel', perm: 'products' },
+  customers: { route: '/customers', label: 'الزبائن والديون' },
+  debt_reminders: { route: '/customers/remind', label: 'تذكير المدينين', perm: 'see_debts' },
+  debt_aging: { route: '/customers/aging', label: 'أعمار الديون', perm: 'see_debts' },
+  suppliers: { route: '/suppliers', label: 'التجار', perm: 'purchases' },
+  inventory: { route: '/inventory', label: 'المخزون', perm: 'purchases' },
+  purchase: { route: '/inventory/purchase', label: 'فاتورة شراء', perm: 'purchases' },
+  stock_count: { route: '/inventory/count', label: 'الجرد', perm: 'purchases' },
+  reorder: { route: '/inventory/assistant', label: 'ماذا أطلب', perm: 'purchases' },
+  reports: { route: '/reports', label: 'التقارير', perm: 'reports' },
+  daily_report: { route: '/reports/daily', label: 'تقرير اليوم', perm: 'reports' },
+  health: { route: '/reports/health', label: 'صحة المحل', perm: 'reports' },
+  cash: { route: '/cash', label: 'الصندوق', perm: 'cash' },
+  expenses: { route: '/expenses', label: 'المصاريف', perm: 'cash' },
+  payroll: { route: '/payroll', label: 'الرواتب', perm: 'owner' },
+  orders: { route: '/orders', label: 'الطلبيات', feature: 'orders' },
+  quotes: { route: '/quotes', label: 'عروض الأسعار', perm: 'sell', feature: 'quotes' },
+  installments: { route: '/installments', label: 'التقسيط', perm: 'see_debts', feature: 'installments' },
+  loyalty: { route: '/loyalty', label: 'نقاط الولاء', perm: 'reports', feature: 'loyalty' },
+  cheques: { route: '/accounting/cheques', label: 'الشيكات', perm: 'cash', feature: 'accounting' },
+  accounting: { route: '/accounting', label: 'المحاسبة', perm: 'cash', feature: 'accounting' },
+  settings: { route: '/settings', label: 'الإعدادات', perm: 'settings' },
+  staff: { route: '/settings/staff', label: 'الموظفون والصلاحيات', perm: 'owner' },
+  printer: { route: '/settings/printer', label: 'الطابعة', perm: 'settings' },
+  features: { route: '/settings/features', label: 'الميزات', perm: 'settings' },
+  backup: { route: '/account', label: 'حسابي والنسخ الاحتياطي', perm: 'settings' },
+  subscribe: { route: '/subscribe', label: 'الاشتراك' },
+  help: { route: '/help', label: 'دليل الاستخدام' },
+  support: { route: '/chat', label: 'الدعم الفني' },
+});

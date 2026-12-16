@@ -1,7 +1,7 @@
 // الزبائن على الجهاز. الرصيد لا يُحفظ أبدًا: مجموع قيود الزبون (دين +، دفعة −، مرتجع −).
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid } from '../../core/ids.js';
 
@@ -29,6 +29,15 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       number: number || await nextReceiptNumber(), // كل دفعة لها سند قبض برقم
     });
     return w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -amount, payment_id: paymentId, note, ...(planId ? { plan_id: planId } : {}), ...(entryAt ? { created_at: entryAt } : {}) });
+  }
+  /** صرف رصيد للزبون: دفعة خارجة من الصندوق (أو من طريقة التحويل) وقيد موجب ينقص رصيده عندنا. */
+  async function writePayout(w, { customerId, amount, method_id, kind, session, note = null, entryAt = null }) {
+    const paymentId = uuid();
+    await w.append('payments', {
+      id: paymentId, customer_id: customerId, direction: 'out', method_id, method_kind: kind,
+      amount, cash_session_id: kind === 'cash' && session ? session.id : null, note: PAYOUT_NOTE,
+    });
+    return w.append('customer_entries', { customer_id: customerId, type: 'adjustment', amount, payment_id: paymentId, note: payoutNote(note), ...(entryAt ? { created_at: entryAt } : {}) });
   }
   async function writeVoid(w, entry, session) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة — صحّحها بمرتجع من الفاتورة' });
@@ -218,12 +227,34 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
             note: note === null ? cleanNote(entry.note) : cleanNote(note),
           });
         }
+        if (isPayoutEntry(entry)) {
+          // صرف رصيد معدَّل: دفعة خارجة جديدة بالمبلغ الصحيح (الأصلية صُحّحت في الصندوق بالإلغاء)
+          const orig = await db.payments.get(entry.payment_id);
+          const kept = entry.note.slice(PAYOUT_NOTE.length).replace(/^\s*·\s*/, '');
+          return writePayout(w, {
+            customerId: entry.customer_id, amount, method_id: orig ? orig.method_id : null,
+            kind: orig && orig.method_kind === 'transfer' ? 'transfer' : 'cash', session, entryAt: entry.created_at,
+            note: note === null ? kept : cleanNote(note),
+          });
+        }
         const sign = entry.amount < 0 ? -1 : 1;
         return w.append('customer_entries', {
           customer_id: entry.customer_id, type: entry.type, amount: sign * amount,
           note: note === null ? entry.note : (String(note).trim() || (isDiscountEntry(entry) ? DISCOUNT_NOTE : null)), created_at: entry.created_at,
         });
       });
+    },
+    /**
+     * صرف رصيد للزبون: «له عندي 210، دفعت له 50». لا يُصرف أكثر مما له (غير ذلك دين جديد: addDebt).
+     * نقدًا (الافتراضي) يخرج من الدرج؛ تحويل لا يمسّه.
+     */
+    async payOut(customerId, amount, method = null, { note = null } = {}) {
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب المبلغ' });
+      const credit = -(await repo.balance(customerId));
+      if (credit <= 0) throw invalid({ amount: 'لا رصيد له عندك ليُصرف' });
+      if (amount > credit) throw invalid({ amount: 'المبلغ أكبر من رصيده عندك' });
+      const session = await openSession();
+      return store.write((w) => writePayout(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session, note: cleanNote(note) }));
     },
     /** دين يدوي بلا فاتورة (مثل دفتر الديون): «أخذ بـ 20 شيكل». */
     async addDebt(customerId, amount, note = null) {

@@ -159,6 +159,8 @@ export async function renderCustomer(el, params) {
       canWrite() ? h('div', { class: 'big-actions' },
         h('button', { class: 'big-btn pay', type: 'button', onclick: () => amountSheet('payment') }, icon('cash', 26), h('span', null, 'استلمت دفعة')),
         app.can('credit') ? h('button', { class: 'big-btn debt', type: 'button', onclick: () => amountSheet('debt') }, icon('plus', 26), h('span', null, 'دين جديد')) : null) : null,
+      // له رصيد عندك (دفع أكثر من دينه أو رجّع بضاعة): يأخذه نقدًا فيخرج من الصندوق
+      canWrite() && c.balance < 0 && app.can('cash') ? button('صرفت له من رصيده', { kind: 'outline', block: true, icon: 'cash', onclick: () => payoutSheet() }) : null,
       h('div', { class: 'mini-actions' },
         miniBtn('alert', 'تذكير واتساب', () => send(reminderText({ shopName: app.shop.name, customerName: c.name, balance: c.balance, currency: cur() })), !owes),
         miniBtn('receipt', 'كشف حساب', () => statementSheet(c, { openLink }), !c.entries.length),
@@ -257,6 +259,37 @@ export async function renderCustomer(el, params) {
       isPay ? h('p', { class: 'muted small' }, 'إن كانت نقدًا يُصحَّح الصندوق تلقائيًا.') : null,
     ), { title: `تعديل ${what}` });
     setTimeout(() => { amt.focus(); amt.select(); }, 150);
+  }
+
+  // صرف رصيد الزبون: «له عندي 210، دفعت له 50» — ينقص رصيده ويخرج من الصندوق
+  function payoutSheet() {
+    const minor = CURRENCIES[cur()].minor;
+    const credit = -c.balance;
+    const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0' });
+    const note = input({ maxlength: 60, placeholder: 'ملاحظة (اختياري)' });
+    let busy = false;
+    openSheet((close) => h('form', {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        if (busy) return;
+        const v = parseMoney(amt.value || '', cur());
+        if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
+        busy = true;
+        try {
+          const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash') || null;
+          await app.customers.payOut(c.id, v, cash, { note: note.value });
+          feedback.ok(); close(); await load();
+          toast(c.balance < 0 ? `صُرف له ${formatMoney(v, cur())} — الباقي له ${formatMoney(-c.balance, cur())}` : `صُرف له ${formatMoney(v, cur())} — لم يبقَ له شيء`, { kind: 'ok', ms: 3500 });
+        } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحفظ', { kind: 'error' }); }
+      },
+    },
+      h('p', { class: 'muted' }, 'له عندك ', num(formatMoney(credit, cur())), '. ما تصرفه له يخرج من الصندوق نقدًا.'),
+      field('المبلغ الذي أخذه', amt),
+      h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = formatDecimal(credit, minor, { trim: true, group: false }); } }, 'كل رصيده ', num(formatMoney(credit, cur())))),
+      field('ملاحظة', note),
+      button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+    ), { title: `صرف رصيد لـ ${c.name}` });
+    setTimeout(() => amt.focus(), 150);
   }
 
   function miniBtn(ic, label, onclick, disabled) {

@@ -1,7 +1,7 @@
 // «اسأل دفترة» الذكي: محادثة مع النموذج عبر وسيط MakeFlow (site/ai/index.php)، والأدوات تُنفَّذ هنا.
 // يبدأ بالنموذج السريع الرخيص (fast)، ويعيد السؤال من أوله على النموذج الأقوى (smart) حين يتعثر:
 // طلب التحويل بنفسه، أو لم يجد صنفًا، أو أخطأ في الأدوات، أو طالت الجولات (domain/assistant.js).
-import { AI_URL, MAX_ROUNDS, startTier, escalateReason, textOf, callsOf, contextText } from '../../domain/assistant.js';
+import { AI_URL, MAX_ROUNDS, TOOLS_VERSION, startTier, escalateReason, textOf, callsOf, contextText, pastText, splitSuggestions } from '../../domain/assistant.js';
 import { CURRENCIES } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { createTools } from './tools.js';
@@ -21,6 +21,12 @@ export async function aiAvailable({ force = false } = {}) {
     status = { on: !!(j && j.ok && j.on), at: Date.now() };
   } catch { status = { on: false, at: Date.now() }; }
   return status.on;
+}
+
+/** أسماء الميزات الاختيارية المفعّلة في المحل (ليعرف المساعد ما المتاح). */
+function featureNames() {
+  const names = { orders: 'الطلبيات', quotes: 'عروض الأسعار', installments: 'التقسيط', loyalty: 'نقاط الولاء', accounting: 'المحاسبة والشيكات', wholesale: 'سعر الجملة' };
+  return Object.keys(names).filter((k) => app.feature(k)).map((k) => names[k]);
 }
 
 export const QUOTA_KEY = 'ask:quota'; // آخر ما قاله الوسيط عن أسئلة اليوم { day, limit, left, ai }
@@ -43,7 +49,7 @@ async function call(tier, input, context, q) {
       method: 'POST', signal: ctl.signal,
       // text/plain: بلا طلب OPTIONS مسبق، كما في وسيط الدفع
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ tier, input, context, q, device: app.license?.device || '', code }),
+      body: JSON.stringify({ v: TOOLS_VERSION, tier, input, context, q, device: app.license?.device || '', code }),
     });
     const j = await res.json().catch(() => null);
     await saveQuota(j && (j.quota || j));
@@ -67,21 +73,22 @@ export const errorText = (code) => ERRORS[code] || 'المساعد غير متا
  * يسأل المساعد. past: آخر أسئلة وأجوبة [{ q, text }] لمتابعة الحديث («وأم محمد؟»).
  * يرجع { text, drafts, tier, escalated }.
  */
-export async function ask(question, { past = [], now = new Date(), onStage = () => {} } = {}) {
+export async function ask(question, { past = [], now = new Date(), onStage = () => {}, voice = false } = {}) {
   const code = app.shop?.base_currency || 'ILS';
   const context = contextText({
     now, shop: app.shop?.name || '', currency: `${CURRENCIES[code]?.name || code} (${CURRENCIES[code]?.symbol || code})`,
-    role: !app.staff || app.user?.owner ? 'owner' : 'staff', can: (p) => app.can(p),
+    role: !app.staff || app.user?.owner ? 'owner' : 'staff', can: (p) => app.can(p), voice,
+    features: featureNames(),
   });
   const start = [
-    ...past.slice(-3).flatMap((x) => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.text }]),
+    ...past.slice(-4).flatMap((x) => [{ role: 'user', content: x.q }, { role: 'assistant', content: pastText(x) }]),
     { role: 'user', content: question },
   ];
 
   // رقم السؤال: الوسيط يعدّ الأسئلة لا النداءات، والتحويل للنموذج الأقوى يبقى السؤال نفسه
   const qid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   async function run(tier) {
-    const ctx = { now, drafts: [] };
+    const ctx = { now, drafts: [], links: [] };
     const tools = createTools(ctx);
     const input = [...start];
     const stats = { escalate: false, toolErrors: 0, emptySearch: 0, rounds: 0, badArgs: false };
@@ -92,7 +99,7 @@ export async function ask(question, { past = [], now = new Date(), onStage = () 
       // كل ما رجع (ومنه التفكير المشفّر) يعود كما هو في الجولة التالية
       input.push(...out.filter((o) => o.type !== 'message' || (o.content || []).length));
       const calls = callsOf(out);
-      if (!calls.length) return { text: textOf(out), drafts: ctx.drafts, tier };
+      if (!calls.length) return { text: textOf(out), drafts: ctx.drafts, links: ctx.links, tier };
       for (const c of calls) {
         let result;
         if (c.name === 'escalate') { stats.escalate = true; result = { ok: true }; }
@@ -110,12 +117,13 @@ export async function ask(question, { past = [], now = new Date(), onStage = () 
         if (why) return { escalate: why };
       }
     }
-    return tier === 'fast' ? { escalate: 'rounds' } : { text: 'الطلب أطول مما أستطيع الآن — قسّمه لطلبات أقصر.', drafts: ctx.drafts, tier };
+    return tier === 'fast' ? { escalate: 'rounds' } : { text: 'الطلب أطول مما أستطيع الآن — قسّمه لطلبات أقصر.', drafts: ctx.drafts, links: ctx.links, tier };
   }
 
   const first = startTier(question);
   let r = await run(first);
   let escalated = false;
   if (r.escalate) { escalated = true; onStage('smart'); r = await run('smart'); }
-  return { text: r.text || (r.drafts?.length ? 'جهّزت لك المسودة — راجعها واضغط «تأكيد».' : 'لم أفهم الطلب — أعد صياغته.'), drafts: r.drafts || [], tier: r.tier, escalated };
+  const { text, suggestions } = splitSuggestions(r.text);
+  return { text: text || (r.drafts?.length ? 'جهّزت لك المسودة — راجعها واضغط «تأكيد».' : 'لم أفهم الطلب — أعد صياغته.'), drafts: r.drafts || [], links: (r.links || []).slice(0, 3), suggestions, tier: r.tier, escalated };
 }
