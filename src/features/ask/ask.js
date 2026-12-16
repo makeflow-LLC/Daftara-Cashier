@@ -1,4 +1,4 @@
-// «اسأل دفترة»: اكتب سؤالك أو طلبك (أو قله بميكروفون لوحة المفاتيح).
+// «اسأل دفترة»: اكتب سؤالك أو طلبك، أو اضغط الميكروفون وقُله (core/voice.js).
 // مع الإنترنت يجيب المساعد الذكي (agent.js): يفهم العامية والطلبات، ويجهّز مسودات يؤكدها المستخدم (drafts.js).
 // بلا إنترنت، أو إن أوقفه المستخدم، يجيب المحرك المحلي (answer.js) عن الأسئلة المعتادة وبياناتك لا تخرج.
 import { h, fill } from '../../ui/dom.js';
@@ -11,6 +11,12 @@ import { answer } from './answer.js';
 import { ask as askAi, aiAvailable, errorText, quota, AI_KEY } from './agent.js';
 import { AI_FREE_PER_DAY } from '../../domain/license.js';
 import { draftCard } from './drafts.js';
+import { canListen, listen as hear } from '../../core/voice.js';
+import { toast } from '../../ui/overlay.js';
+
+let voiceNext = false; // فُتحت الشاشة من زر «تكلّم» في الرئيسية: نبدأ الاستماع فورًا
+/** يفتح «اسأل دفترة» ويبدأ الاستماع. */
+export function askByVoice() { voiceNext = true; navigate('/ask'); }
 
 let history = []; // المحادثة تبقى ما دام التطبيق مفتوحًا
 const SPEAK_KEY = 'ask:speak';
@@ -29,15 +35,6 @@ function speak(text) {
   speechSynthesis.cancel(); speechSynthesis.speak(u);
   return true;
 }
-/** التعرّف على الكلام في المتصفح (كروم على الحاسوب)؛ على الجوال ميكروفون لوحة المفاتيح يكفي. */
-function recognizer() {
-  const R = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-  if (!R || globalThis.Capacitor?.isNativePlatform?.() || app.info?.flavor === 'desktop') return null;
-  const r = new R();
-  r.lang = 'ar'; r.interimResults = false; r.maxAlternatives = 1;
-  return r;
-}
-
 /** نص المساعد: **عريض** وسطور «- » كقائمة، بلا HTML من النموذج. */
 function richText(text) {
   const inline = (line) => String(line).split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((part) => (/^\*\*[^*]+\*\*$/.test(part) ? h('strong', null, part.slice(2, -2)) : part));
@@ -49,8 +46,8 @@ export function renderAsk(el) {
   const log = h('div', { class: 'ask-log', 'aria-live': 'polite' });
   const q = h('textarea', { class: 'input ask-input', rows: 1, placeholder: 'اكتب سؤالك…', enterkeyhint: 'send' });
   const send = h('button', { class: 'btn btn-primary ask-send', type: 'button', 'aria-label': 'اسأل', onclick: () => submit() }, icon('send', 22));
-  const rec = recognizer();
-  const mic = rec ? h('button', { class: 'btn btn-outline ask-mic', type: 'button', 'aria-label': 'اسأل بالصوت', onclick: () => listen() }, icon('mic', 22)) : null;
+  const mic = h('button', { class: 'btn btn-outline ask-mic', type: 'button', 'aria-label': 'اسأل بالصوت', hidden: true, onclick: () => listen() }, icon('mic', 24));
+  const hint = h('p', { class: 'ask-hint muted small' });
   let speakOn = false;
   const speakBtn = h('button', { class: 'chip', type: 'button', onclick: async () => { speakOn = !speakOn; await app.meta.set(SPEAK_KEY, speakOn); paintSpeak(); } });
   const paintSpeak = () => { fill(speakBtn, speakOn ? '🔊 القراءة بالصوت: تعمل' : '🔈 القراءة بالصوت: متوقفة'); speakBtn.classList.toggle('on', speakOn); };
@@ -74,7 +71,7 @@ export function renderAsk(el) {
   const paintAi = () => {
     paintQuota();
     fill(aiBtn, aiOn ? '🤖 المساعد الذكي: يعمل' : '🤖 المساعد الذكي: متوقف'); aiBtn.classList.toggle('on', aiOn);
-    fill(aiNote, aiOn ? 'يفهم العامية ويجهّز لك البيع والمصاريف والدفعات لتؤكدها. يرسل سؤالك والأرقام اللازمة للجواب فقط إلى خدمة ذكاء اصطناعي (Microsoft Azure) ولا تُحفظ هناك. بلا إنترنت يجيب من الجهاز.' : 'الإجابة من دفاترك على هذا الجهاز فقط، بلا إنترنت — للأسئلة المعتادة.');
+    fill(aiNote, aiOn ? 'يفهم كلامك العادي ويجهّز لك البيع والمصاريف والدفعات لتؤكدها أنت. بلا إنترنت يجيب عن الأسئلة المعتادة.' : 'يجيب عن الأسئلة المعتادة فقط.');
   };
   app.meta.get(AI_KEY).then((v) => { aiOn = v !== false; paintAi(); });
   app.meta.get(SPEAK_KEY).then((v) => { speakOn = !!v; paintSpeak(); });
@@ -94,7 +91,7 @@ export function renderAsk(el) {
     h('div', { class: 'chips ask-examples' }, ...EXAMPLES.map((e) => h('button', { class: 'chip', type: 'button', onclick: () => submit(e) }, e))),
     log,
     voiceBox,
-    h('p', { class: 'ask-hint muted small' }, rec ? '🎤 اضغط الميكروفون واسأل بصوتك.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.')),
+    hint),
   h('div', { class: 'ask-bar' }, q, mic, send));
 
   const paint = () => {
@@ -149,22 +146,37 @@ export function renderAsk(el) {
     if (speakOn) speak(item.a.text);
   }
 
-  function listen() {
-    if (!rec) return;
-    mic.classList.add('on');
-    rec.onresult = (e) => { const t = e.results?.[0]?.[0]?.transcript; if (t) submit(t); };
-    rec.onend = () => mic.classList.remove('on');
-    rec.onerror = () => mic.classList.remove('on');
-    try { rec.start(); } catch { mic.classList.remove('on'); }
+  let listening = false;
+  async function listen() {
+    if (listening) return;
+    listening = true; mic.classList.add('on');
+    try {
+      const t = await hear();
+      if (t) submit(t); else toast('لم أسمع شيئًا — اضغط الميكروفون وتكلّم');
+    } catch (e) {
+      toast(e.code === 'denied' ? 'اسمح للتطبيق باستعمال الميكروفون ثم حاول' : 'الإدخال بالصوت غير متاح على هذا الجهاز — اكتب سؤالك', { kind: 'error' });
+    } finally { listening = false; mic.classList.remove('on'); }
   }
 
   paint();
-  if (!history.length) setTimeout(() => q.focus(), 300);
+  const auto = voiceNext; voiceNext = false;
+  canListen().then((yes) => {
+    mic.hidden = !yes;
+    fill(hint, yes ? '🎤 اضغط الميكروفون وتكلّم: اسأل أو اطلب بكلامك.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.');
+    if (yes && auto) listen();
+    else if (!history.length) setTimeout(() => q.focus(), 300);
+  });
 }
 
-/** شريط «اسأل دفترة» في الرئيسية. */
+/** بطاقة المساعد في الرئيسية: «تكلّم» يفتح الميكروفون مباشرة، و«اكتب» يفتح الشاشة. */
 export function askBar() {
-  if (!app.can('reports')) return null;
-  return h('button', { class: 'ask-home', type: 'button', onclick: () => navigate('/ask') },
-    icon('bulb', 22), h('span', { class: 'row-main' }, h('strong', null, 'اسأل دفترة'), h('span', null, 'كم ربحت هذا الشهر؟ مين أكثر زبون عليه دين؟')), icon('chevron', 20));
+  // سطر واحد مدمج حتى لا يدفع أزرار العمل اليومي إلى أسفل الشاشة
+  const card = h('div', { class: 'ask-home' },
+    h('button', { class: 'ask-home-main', type: 'button', onclick: () => navigate('/ask') },
+      h('span', { class: 'ask-home-ic' }, '🤖'),
+      h('span', { class: 'row-main' }, h('strong', null, 'المساعد الذكي'), h('span', null, 'اسأل أو اطلب بكلامك'))),
+    h('button', { class: 'btn btn-primary ask-home-talk', type: 'button', hidden: true, 'aria-label': 'تكلّم مع المساعد', onclick: () => askByVoice() }, icon('mic', 22), h('span', null, 'تكلّم')),
+    h('button', { class: 'btn btn-outline ask-home-type', type: 'button', 'aria-label': 'اكتب للمساعد', onclick: () => navigate('/ask') }, icon('chat', 22)));
+  canListen().then((yes) => { card.querySelector('.ask-home-talk').hidden = !yes; });
+  return card;
 }

@@ -17,7 +17,7 @@ dump() {
 
 # يضغط على أول عنصر نصّه (أو وصفه) يحتوي $1، كما يراه UiAutomator داخل الـ WebView
 tap() {
-  for _ in $(seq 1 15); do
+  for try in $(seq 1 15); do
     dump
     xy=$(python3 - "$1" <<'PY'
 import re, sys
@@ -40,6 +40,8 @@ PY
 )
     if [ -n "$xy" ]; then echo "tap '$1' at $xy"; adb shell input tap $xy; return 0; fi
     sleep 2
+    # لم يظهر بعد بضع محاولات: لعله أسفل الشاشة، نمرّر قليلًا
+    [ "$try" -ge 4 ] && adb shell input swipe 540 1400 540 900 300
   done
   echo "::error::'$1' not found on screen"; return 1
 }

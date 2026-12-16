@@ -509,6 +509,8 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - The proxy (`site/ai/`) counts **questions** (`q` id per question, a cap of calls per question), not calls:
   5 a day without the assistant (`limits.free`), 200 with it (`limits.ai`). Every answer returns `quota`.
 - Google Play builds sell the plain plans only.
+- Voice (1.31.1): `src/core/voice.js` — Android `SpeechPlugin.java` (system `RECOGNIZE_SPEECH` dialog, no mic
+  permission of our own), Web Speech in browsers, none on desktop. Home shows the assistant card first («تكلّم» / «اكتب»).
 
 ## Windows (desktop) and releases
 
