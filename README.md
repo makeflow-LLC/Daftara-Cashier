@@ -202,7 +202,7 @@ Al-Aseel itself exports (any index or report → right-click → «تصدير إ
 
 ## Licensing (milestone 9)
 
-30-day free trial from install, then 30 ₪/month or 300 ₪/year. After expiry (plus 3 grace days for paid
+30-day free trial from install, then 30 ₪/month or 300 ₪/year (50 / 500 with the smart assistant, see below). After expiry (plus 3 grace days for paid
 plans) the app is **read-only**: selling, purchasing and product edits are locked; reading, reports, debt
 payments and backup stay open.
 
@@ -497,6 +497,18 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   permission checks; `draft_*` tools only build drafts. `src/features/ask/drafts.js` shows each draft as a card;
   nothing is saved until «تأكيد». Sales and purchases open prefilled in their screens instead. No delete/void tool.
 - Pure helpers in `src/domain/assistant.js` (tests in `tests/assistant.test.mjs`).
+
+## Smart assistant plans (1.31.0)
+
+- Plans: `monthly` 30, `yearly` 300, `monthly_ai` 50, `yearly_ai` 500, and `ai` — adding the assistant to a running
+  subscription until its end, 20 ₪ per month left (or part of one), capped at 200 (`aiUpgradePrice`; the server
+  computes the real price in `cashier_pay_begin`, daftara `supabase/pay.sql`).
+- Codes carry the plan letter `m` / `y`, or `ma` / `ya` with the assistant (`verifyCode` → `ai: true`; older app
+  versions read them as plain codes). `core/license.js` keeps the latest assistant code apart (`license:ai`) so a
+  plain renewal does not drop it early; `aiCode` is what the app sends to the proxy.
+- The proxy (`site/ai/`) counts **questions** (`q` id per question, a cap of calls per question), not calls:
+  5 a day without the assistant (`limits.free`), 200 with it (`limits.ai`). Every answer returns `quota`.
+- Google Play builds sell the plain plans only.
 
 ## Windows (desktop) and releases
 

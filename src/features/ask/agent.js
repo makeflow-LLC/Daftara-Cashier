@@ -23,17 +23,30 @@ export async function aiAvailable({ force = false } = {}) {
   return status.on;
 }
 
-async function call(tier, input, context) {
-  const code = await app.meta.get('license:code');
+export const QUOTA_KEY = 'ask:quota'; // آخر ما قاله الوسيط عن أسئلة اليوم { day, limit, left, ai }
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** أسئلة المساعد الباقية اليوم كما عرفناها آخر مرة، أو null إن لم نسأل اليوم. */
+export async function quota() {
+  const q = await app.meta.get(QUOTA_KEY);
+  return q && q.day === today() ? q : null;
+}
+async function saveQuota(j) {
+  if (j && j.limit !== undefined) await app.meta.set(QUOTA_KEY, { day: today(), limit: j.limit, left: j.left, ai: !!j.ai });
+}
+
+async function call(tier, input, context, q) {
+  const code = app.license?.aiCode || '';
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
     const res = await fetch(AI_URL, {
       method: 'POST', signal: ctl.signal,
       // text/plain: بلا طلب OPTIONS مسبق، كما في وسيط الدفع
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ tier, input, context, device: app.license?.device || '', code: code || '' }),
+      body: JSON.stringify({ tier, input, context, q, device: app.license?.device || '', code }),
     });
     const j = await res.json().catch(() => null);
+    await saveQuota(j && (j.quota || j));
     if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || 'network' });
     return j;
   } catch (e) {
@@ -43,7 +56,8 @@ async function call(tier, input, context) {
 }
 
 const ERRORS = {
-  'daily limit': 'وصلت حد الأسئلة لليوم — أكمل غدًا، أو اسأل بالأسئلة المعتادة.',
+  'daily limit': 'انتهت أسئلة المساعد الذكي المجانية لليوم — الأسئلة المعتادة تُجاب من الجهاز حتى الغد.',
+  'too long': 'الطلب أطول مما أستطيع الآن — قسّمه لطلبات أقصر.',
   busy: 'المساعد مشغول الآن — حاول بعد قليل.',
   network: 'تعذّر الاتصال بالمساعد — تأكد من الإنترنت.',
 };
@@ -64,6 +78,8 @@ export async function ask(question, { past = [], now = new Date(), onStage = () 
     { role: 'user', content: question },
   ];
 
+  // رقم السؤال: الوسيط يعدّ الأسئلة لا النداءات، والتحويل للنموذج الأقوى يبقى السؤال نفسه
+  const qid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   async function run(tier) {
     const ctx = { now, drafts: [] };
     const tools = createTools(ctx);
@@ -71,7 +87,7 @@ export async function ask(question, { past = [], now = new Date(), onStage = () 
     const stats = { escalate: false, toolErrors: 0, emptySearch: 0, rounds: 0, badArgs: false };
     for (let round = 0; round < MAX_ROUNDS; round++) {
       stats.rounds = round + 1;
-      const r = await call(tier, input, context);
+      const r = await call(tier, input, context, qid);
       const out = r.output || [];
       // كل ما رجع (ومنه التفكير المشفّر) يعود كما هو في الجولة التالية
       input.push(...out.filter((o) => o.type !== 'message' || (o.content || []).length));
