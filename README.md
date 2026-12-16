@@ -481,7 +481,22 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   margins, tips); page `/reports/health`.
 - **Ask Daftara** — `/ask`. Pure, offline Arabic intent matcher `src/domain/ask.js` (`understand`, `findByName`,
   `parsePeriod`); `src/features/ask/answer.js` answers from local data with the same permission checks as the
-  screens. No network and no AI service: a future AI layer would need a server-side proxy holding the API key.
+  screens. Used offline, when the smart assistant is off, or when it fails.
+
+## Smart Ask Daftara (1.30.0)
+
+- **Proxy** — `site/ai/index.php` (deployed to `makeflow.tech/apps/cashier/ai/`) holds the Azure key and the
+  server-side instructions and tool list, and calls the Azure AI Foundry Responses API (`/openai/v1/responses`).
+  `config.php` is written by CI from the `AZURE_AI_KEY` secret and is never committed; without the secret the proxy
+  reports `on:false` and the app answers locally. Daily per-device limits (trial 150, licensed 400 — licence code
+  verified with the Ed25519 public key), plus per-IP and global caps, counted in `ai/data/`.
+- **Routing** — the fast model (`gpt-6-luna`) runs first; `startTier()` sends long/number-heavy/Latin questions
+  straight to the smart model (`gpt-6.1-terra`). `escalateReason()` restarts on smart when the fast model calls
+  `escalate`, sends bad arguments, finds nothing, errors twice or needs too many rounds.
+- **Tools run on the device** — `src/features/ask/tools.js` answers read tools from local data with the screens'
+  permission checks; `draft_*` tools only build drafts. `src/features/ask/drafts.js` shows each draft as a card;
+  nothing is saved until «تأكيد». Sales and purchases open prefilled in their screens instead. No delete/void tool.
+- Pure helpers in `src/domain/assistant.js` (tests in `tests/assistant.test.mjs`).
 
 ## Windows (desktop) and releases
 

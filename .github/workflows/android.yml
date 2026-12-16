@@ -291,6 +291,22 @@ jobs:
           # رقم آخر إصدار و«ما الجديد»: التطبيق يقرؤه فيعرض زر «حدّث الآن»
           if [ -n "${{ needs.meta.outputs.version }}" ]; then node scripts/build-version-json.mjs "${{ needs.meta.outputs.version }}" _site/version.json; fi
           ls -la _site _site/admin
+      # وسيط «اسأل دفترة» (site/ai/): مفتاح Azure من سرّ AZURE_AI_KEY يُكتب في config.php على الخادم فقط.
+      # بلا السر يعمل الوسيط «متوقفًا» والتطبيق يجيب من الجهاز.
+      - name: Ask Daftara proxy config
+        env:
+          AZURE_AI_KEY: ${{ secrets.AZURE_AI_KEY }}
+          AZURE_AI_URL: https://makeflow-ai-resource.services.ai.azure.com/api/projects/makeflow-ai/openai/v1
+        run: |
+          node -e '
+            const cfg = { url: process.env.AZURE_AI_KEY ? process.env.AZURE_AI_URL : "", key: process.env.AZURE_AI_KEY || "",
+              fast: "gpt-6-luna", smart: "gpt-6.1-terra", license_key: "LQAGz2YjhZJjLP4/6d91+KqTvqbopt+6rH4Lhumxsqc=",
+              limits: { trial: 150, paid: 400, ip: 1500, all: 60000 } };
+            const b = Buffer.from(JSON.stringify(cfg)).toString("base64");
+            require("fs").writeFileSync("_site/ai/config.php", `<?php return json_decode(base64_decode(\x27${b}\x27), true);\n`);
+          '
+          php -l _site/ai/config.php
+          [ -n "$AZURE_AI_KEY" ] && echo "AI proxy: on" || echo "::warning::AZURE_AI_KEY is not set: Ask Daftara answers on the device only."
       # نسخة الويب (آيفون وأي متصفح): makeflow.tech/apps/cashier/app/ — نفس التطبيق، تعمل بلا إنترنت بعد أول فتح
       - name: Web app
         env:
@@ -337,4 +353,8 @@ jobs:
           web=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/app/?v=${{ github.run_number }}")
           echo "download page: $code, code page: $admin, web app: $web"
           [ "$code" = 200 ] && [ "$admin" = 200 ] && [ "$web" = 200 ] || { echo "::error::makeflow.tech/apps/cashier/ is not live ($code / $admin / $web)"; exit 1; }
+          ai=$(curl -s "https://makeflow.tech/apps/cashier/ai/?v=${{ github.run_number }}" || true)
+          echo "ask daftara proxy: $ai"
+          cfgpub=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/ai/config.php")
+          [ "$cfgpub" = 200 ] && [ -n "$(curl -s https://makeflow.tech/apps/cashier/ai/config.php)" ] && { echo "::error::ai/config.php is readable from outside"; exit 1; } || true
           echo "::notice::https://makeflow.tech/apps/cashier/ updated"

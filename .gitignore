@@ -9,3 +9,5 @@ desktop/www/
 desktop/dist/
 desktop/desktop-screenshot.png
 www-web/
+site/ai/config.php
+site/ai/data/

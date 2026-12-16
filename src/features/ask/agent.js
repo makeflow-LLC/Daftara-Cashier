@@ -1,0 +1,105 @@
+// «اسأل دفترة» الذكي: محادثة مع النموذج عبر وسيط MakeFlow (site/ai/index.php)، والأدوات تُنفَّذ هنا.
+// يبدأ بالنموذج السريع الرخيص (fast)، ويعيد السؤال من أوله على النموذج الأقوى (smart) حين يتعثر:
+// طلب التحويل بنفسه، أو لم يجد صنفًا، أو أخطأ في الأدوات، أو طالت الجولات (domain/assistant.js).
+import { AI_URL, MAX_ROUNDS, startTier, escalateReason, textOf, callsOf, contextText } from '../../domain/assistant.js';
+import { CURRENCIES } from '../../domain/currency.js';
+import { app } from '../../core/app.js';
+import { createTools } from './tools.js';
+
+export const AI_KEY = 'ask:ai'; // meta: false = المستخدم أوقف المساعد الذكي
+let status = null; // { on, at }
+
+/** هل الوسيط يعمل؟ (يُسأل مرة كل 10 دقائق) */
+export async function aiAvailable({ force = false } = {}) {
+  if ((await app.meta.get(AI_KEY)) === false) return false;
+  if (globalThis.navigator && navigator.onLine === false) return false;
+  if (!force && status && Date.now() - status.at < 600000) return status.on;
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(AI_URL, { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t);
+    const j = await r.json();
+    status = { on: !!(j && j.ok && j.on), at: Date.now() };
+  } catch { status = { on: false, at: Date.now() }; }
+  return status.on;
+}
+
+async function call(tier, input, context) {
+  const code = await app.meta.get('license:code');
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const res = await fetch(AI_URL, {
+      method: 'POST', signal: ctl.signal,
+      // text/plain: بلا طلب OPTIONS مسبق، كما في وسيط الدفع
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ tier, input, context, device: app.license?.device || '', code: code || '' }),
+    });
+    const j = await res.json().catch(() => null);
+    if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || 'network' });
+    return j;
+  } catch (e) {
+    if (e.code) throw e;
+    throw Object.assign(new Error('network'), { code: 'network' });
+  } finally { clearTimeout(t); }
+}
+
+const ERRORS = {
+  'daily limit': 'وصلت حد الأسئلة لليوم — أكمل غدًا، أو اسأل بالأسئلة المعتادة.',
+  busy: 'المساعد مشغول الآن — حاول بعد قليل.',
+  network: 'تعذّر الاتصال بالمساعد — تأكد من الإنترنت.',
+};
+export const errorText = (code) => ERRORS[code] || 'المساعد غير متاح الآن — حاول بعد قليل.';
+
+/**
+ * يسأل المساعد. past: آخر أسئلة وأجوبة [{ q, text }] لمتابعة الحديث («وأم محمد؟»).
+ * يرجع { text, drafts, tier, escalated }.
+ */
+export async function ask(question, { past = [], now = new Date(), onStage = () => {} } = {}) {
+  const code = app.shop?.base_currency || 'ILS';
+  const context = contextText({
+    now, shop: app.shop?.name || '', currency: `${CURRENCIES[code]?.name || code} (${CURRENCIES[code]?.symbol || code})`,
+    role: !app.staff || app.user?.owner ? 'owner' : 'staff', can: (p) => app.can(p),
+  });
+  const start = [
+    ...past.slice(-3).flatMap((x) => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.text }]),
+    { role: 'user', content: question },
+  ];
+
+  async function run(tier) {
+    const ctx = { now, drafts: [] };
+    const tools = createTools(ctx);
+    const input = [...start];
+    const stats = { escalate: false, toolErrors: 0, emptySearch: 0, rounds: 0, badArgs: false };
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      stats.rounds = round + 1;
+      const r = await call(tier, input, context);
+      const out = r.output || [];
+      // كل ما رجع (ومنه التفكير المشفّر) يعود كما هو في الجولة التالية
+      input.push(...out.filter((o) => o.type !== 'message' || (o.content || []).length));
+      const calls = callsOf(out);
+      if (!calls.length) return { text: textOf(out), drafts: ctx.drafts, tier };
+      for (const c of calls) {
+        let result;
+        if (c.name === 'escalate') { stats.escalate = true; result = { ok: true }; }
+        else if (c.bad) { stats.badArgs = true; result = { error: 'وسائط غير مفهومة' }; }
+        else {
+          onStage(c.name);
+          result = await tools.run(c.name, c.args);
+          if (result && result.error) stats.toolErrors++;
+          if (c.name === 'find_products' && result && Array.isArray(result.products) && !result.products.length) stats.emptySearch++;
+        }
+        input.push({ type: 'function_call_output', call_id: c.id, output: JSON.stringify(result) });
+      }
+      if (tier === 'fast') {
+        const why = escalateReason(stats);
+        if (why) return { escalate: why };
+      }
+    }
+    return tier === 'fast' ? { escalate: 'rounds' } : { text: 'الطلب أطول مما أستطيع الآن — قسّمه لطلبات أقصر.', drafts: ctx.drafts, tier };
+  }
+
+  const first = startTier(question);
+  let r = await run(first);
+  let escalated = false;
+  if (r.escalate) { escalated = true; onStage('smart'); r = await run('smart'); }
+  return { text: r.text || (r.drafts?.length ? 'جهّزت لك المسودة — راجعها واضغط «تأكيد».' : 'لم أفهم الطلب — أعد صياغته.'), drafts: r.drafts || [], tier: r.tier, escalated };
+}
