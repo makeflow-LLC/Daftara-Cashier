@@ -41,6 +41,11 @@ public class SpeechPlugin extends Plugin {
     private Intent liveIntent;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private static final long MAX_MS = 120000;
+    // بعد آخر كلمة مسموعة: 3 ثوانٍ سكوت تنهي الاستماع وترسل (المقطع الجاري يُضاف لما جُمع)
+    private static final long QUIET_MS = 3000;
+    private String current = "";
+    private final Runnable quiet = () -> { if (live != null) finish(joined(current), null); };
+    private void armQuiet() { handler.removeCallbacks(quiet); handler.postDelayed(quiet, QUIET_MS); }
 
     private Intent intent(PluginCall call) {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -112,6 +117,7 @@ public class SpeechPlugin extends Plugin {
                 release(true);
                 live = call;
                 heard.setLength(0);
+                current = "";
                 stopAsked = false;
                 continuous = Boolean.TRUE.equals(call.getBoolean("continuous", false));
                 startedAt = System.currentTimeMillis();
@@ -168,6 +174,8 @@ public class SpeechPlugin extends Plugin {
         if (!continuous || stopAsked || System.currentTimeMillis() - startedAt > MAX_MS || recognizer == null) { finish(total, heard.length() == 0 ? all : null); return; }
         heard.setLength(0);
         heard.append(total);
+        current = "";
+        if (total.length() > 0) armQuiet();
         restarting = true;
         handler.postDelayed(() -> {
             restarting = false;
@@ -230,7 +238,7 @@ public class SpeechPlugin extends Plugin {
 
     private class Listener implements RecognitionListener {
         @Override public void onReadyForSpeech(Bundle params) { state("ready"); }
-        @Override public void onBeginningOfSpeech() { retries = 0; state("speaking"); }
+        @Override public void onBeginningOfSpeech() { retries = 0; if (continuous) handler.removeCallbacks(quiet); state("speaking"); }
         @Override public void onEndOfSpeech() { state("processing"); }
         @Override public void onBufferReceived(byte[] buffer) { }
         @Override public void onEvent(int eventType, Bundle params) { }
@@ -247,6 +255,8 @@ public class SpeechPlugin extends Plugin {
         @Override public void onPartialResults(Bundle partial) {
             String t = first(partial);
             if (t.isEmpty()) return;
+            current = t;
+            if (continuous) armQuiet();
             JSObject r = new JSObject();
             r.put("text", joined(t));
             notifyListeners("partial", r);

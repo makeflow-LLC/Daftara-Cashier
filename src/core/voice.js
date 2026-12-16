@@ -93,7 +93,7 @@ export async function listen({ prompt = 'تكلّم الآن…', onPartial = ()
     r.onresult = (e) => {
       text = Array.from(e.results || []).map((x) => x[0]?.transcript || '').join(' ').trim();
       onPartial(text);
-      hush(3500);
+      hush(3000);
     };
     r.onerror = (e) => (e.error === 'no-speech' || e.error === 'aborted' ? resolve('') : reject(err(e.error === 'not-allowed' ? 'denied' : e.error === 'network' ? 'network' : 'unavailable')));
     r.onend = () => { clearTimeout(quiet); stopCurrent = null; resolve(text.trim()); };
