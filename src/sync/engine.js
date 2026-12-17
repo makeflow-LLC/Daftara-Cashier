@@ -52,6 +52,16 @@ export function rejectionInfo(error) {
   return { status, code, message: message.trim() };
 }
 
+/**
+ * محل جديد يبقى على الجهاز حتى يُستعمل فعلًا: أول فاتورة بيع أو 3 أصناف. من يفتح التطبيق ليتفرج
+ * (أو فاحص آلي يكتب «input text») لا يصير محلًا على الخادم ولا في لوحة الإدارة.
+ * الحساب والاشتراك وكتالوج واتساب و«زامن الآن» ترفعه فورًا (run({ force: true })).
+ */
+export const UPLOAD_AFTER_PRODUCTS = 3;
+export function worthUploading({ sales = 0, products = 0 } = {}) {
+  return sales > 0 || products >= UPLOAD_AFTER_PRODUCTS;
+}
+
 export function createSyncEngine({ db, api, getContext, emit = () => {}, now = () => new Date().toISOString(), gate = null }) {
   let running = null;
   let status = { state: 'idle', pending: 0, lastSyncAt: null, error: null };
@@ -78,8 +88,12 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     const reg = await meta.get('remote');
     if (reg && reg.shopId === ctx.shopId && reg.deviceId === ctx.deviceId) return reg;
     const shop = await db.shops.get(ctx.shopId);
+    // ما بقي من التجربة على الجهاز (المحل قد يُرفع بعد أيام من إنشائه): الخادم لا يعطي أكثر منه
+    const ends = Date.parse(shop?.settings?.trialEndsAt);
+    const left = Number.isFinite(ends) ? Math.max(1, Math.ceil((ends - Date.parse(now())) / 86400000)) : undefined;
     await api.rest.rpc('cashier_create_shop', {
       p_id: ctx.shopId, p_name: shop?.name || 'محل', p_type: shop?.shop_type || 'other', p_currency: shop?.base_currency || 'ILS',
+      ...(left !== undefined && left < 30 ? { p_trial_days: left } : {}),
     });
     const prefix = await api.rest.rpc('cashier_register_device', {
       p_shop: ctx.shopId, p_device: ctx.deviceId, p_name: ctx.deviceName || null, p_preferred: ctx.prefix || null,
@@ -300,10 +314,27 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: productId, qty: w.qty, avgCost: w.avgCost });
   }
 
+  /** محل أُنشئ على هذا الجهاز ولم يُرفع بعد، ولم يُستعمل فعلًا: يبقى على الجهاز (worthUploading). */
+  async function staysLocal(ctx) {
+    const reg = await meta.get('remote');
+    if (reg && reg.shopId === ctx.shopId) return false;
+    const shop = await db.shops.get(ctx.shopId);
+    if (!shop || !shop.settings || shop.settings.createdOnDevice !== ctx.deviceId) return false;
+    const [sales, products] = await Promise.all([
+      db.invoices.where('type').equals('sale').count(),
+      db.products.filter((p) => !p.deleted).count(),
+    ]);
+    return !worthUploading({ sales, products });
+  }
+
   // ---------- الدورة الكاملة ----------
-  async function runOnce() {
+  async function runOnce({ force = false } = {}) {
     const ctx = getContext();
     if (!ctx || !ctx.shopId) return { skipped: 'no-shop' };
+    if (!force && await staysLocal(ctx)) {
+      setStatus({ state: 'local', pending: await db.outbox.count(), error: null });
+      return { skipped: 'local' };
+    }
     setStatus({ state: 'syncing', error: null });
     try {
       await ensureSession();
@@ -327,9 +358,13 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
   }
 
   return {
-    /** مزامنة واحدة؛ إن كانت جارية يرجع نفس الوعد (لا مزامنتان معًا). */
-    run() {
-      if (!running) running = runOnce().finally(() => { running = null; });
+    /**
+     * مزامنة واحدة؛ إن كانت جارية يرجع نفس الوعد (لا مزامنتان معًا).
+     * force: يرفع المحل الجديد ولو لم يُستعمل بعد (حساب، اشتراك، كتالوج، «زامن الآن»).
+     */
+    run({ force = false } = {}) {
+      if (running) return force ? running.then(() => this.run({ force })) : running;
+      running = runOnce({ force }).finally(() => { running = null; });
       return running;
     },
     get status() { return status; },

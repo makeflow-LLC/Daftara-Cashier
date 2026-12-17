@@ -168,7 +168,7 @@ export const app = {
     await app.license.init();
     app.pay = createPay({ meta: app.meta, license: app.license, flavor: app.info.flavor, shopName: () => app.shop?.name || '' });
     // دفعة جوال باي بدأت ولم تُعرف نهايتها قبل إغلاق التطبيق: تُطبَّق الآن إن كانت دُفعت
-    app.pay.resume().then((r) => { if (r && r.status === 'paid' && (r.activated || r.online)) { bus.emit('toast', ['تم الدفع وتفعيل الاشتراك ✓', { kind: 'ok', ms: 5000 }]); if (config.syncEnabled) app.sync?.run(); } }).catch(() => {});
+    app.pay.resume().then((r) => { if (r && r.status === 'paid' && (r.activated || r.online)) { bus.emit('toast', ['تم الدفع وتفعيل الاشتراك ✓', { kind: 'ok', ms: 5000 }]); if (config.syncEnabled) app.sync?.run({ force: true }); } }).catch(() => {});
     app.startSync();
     app.account = createAccount(app);
     await app.account.init();

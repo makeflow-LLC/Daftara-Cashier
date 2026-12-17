@@ -128,6 +128,7 @@ export function syncBadge() {
   function paint(s) {
     const map = {
       disabled: ['cloudOff', 'على الجهاز', 'muted'],
+      local: ['cloud', 'على الجهاز', 'muted'],
       offline: ['cloudOff', s.pending ? `${s.pending} بانتظار الإنترنت` : 'بلا إنترنت', 'muted'],
       syncing: ['refresh', 'مزامنة…', 'busy'],
       synced: ['cloud', 'محفوظ', 'ok'],

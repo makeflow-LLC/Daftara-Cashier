@@ -411,4 +411,33 @@ select pg_temp.check(public.makeflow_admin_name('سارة'), 'an admin names her
 select pg_temp.check(public.makeflow_admin_audit(1)->>'me' = 'سارة', 'and the panel reads the name back');
 reset role;
 
+-- ===== 0019: محل تجربة فارغ تركه الجهاز لمحل جديد يُعلَّم «استُبدل» (فتخفيه اللوحة)، ولا يُحذف شيء
+\set S5 '''55555555-5555-5555-5555-555555555555'''
+\set S6 '''66666666-6666-6666-6666-666666666666'''
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', false);
+select public.cashier_create_shop(:S5, 'input text', 'other');
+select public.cashier_license_checkin(:S5, 'DEV-CCCC-0005');
+-- أعاد التثبيت: جلسة جديدة ومحل جديد على نفس الجهاز
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c2', false);
+select public.cashier_create_shop(:S6, 'WEAR HOUSE', 'clothes');
+select public.cashier_license_checkin(:S6, 'DEV-CCCC-0005');
+select set_config('request.jwt.claim.sub', :ADM, false);
+create temp view pg_temp.shops as select s->>'id' id, s->>'replaced_by' replaced_by, s->>'sales' sales, s->>'products' products from jsonb_array_elements(public.cashier_admin_data()->'shops') s;
+select pg_temp.check((select replaced_by from pg_temp.shops where id = '55555555-5555-5555-5555-555555555555') = '66666666-6666-6666-6666-666666666666', 'an empty shop left on the device is marked replaced');
+select pg_temp.check((select replaced_by is null from pg_temp.shops where id = '66666666-6666-6666-6666-666666666666'), 'the new shop is not');
+select pg_temp.check((select sales = '0' and products = '0' from pg_temp.shops where id = '55555555-5555-5555-5555-555555555555'), 'the panel gets sales and product counts');
+select pg_temp.check((select sales ~ '^[0-9]+$' and products ~ '^[0-9]+$' from pg_temp.shops where id = '11111111-1111-1111-1111-111111111111'), 'for every shop');
+select pg_temp.check((select replaced_by is null from pg_temp.shops where id = '11111111-1111-1111-1111-111111111111'), 'a shop in use is never marked, even after its device moved on');
+-- الجهاز رجع إلى المحل الأول: يعود ظاهرًا، والذي تركه (فارغ) يُعلَّم
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', false);
+select public.cashier_license_checkin(:S5, 'DEV-CCCC-0005');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.check((select replaced_by is null from pg_temp.shops where id = '55555555-5555-5555-5555-555555555555'), 'a shop its device returns to is shown again');
+select pg_temp.check((select replaced_by from pg_temp.shops where id = '66666666-6666-6666-6666-666666666666') = '55555555-5555-5555-5555-555555555555', 'and the one it left is marked');
+reset role;
+select pg_temp.check((select count(*) from cashier_shops where id in (:S5, :S6)) = 2, 'nothing is deleted');
+select pg_temp.expect_error($q$set role authenticated; select public.cashier_shop_empty('55555555-5555-5555-5555-555555555555')$q$, 'internal check not callable');
+reset role;
+
 \echo ALL SCHEMA TESTS PASSED

@@ -525,6 +525,13 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   then returns `ai_code`, a `ma`/`ya` code signed for the calling device, and the app's `gate()` keeps it
   as the assistant code only (the subscription code is untouched). `cashier_admin_issue` (daftara
   `supabase/admin.sql`) also takes `monthly_ai` / `yearly_ai`.
+- **Empty trial shops (1.33.0):** a shop created on this device (`settings.createdOnDevice`) is not sent to
+  the server until it is used: the first sale invoice or 3 products (`worthUploading` in `sync/engine.js`;
+  status `local`). Account, subscription, WhatsApp catalog and «زامن الآن» call `sync.run({ force: true })`
+  and upload it at once; `p_trial_days` passes only the trial left on the device. Migration 0019: `checkin`
+  keeps the device key's last shop and marks the shop it left `cashier_licenses.replaced_by` when that one is
+  empty (`cashier_shop_empty`: no account, sale, payment or paid plan, one member); `cashier_admin_data`
+  adds `sales`, `products`, `replaced_by`. The panel lists those under «فارغة»; nothing is deleted.
 
 ## Windows (desktop) and releases
 

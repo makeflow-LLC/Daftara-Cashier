@@ -90,7 +90,7 @@ export function createAccount(app) {
       if (bad) throw new AccountError(bad);
       api();
       // المحل يجب أن يكون مسجّلًا على الخادم أولًا (أول مزامنة)
-      const s = await app.sync.run();
+      const s = await app.sync.run({ force: true });
       if (s && s.error) throw friendly(s.error);
       try {
         await app.api.rest.rpc('cashier_account_set', { p_shop: app.ctx.shopId, p_phone: phone, p_password: password });
@@ -124,7 +124,7 @@ export function createAccount(app) {
       }
       // ننزّل بيانات المحل قبل حفظه على الجهاز: إن انقطع الإنترنت لا يبقى الجهاز على محل فارغ
       app.ctx.shopId = r.shop_id;
-      const s = await app.sync.run();
+      const s = await app.sync.run({ force: true });
       const shop = await app.db.shops.get(r.shop_id);
       if ((s && s.error) || !shop) {
         app.ctx.shopId = prev;

@@ -20,7 +20,7 @@ export function renderCatalog(el) {
 
   async function save(patch) {
     await app.updateShopSettings({ catalog: { ...cfgOf(), ...patch } });
-    app.sync.run().catch(() => {}); // يصل الخادم فيظهر في الرابط
+    app.sync.run({ force: true }).catch(() => {}); // يصل الخادم فيظهر في الرابط
   }
 
   function paint() {
