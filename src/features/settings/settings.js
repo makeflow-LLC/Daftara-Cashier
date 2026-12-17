@@ -311,6 +311,7 @@ export function renderSync(el) {
     syncing: ['refresh', 'جارٍ الرفع…', ''],
     synced: ['cloud', 'بياناتك محفوظة على الخادم', ''],
     idle: ['cloud', 'جاهز', ''],
+    local: ['cloud', 'محفوظ على هذا الجهاز', 'يُرفع إلى الخادم وحده مع أول فاتورة بيع. لرفعه الآن اضغط «زامن الآن».'],
     error: ['alert', 'تعذّرت المزامنة', 'سنحاول مجددًا تلقائيًا.'],
   };
   let groups = [];
@@ -353,7 +354,7 @@ export function renderSync(el) {
       ),
       dead ? rejectedBox() : null,
       s.error && s.state === 'error' && !dead ? h('p', { class: 'muted small', dir: 'ltr' }, s.error) : null,
-      s.state !== 'disabled' ? button('زامن الآن', { kind: 'outline', icon: 'refresh', block: true, onclick: () => app.sync.run() }) : null,
+      s.state !== 'disabled' ? button('زامن الآن', { kind: 'outline', icon: 'refresh', block: true, onclick: () => app.sync.run({ force: true }) }) : null,
     ));
   }
   el.append(

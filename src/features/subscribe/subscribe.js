@@ -179,14 +179,14 @@ export function renderSubscribe(el) {
     if (!r.ok) { feedback.error(); toast(r.reason, { kind: 'error' }); return; }
     feedback.ok();
     toast('تم التفعيل ✓ شكرًا لاشتراكك', { kind: 'ok', ms: 4000 });
-    app.sync.run();
+    app.sync.run({ force: true });
     paint();
   }
 
   /** بعد دفعة ناجحة: الكود طُبّق على الجهاز، والمزامنة تجلب حالة الخادم (وتبلّغه بالكود). */
   async function paid(r) {
     stuck = null;
-    if (app.config.syncEnabled) { try { await app.sync.run(); } catch { /* تُعاد وحدها */ } }
+    if (app.config.syncEnabled) { try { await app.sync.run({ force: true }); } catch { /* تُعاد وحدها */ } }
     lic.compute();
     if (r.activated || !lic.state.readOnly && lic.state.status === 'active') { feedback.ok(); toast('تم الدفع وتفعيل الاشتراك ✓ شكرًا لك', { kind: 'ok', ms: 5000 }); }
     else toast('وصلت دفعتك ✓ سيتفعّل الاشتراك مع أول مزامنة — إن لم يتفعّل تواصل مع الدعم الفني', { ms: 8000 });
@@ -200,14 +200,14 @@ export function renderSubscribe(el) {
 
   async function buy() {
     const r = await lic.buyPlay(period);
-    if (r && r.ok && r.active) { feedback.ok(); toast('تم الاشتراك ✓', { kind: 'ok' }); app.sync.run(); paint(); }
+    if (r && r.ok && r.active) { feedback.ok(); toast('تم الاشتراك ✓', { kind: 'ok' }); app.sync.run({ force: true }); paint(); }
     else if (r && r.pending) toast('الدفع قيد المعالجة — سيُفعَّل تلقائيًا عند اكتماله', { ms: 5000 });
     else if (!r || !r.cancelled) { feedback.error(); toast('تعذّر فتح الدفع من Google Play', { kind: 'error' }); }
   }
 
   async function checkNow() {
     if (isPlay) await lic.refreshPlay();
-    if (app.config.syncEnabled) await app.sync.run();
+    if (app.config.syncEnabled) await app.sync.run({ force: true });
     paint();
     toast(lic.state.readOnly ? 'لا يوجد اشتراك فعّال بعد' : 'تم التحديث ✓', { kind: lic.state.readOnly ? 'info' : 'ok' });
   }

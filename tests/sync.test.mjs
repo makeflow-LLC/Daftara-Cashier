@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import Dexie from 'dexie';
 import { createDb } from '../src/core/db.js';
 import { createStore } from '../src/core/store.js';
-import { createSyncEngine, rejectionInfo } from '../src/sync/engine.js';
+import { createSyncEngine, rejectionInfo, worthUploading } from '../src/sync/engine.js';
 import { makeClock } from '../src/domain/merge.js';
 import { uuid } from '../src/core/ids.js';
 import { createFakeServer } from './helpers/fake-server.mjs';
@@ -302,4 +302,55 @@ test('supabase client: when the session cannot be renewed the 401 comes back as 
   const api = createSupabase({ url: 'https://x.test', anonKey: 'anon', fetchImpl, loadSession: async () => stored, saveSession: async (x) => { saved = x; } });
   await assert.rejects(api.rest.select('cashier_products', { select: '*' }), (e) => e instanceof HttpError && e.status === 401);
   assert.equal(saved, 'untouched');
+});
+
+test('a new shop stays on the device until it is used, then uploads by itself', async () => {
+  assert.equal(worthUploading({ sales: 0, products: 2 }), false);
+  assert.equal(worthUploading({ sales: 1, products: 0 }), true);
+  assert.equal(worthUploading({ sales: 0, products: 3 }), true);
+  const server = createFakeServer();
+  const a = device(server, { shopId: uuid() });
+  const trialEndsAt = new Date(Date.now() + 20 * 86400000).toISOString(); // أُنشئ قبل 10 أيام
+  await a.store.put('shops', { id: a.ctx.shopId, name: 'input text', shop_type: 'other', settings: { createdOnDevice: a.ctx.deviceId, trialEndsAt } });
+  const calls = [];
+  const rpc = server.api(a.session).rest.rpc;
+  a.sync = createSyncEngine({ db: a.db, api: { ...server.api(a.session), rest: { ...server.api(a.session).rest, rpc: (fn, x) => { calls.push([fn, x]); return rpc(fn, x); } } }, getContext: () => a.ctx });
+  await a.store.put('products', { name: 'سكر' });
+  await a.store.put('products', { name: 'شاي' });
+  assert.deepEqual(await a.sync.run(), { skipped: 'local' });
+  assert.equal(a.sync.status.state, 'local');
+  assert.equal(server.tables.get('cashier_shops')?.size || 0, 0, 'nothing reaches the server');
+  assert.ok(await a.store.pendingCount() > 0, 'everything waits in the queue');
+  await a.store.put('products', { name: 'رز' });
+  const r = await a.sync.run();
+  assert.ok(!r.skipped && !r.error, 'the third product uploads the shop');
+  assert.equal(server.tables.get('cashier_products').size, 3);
+  assert.equal(await a.store.pendingCount(), 0);
+  const create = calls.find(([fn]) => fn === 'cashier_create_shop')[1];
+  assert.equal(create.p_trial_days, 20, 'the server gives only the trial left on the device');
+});
+
+test('account, subscription and “sync now” upload an unused shop right away', async () => {
+  const server = createFakeServer();
+  const a = device(server, { shopId: uuid() });
+  await a.store.put('shops', { id: a.ctx.shopId, name: 'WEAR HOUSE', shop_type: 'clothes', settings: { createdOnDevice: a.ctx.deviceId } });
+  assert.deepEqual(await a.sync.run(), { skipped: 'local' });
+  const slow = a.sync.run();                     // مزامنة عادية جارية…
+  const forced = a.sync.run({ force: true });    // …و«زامن الآن» لا يكتفي بنتيجتها
+  assert.deepEqual(await slow, { skipped: 'local' });
+  const r = await forced;
+  assert.ok(!r.skipped && !r.error);
+  assert.ok(server.tables.get('cashier_shops').has(a.ctx.shopId));
+  // بعد رفعه مرة يبقى يتزامن كالمعتاد
+  const again = await a.sync.run();
+  assert.ok(!again.skipped && !again.error);
+});
+
+test('a shop from the server (sign-in, second device) or from an older version is never held back', async () => {
+  const server = createFakeServer();
+  const a = device(server, { shopId: uuid() });
+  await a.store.put('shops', { id: a.ctx.shopId, name: 'قديم', shop_type: 'grocery', settings: { createdOnDevice: 'another-device' } });
+  const r = await a.sync.run();
+  assert.ok(!r.skipped && !r.error);
+  assert.ok(server.tables.get('cashier_shops').has(a.ctx.shopId));
 });
