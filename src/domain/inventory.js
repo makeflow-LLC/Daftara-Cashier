@@ -1,7 +1,7 @@
 // منطق المخزون النقي: فاتورة الشراء، التنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)، الجرد، ورسالة طلب البضاعة.
 import { sum, divRound, assertInt, cappedReturn } from './money.js';
 import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
-import { signedQty, stockLevel, stockValue } from './stock.js';
+import { signedQty, stockLevel, stockValue, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS, DEAD_STOCK_DAYS } from './features.js';
 import { netOfTax, taxShare, taxOn } from './tax.js';
@@ -155,6 +155,69 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
     direction: 'in', method_id: env.cashMethodId ?? null, method_kind: 'cash', amount: cash, created_at: env.now,
   }] : [];
   return { invoice, lines, movements, supplierEntries, payments, total, credit: refund === 'credit' ? total : 0, cash };
+}
+
+// ---------- إلغاء فاتورة الشراء ----------
+// الفاتورة المحفوظة لا تُعدَّل. الخطأ الكامل (تاجر خطأ، أسعار خطأ) يُصحَّح بإلغائها ثم إدخالها من جديد:
+// لا شيء يُمحى — الفاتورة تصير status = void (تخرج من التقارير والدفاتر)، وتُضاف حركات عكسية:
+// البضاعة تخرج من حيث دخلت ومتوسط التكلفة يعود كما كان، وما دُفع نقدًا يرجع للدرج، وقيدها في كشف التاجر يُلغى.
+
+/** المجموع بالوحدة الأساسية لكل صنف في سطور فاتورة: Map(product_id → qty). */
+export function purchaseNeeds(lines) {
+  const need = new Map();
+  for (const l of lines) if (l.product_id) need.set(l.product_id, (need.get(l.product_id) || 0) + packToBase(l.qty, l.unit_factor));
+  return need;
+}
+
+/**
+ * سبب يمنع إلغاء فاتورة الشراء، أو null. returns: مرتجعاتها القائمة. stockOf(product_id): الموجود الآن في مكان دخولها.
+ * ما بِيع لا يخرج: إن نقص الموجود عما دخل بالفاتورة، يُعاد الموجود بـ «مرتجع للتاجر» بدل الإلغاء.
+ */
+export function purchaseVoidProblem(invoice, lines = [], returns = [], stockOf = null) {
+  if (!invoice || invoice.deleted) return 'الفاتورة غير موجودة';
+  if (invoice.type !== 'purchase') return 'الإلغاء هنا لفواتير الشراء فقط';
+  if (invoice.status === 'void') return 'هذه الفاتورة ملغاة من قبل';
+  if (returns.length) return 'أُعيدت بضاعة من هذه الفاتورة — أعِد الباقي من «مرتجع للتاجر» بدل الإلغاء';
+  if (stockOf) {
+    for (const [pid, qty] of purchaseNeeds(lines)) {
+      if (qty > stockOf(pid)) {
+        const name = (lines.find((l) => l.product_id === pid) || {}).name || 'صنف';
+        return `«${name}»: بِيع منه بعد الشراء والموجود أقل مما دخل بالفاتورة — أعِد الموجود من «مرتجع للتاجر» بدل الإلغاء`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * الحركات العكسية لإلغاء فاتورة شراء (نقي). data: { invoice, lines, payments, entries } كما حُفظت.
+ * env: { newId, now, cashSessionId }. يرجع { movements, payments, supplierEntries, refund: ما يرجع للدرج, debt: ما نزل مما عليك للتاجر }.
+ */
+export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] }, env) {
+  const note = `إلغاء ${invoice.number}`;
+  const movements = lines.filter((l) => l.product_id).map((l) => ({
+    id: env.newId(), product_id: l.product_id, branch_id: invoice.branch_id || null, type: 'purchase_return',
+    qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)), unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor),
+    ref_type: PURCHASE_VOID, ref_id: invoice.id, note, created_at: env.now,
+  }));
+  const paidBack = new Map();
+  const back = payments.filter((p) => p.invoice_id === invoice.id && p.direction === 'out' && p.amount > 0).map((p) => {
+    const id = env.newId();
+    paidBack.set(p.id, id);
+    return {
+      id, invoice_id: invoice.id, supplier_id: p.supplier_id ?? null, cash_session_id: p.method_kind === 'cash' ? env.cashSessionId ?? null : null,
+      direction: 'in', method_id: p.method_id ?? null, method_kind: p.method_kind, amount: p.amount, note, created_at: env.now,
+    };
+  });
+  const supplierEntries = entries.filter((e) => e.invoice_id === invoice.id && !String(e.note || '').startsWith('void:') && e.amount !== 0).map((e) => ({
+    id: env.newId(), supplier_id: e.supplier_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
+    payment_id: e.payment_id ? paidBack.get(e.payment_id) || null : null, note: `void:${e.id}`, created_at: env.now,
+  }));
+  return {
+    movements, payments: back, supplierEntries,
+    refund: sum(back.filter((p) => p.method_kind === 'cash'), (p) => p.amount),
+    debt: sum(supplierEntries, (e) => -e.amount),
+  };
 }
 
 // ---------- النقل بين المخزن والمحل ----------
