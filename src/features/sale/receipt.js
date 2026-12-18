@@ -1,10 +1,11 @@
 // الفاتورة كما يراها الزبون: تظهر مباشرة بعد كل بيع، وتُفتح من سجل الفواتير وكشوف الحساب.
 // لا تكلفة ولا ربح هنا أبدًا (الشاشة قد يراها الزبون). تحتها: «أرسل واتساب» بضغطة (اختياري)، ثم الزر الرئيسي.
 // ومن سجل الفواتير وكشف الزبون (manage): «عدّل الفاتورة» و«ألغِ الفاتورة» لمن له الصلاحية.
+// فاتورة الشراء لا تُعدَّل: «مرتجع للتاجر» لجزء من البضاعة، و«ألغِ الفاتورة» (بسبب) للخطأ الكامل ثم تُدخل من جديد.
 import { h, num } from '../../ui/dom.js';
 import { isWide } from '../../ui/wide.js';
 import { icon } from '../../ui/icons.js';
-import { button } from '../../ui/components.js';
+import { button, input, field } from '../../ui/components.js';
 import { openSheet } from '../../ui/overlay.js';
 import { loadInvoiceData } from '../invoices/render.js';
 import { sendInvoice, moreShareOptions } from '../invoices/share.js';
@@ -90,6 +91,46 @@ export async function confirmVoid(invoiceId, onDone = null) {
 }
 
 /**
+ * إلغاء فاتورة شراء: الفاتورة المحفوظة لا تُعدَّل، والخطأ الكامل يُصحَّح بإلغائها ثم إدخالها من جديد.
+ * السبب إلزامي ويبقى مع الفاتورة الملغاة (من ألغاها ومتى ولماذا).
+ */
+export async function confirmPurchaseVoid(invoiceId, onDone = null) {
+  const pv = await app.inventory.purchaseVoidPreview(invoiceId);
+  if (pv.problem) { feedback.error(); toast(pv.problem, { kind: 'error', ms: 6000 }); return; }
+  const inv = pv.invoice;
+  const cur = inv.currency;
+  const who = pv.supplier ? pv.supplier.name : 'التاجر';
+  const reason = input({ maxlength: 200, placeholder: 'مثال: التاجر خطأ، أو الأسعار خطأ' });
+  let busy = false;
+  openSheet((close) => h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      if (!reason.value.trim()) { feedback.error(); toast('اكتب سبب الإلغاء', { kind: 'error' }); reason.focus(); return; }
+      busy = true;
+      try {
+        const r = await app.inventory.voidPurchase(invoiceId, reason.value);
+        feedback.ok(); close();
+        toast(`أُلغيت فاتورة الشراء ${inv.number}${r.debt ? ` — نزل مما عليك ${formatMoney(r.debt, cur)}` : ''}${r.refund ? ` — رجع للدرج ${formatMoney(r.refund, cur)}` : ''}`, { kind: 'ok', ms: 5000 });
+        if (onDone) onDone(r);
+      } catch (err) { busy = false; feedback.error(); toast(err.message || 'تعذّر الإلغاء', { kind: 'error', ms: 5000 }); }
+    },
+  },
+    h('p', null, 'ستُلغى فاتورة الشراء ', h('strong', { class: 'num' }, inv.number), ' بمبلغ ', h('strong', null, num(formatMoney(inv.total, cur))), ':'),
+    h('ul', { class: 'feature-list' },
+      pv.lines.some((l) => l.product_id) ? h('li', null, 'تخرج بضاعتها من المخزون وتعود تكلفة الأصناف كما كانت قبلها') : null,
+      pv.debt ? h('li', null, `ينزل مما عليك لـ ${who} `, num(formatMoney(pv.debt, cur))) : null,
+      pv.refund ? h('li', null, 'ما دفعته نقدًا ', num(formatMoney(pv.refund, cur)), ' يرجع إلى الدرج') : null,
+      h('li', null, 'تخرج من المشتريات والتقارير، وتبقى محفوظة في «الملغاة» برقمها وسبب إلغائها')),
+    h('p', { class: 'muted small' }, 'لتصحيحها: ألغِها ثم أدخل الفاتورة الصحيحة من «شراء بضاعة». ولإعادة جزء من البضاعة استعمل «مرتجع للتاجر».'),
+    field('سبب الإلغاء', reason),
+    h('button', { class: 'btn btn-danger btn-block btn-lg', type: 'submit' }, icon('trash', 22), h('span', null, 'نعم، ألغِ فاتورة الشراء')),
+    button('لا، أبقِها', { kind: 'text', block: true, onclick: close }),
+  ), { title: 'إلغاء فاتورة الشراء' });
+  setTimeout(() => reason.focus(), 150);
+}
+
+/**
  * يعرض الفاتورة في ورقة: إرسال واتساب (اختياري) والزر الرئيسي للمتابعة.
  * manage: يُظهر «عدّل» و«ألغِ» لفاتورة بيع قائمة (صلاحية invoices). onChanged: بعد إلغائها (لتُحدَّث الشاشة تحتها).
  */
@@ -99,7 +140,7 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
   // الملغاة: من ألغاها أو عدّلها ومتى (يراه صاحب المحل)
   const info = invoice.status === 'void' ? await app.sales.voidInfo(invoiceId) : null;
   const infoLine = invoice.status !== 'void' ? null : h('p', { class: 'muted small rc-void-info' },
-    info ? [info.action === 'invoice_edit' ? 'عُدّلت' : 'أُلغيت', ' ', num(dateTimeText(info.created_at)), app.staff ? ` — ${staffName(app.staff, info.user_id)}` : ''] : 'ملغاة',
+    info ? [info.action === 'invoice_edit' ? 'عُدّلت' : 'أُلغيت', ' ', num(dateTimeText(info.created_at)), app.staff ? ` — ${staffName(app.staff, info.user_id)}` : '', info.data?.reason ? ` — السبب: ${info.data.reason}` : ''] : 'ملغاة',
     ' · لا تدخل في التقارير');
   // فاتورة قديمة أُدخلت لاحقًا من دفتر سابق: متى أُدخلت ومن أدخلها
   const back = invoice.type === 'sale' && invoice.status !== 'void' ? await app.sales.backdated(invoiceId) : null;
@@ -131,7 +172,9 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
         h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'خيارات الإرسال', onclick: () => moreShareOptions(invoiceId) }, icon('more', 22))),
       done(close),
       planBtn(close),
-      invoice.type === 'purchase' && invoice.status !== 'void' && app.can('purchases') ? button('أعِد بضاعة للتاجر (مرتجع)', { kind: 'outline', block: true, icon: 'undo', onclick: () => { close(); navigate(`/inventory/purchase-return?id=${invoiceId}`); } }) : null,
+      invoice.type === 'purchase' && invoice.status !== 'void' && app.can('purchases') ? h('div', { class: 'rc-manage' },
+        button('مرتجع للتاجر', { kind: 'outline', icon: 'undo', onclick: () => { close(); navigate(`/inventory/purchase-return?id=${invoiceId}`); } }),
+        app.can('invoices') ? h('button', { class: 'btn btn-outline btn-danger-text', type: 'button', onclick: () => { close(); confirmPurchaseVoid(invoiceId, onChanged); } }, icon('trash', 22), h('span', null, 'ألغِ الفاتورة')) : null) : null,
       canManage ? h('div', { class: 'rc-manage' },
         button('عدّل الفاتورة', { kind: 'outline', icon: 'edit', onclick: () => { close(); navigate(`/sale?edit=${invoiceId}`); } }),
         h('button', { class: 'btn btn-outline btn-danger-text', type: 'button', onclick: () => { close(); confirmVoid(invoiceId, onChanged); } }, icon('trash', 22), h('span', null, 'ألغِ الفاتورة'))) : null),

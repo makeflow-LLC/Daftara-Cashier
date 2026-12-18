@@ -24,6 +24,12 @@ export const MOVEMENT_TYPES = Object.freeze({
 const COSTED_INFLOWS = new Set(['opening', 'purchase', 'transfer_in', 'adjustment']);
 
 /**
+ * حركة إلغاء فاتورة شراء (ref_type): بضاعتها تخرج بتكلفة شرائها، ومتوسط التكلفة يعود كأنها لم تدخل أصلًا.
+ * (المرتجع العادي لا يغيّر المتوسط؛ الإلغاء يمحو أثر سعر خاطئ دخل المتوسط.)
+ */
+export const PURCHASE_VOID = 'purchase_void';
+
+/**
  * يضبط إشارة الكمية حسب النوع: البيع دائمًا سالب، الشراء دائمًا موجب، والتسوية كما هي.
  * qtyMilli بالوحدة الأساسية وبالألف.
  */
@@ -56,6 +62,9 @@ export function applyMovement(state, m) {
   if (qty > 0 && COSTED_INFLOWS.has(m.type) && Number.isSafeInteger(m.unit_cost) && (m.type !== 'adjustment' || m.unit_cost > 0)) {
     if (q <= 0) avgCost = m.unit_cost;
     else avgCost = divRound(q * avgCost + qty * m.unit_cost, q + qty);
+  } else if (qty < 0 && m.ref_type === PURCHASE_VOID && Number.isSafeInteger(m.unit_cost) && m.unit_cost > 0 && q > 0 && q + qty > 0) {
+    const back = divRound(q * avgCost + qty * m.unit_cost, q + qty);
+    if (back > 0) avgCost = back;
   }
   return { qty: q + qty, avgCost };
 }

@@ -1,6 +1,6 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
-import { buildPurchase, buildPurchaseReturn, purchaseReturnable, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
+import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
 import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, VOID_PREFIX } from '../../domain/ledger.js';
 import { signedQty, knownCost, stockValue } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
@@ -59,6 +59,31 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       }
     }
     return w.append('supplier_entries', { supplier_id: entry.supplier_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}` });
+  }
+
+  /** فاتورة الشراء وكل ما كُتب معها، وسبب يمنع إلغاءها (أو null). */
+  async function voidData(invoiceId) {
+    const invoice = await db.invoices.get(invoiceId);
+    if (!invoice || invoice.deleted) return { problem: 'الفاتورة غير موجودة', invoice: null, lines: [], supplier: null };
+    const [lines, payments, entries, returns] = await Promise.all([
+      db.invoice_lines.where('invoice_id').equals(invoiceId).toArray(),
+      db.payments.where('invoice_id').equals(invoiceId).toArray(),
+      invoice.supplier_id ? db.supplier_entries.where('supplier_id').equals(invoice.supplier_id).toArray() : [],
+      db.invoices.where('type').equals('purchase_return').toArray(),
+    ]);
+    lines.sort((a, b) => (a.position || 0) - (b.position || 0));
+    const stock = new Map();
+    for (const l of lines) {
+      if (!l.product_id || stock.has(l.product_id)) continue;
+      const s = invoice.branch_id ? await db.wh_stock.get([invoice.branch_id, l.product_id]) : await db.stock.get(l.product_id);
+      stock.set(l.product_id, s ? Math.max(0, s.qty) : 0);
+    }
+    const live = returns.filter((r) => r.original_invoice_id === invoiceId && !r.deleted && r.status !== 'void');
+    return {
+      invoice, lines, payments, entries: entries.filter((e) => e.invoice_id === invoiceId),
+      supplier: invoice.supplier_id ? await db.suppliers.get(invoice.supplier_id) : null,
+      problem: purchaseVoidProblem(invoice, lines, live, (pid) => stock.get(pid) || 0),
+    };
   }
 
   const repo = {
@@ -136,6 +161,47 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
           return { invoice: r.invoice, total: r.total, credit: r.credit, cash: r.cash };
         });
       } catch (e) { throw e.errors ? e : invalid({ qty: e.message }); }
+    },
+
+    // ---------- إلغاء فاتورة الشراء ----------
+    /** ما يُعرض قبل الإلغاء: { problem (سبب المنع أو null), invoice, lines, supplier, refund, debt }. */
+    async purchaseVoidPreview(invoiceId) {
+      const d = await voidData(invoiceId);
+      if (d.problem) return { problem: d.problem, invoice: d.invoice, lines: d.lines, supplier: d.supplier, refund: 0, debt: 0 };
+      const v = buildPurchaseVoid(d, { newId: uuid, now: clock(), cashSessionId: null });
+      return { problem: null, invoice: d.invoice, lines: d.lines, supplier: d.supplier, refund: v.refund, debt: v.debt };
+    },
+    /**
+     * يلغي فاتورة شراء (لا تُحذف ولا تُعدَّل): البضاعة تخرج ومتوسط التكلفة يعود، ما دُفع نقدًا يرجع للدرج،
+     * وقيدها في كشف التاجر يُلغى. reason إلزامي ويُحفظ مع من ألغى ومتى في سجل العمليات. يرجع { invoice, refund, debt }.
+     */
+    async voidPurchase(invoiceId, reason) {
+      const why = String(reason || '').trim();
+      if (!why) throw invalid({ reason: 'اكتب سبب الإلغاء' });
+      const d = await voidData(invoiceId);
+      if (d.problem) throw invalid({ invoice: d.problem });
+      const cashSessionId = await openSessionId();
+      return store.write(async (w) => {
+        const now = clock();
+        const v = buildPurchaseVoid(d, { newId: uuid, now, cashSessionId });
+        for (const m of v.movements) await w.append('movements', m);
+        for (const p of v.payments) await w.append('payments', p);
+        for (const e of v.supplierEntries) await w.append('supplier_entries', e);
+        // تكلفة الصنف تعود إلى متوسطه بعد خروج بضاعة الفاتورة
+        for (const pid of new Set(v.movements.map((m) => m.product_id))) {
+          const [p, s] = await Promise.all([db.products.get(pid), d.invoice.branch_id ? db.wh_stock.get([d.invoice.branch_id, pid]) : db.stock.get(pid)]);
+          if (p && s && s.avgCost > 0 && s.avgCost !== p.cost_price) {
+            await w.append('price_history', { product_id: pid, old_sell: p.sell_price, new_sell: p.sell_price, old_cost: p.cost_price, new_cost: s.avgCost, reason: 'purchase_void' });
+            await w.put('products', { ...p, cost_price: s.avgCost });
+          }
+        }
+        const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
+        await w.append('audit_log', {
+          user_id: w.ctx.userId ?? null, action: 'purchase_void', entity: 'invoice', entity_id: d.invoice.id,
+          data: { number: d.invoice.number, total: d.invoice.total, refund: v.refund, debt: v.debt, reason: why }, created_at: now,
+        });
+        return { invoice, refund: v.refund, debt: v.debt };
+      });
     },
 
     async loadDraft() { return (await db.meta.get('purchase:current'))?.value || null; },
