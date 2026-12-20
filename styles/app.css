@@ -1765,3 +1765,14 @@ select.input{appearance:auto;min-height:48px}
 .mi-foot{position:sticky;bottom:calc(-1 * (var(--space-4) + var(--sab)));z-index:2;margin-top:var(--space-2);padding:var(--space-2) 0 calc(var(--space-4) + var(--sab));margin-bottom:calc(-1 * (var(--space-4) + var(--sab)));background:var(--color-bg)}
 .mi-total{display:flex;align-items:center;justify-content:space-between;margin:0 0 var(--space-2);padding:6px var(--space-3);border-radius:var(--radius-md);background:var(--neutral-200);font-weight:700}
 .mi-total .num{font-size:22px}
+
+/* ---------------- قائمة البحث في شاشة البيع: تصفّح وتصنيفات ---------------- */
+.res-chips{position:sticky;top:0;z-index:1;display:flex;gap:6px;overflow-x:auto;padding:8px;background:var(--color-card);border-bottom:1.5px solid var(--color-divider);scrollbar-width:none}
+.res-chips::-webkit-scrollbar{display:none}
+.res-chips .chip{flex:none;min-height:38px;padding:0 14px;font-size:14.5px}
+.search-results .row.on{background:var(--brand-100)}
+.search-results{max-height:56vh}
+/* تصفيات قائمة الأصناف */
+.chips-scroll.prod-filter{margin-top:calc(-1 * var(--space-1,4px))}
+.prod-filter .chip{min-height:40px;padding:0 14px;font-size:14.5px}
+.prod-filter .chip .num{margin-right:6px;opacity:.7}

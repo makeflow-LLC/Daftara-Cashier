@@ -11,7 +11,7 @@ import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
 import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice, weighedLine, fractionOf } from '../../domain/cart.js';
 import { uuid } from '../../core/ids.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
-import { searchProducts, normalizeBarcode } from '../../domain/product.js';
+import { searchProducts, normalizeBarcode, salesRank } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES, productInBase } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
@@ -499,43 +499,85 @@ export function renderSale(el, params = {}) {
   }
 
   // ---------- البحث ----------
+  // النتائج تظهر من أول حرف، الأكثر مبيعًا أولًا. ضغطة على خانة البحث (أو السهم ↓) تفتح الأصناف كلها
+  // للتصفح بلا كتابة، وشريط التصنيفات فوقها يصفّي — مع البحث أو بدونه.
+  let browse = false;           // القائمة مفتوحة بلا نص بحث
+  let resCat = null;            // تصنيف التصفية في قائمة النتائج
+  let cats = [];                // تصنيفات فيها أصناف
+  let sold = null;              // Map(product_id → مرات بيعه في 60 يومًا) للترتيب
+  let sel = -1;                 // السطر المحدد بالأسهم (الحاسوب)
+  let touchedAt = 0;            // آخر لمسة داخل القائمة: لا تُغلق بخروج المؤشر من الخانة
+  const rank = (p) => (sold ? sold.get(p.id) || 0 : 0);
+  const keep = (e) => e.preventDefault(); // الضغط على شريط التصنيفات لا يُخرج المؤشر من البحث (لوحة المفاتيح تبقى)
+  const closeResults = () => { results.hidden = true; browse = false; sel = -1; };
   function paintResults() {
     const q = search.value.trim();
-    if (!q || !products) { results.hidden = true; return; }
-    const hits = searchProducts(products, q, 8);
+    if (!products || (!q && !browse)) { results.hidden = true; return; }
+    if (resCat && !cats.some((c) => c.id === resCat)) resCat = null;
+    const pool = resCat ? products.filter((p) => p.category_id === resCat) : products;
+    const hits = searchProducts(pool, q, 40, rank);
     results.hidden = false;
-    const pick = (p, pack = null) => { search.value = ''; results.hidden = true; addProduct(p, pack); };
-    // صنف بكرتونة: زرّان واضحان — قطعة أو كرتونة كاملة
-    fill(results, hits.length ? hits.map((p) => (p.pack && Number.isSafeInteger(p.pack.sell_price)
-      ? h('div', { class: 'row pick-row' }, productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)),
-        h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(shownPrice(p), p.currency)),
-        h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
-      : h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(p) },
-        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency))))
+    const pick = (p, pack = null) => { search.value = ''; closeResults(); addProduct(p, pack); };
+    const chip = (id, label) => h('button', { class: `chip ${resCat === id ? 'on' : ''}`, type: 'button', onpointerdown: keep, onmousedown: keep, onclick: () => { resCat = id; sel = -1; paintResults(); search.focus(); } }, label);
+    if (sel >= hits.length) sel = hits.length - 1;
+    fill(results,
+      cats.length > 1 ? h('div', { class: 'res-chips' }, chip(null, 'الكل'), ...cats.map((c) => chip(c.id, c.name))) : null,
+      // صنف بكرتونة: زرّان واضحان — قطعة أو كرتونة كاملة
+      hits.length ? hits.map((p, n) => (p.pack && Number.isSafeInteger(p.pack.sell_price)
+        ? h('div', { class: `row pick-row ${n === sel ? 'on' : ''}`, dataset: { hit: '1' } }, productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)),
+          h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(shownPrice(p), p.currency)),
+          h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
+        : h('button', { class: `row row-tap ${n === sel ? 'on' : ''}`, type: 'button', dataset: { hit: '1' }, onclick: () => pick(p) },
+          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency))))
+        : null,
       // لا صنف بهذا الاسم: يدخل الفاتورة بيدك باسمه (اكتب سعره فقط)
-      : app.can('discount') ? h('button', { class: 'row row-tap manual-hit', type: 'button', onclick: () => { search.value = ''; results.hidden = true; openManualSheet(q); } },
-        h('span', { class: 'row-ic' }, icon('edit', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `أضف «${q}» بيدك`), h('span', { class: 'row-sub' }, 'ليس في أصنافك — اكتب سعره ويدخل الفاتورة')), icon('chevron', 20))
-        : h('div', { class: 'row muted' }, 'لا نتائج'));
+      !hits.length && q && app.can('discount') ? h('button', { class: 'row row-tap manual-hit', type: 'button', onclick: () => { search.value = ''; closeResults(); openManualSheet(q); } },
+        h('span', { class: 'row-ic' }, icon('edit', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `أضف «${q}» بيدك`), h('span', { class: 'row-sub' }, resCat ? 'ليس في هذا التصنيف — اكتب سعره ويدخل الفاتورة' : 'ليس في أصنافك — اكتب سعره ويدخل الفاتورة')), icon('chevron', 20)) : null,
+      !hits.length && !(q && app.can('discount')) ? h('div', { class: 'row muted' }, resCat ? 'لا أصناف في هذا التصنيف' : 'لا نتائج') : null);
+    if (sel >= 0) results.querySelectorAll('[data-hit]')[sel]?.scrollIntoView?.({ block: 'nearest' });
   }
-  search.addEventListener('input', paintResults);
+  results.addEventListener('pointerdown', () => { touchedAt = Date.now(); });
+  search.addEventListener('input', () => { sel = -1; paintResults(); });
+  // ضغطة على الخانة وهي فارغة: الأصناف كلها تحتها للتصفح
+  search.addEventListener('click', () => { if (!search.value.trim() && !browse) { browse = true; paintResults(); } });
   search.addEventListener('keydown', async (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!products) return;
+      e.preventDefault();
+      if (results.hidden) { browse = true; sel = -1; }
+      const n = results.hidden ? 0 : results.querySelectorAll('[data-hit]').length;
+      sel = e.key === 'ArrowDown' ? Math.min(sel + 1, Math.max(n - 1, 0)) : Math.max(sel - 1, -1);
+      paintResults();
+      return;
+    }
     if (e.key !== 'Enter') return;
     e.preventDefault();
+    // سطر محدد بالأسهم: Enter يضيفه
+    const chosen = sel >= 0 && !results.hidden ? results.querySelectorAll('[data-hit]')[sel] : null;
+    if (chosen) { (chosen.matches('button') ? chosen : chosen.querySelector('button')).click(); return; }
     const q = search.value.trim();
     if (!q) return;
-    if (/^\d{4,}$/.test(normalizeBarcode(q))) { search.value = ''; results.hidden = true; return onCode(q); }
-    const hits = products ? searchProducts(products, q, 1) : [];
-    if (hits[0]) { search.value = ''; results.hidden = true; addProduct(hits[0]); }
-    else if (products && app.can('discount')) { search.value = ''; results.hidden = true; openManualSheet(q); }
+    if (/^\d{4,}$/.test(normalizeBarcode(q))) { search.value = ''; closeResults(); return onCode(q); }
+    const pool = resCat && products ? products.filter((p) => p.category_id === resCat) : products;
+    const hits = pool ? searchProducts(pool, q, 1, rank) : [];
+    if (hits[0]) { search.value = ''; closeResults(); addProduct(hits[0]); }
+    else if (products && app.can('discount')) { search.value = ''; closeResults(); openManualSheet(q); }
   });
-  search.addEventListener('blur', () => setTimeout(() => { results.hidden = true; }, 200));
+  search.addEventListener('blur', () => setTimeout(() => { if (Date.now() - touchedAt < 600 && document.activeElement === search) return; if (document.activeElement !== search) closeResults(); }, 250));
   search.addEventListener('focus', paintResults);
 
   async function loadProducts() {
     products = await app.products.list();
     byId = new Map(products.map((p) => [p.id, p]));
+    const used = new Set(products.map((p) => p.category_id).filter(Boolean));
+    cats = used.size ? (await app.products.categories()).filter((c) => used.has(c.id)) : [];
     paintQuick();
     paint();
+    // الأكثر مبيعًا (حركات 60 يومًا) يُحسب مرة عند فتح الشاشة، بعد الرسم
+    if (!sold) {
+      const since = new Date(Date.now() - 60 * 86400000).toISOString();
+      app.db.movements.where('created_at').above(since).toArray().then((ms) => { sold = salesRank(ms); }).catch(() => { sold = new Map(); });
+    }
   }
 
   // أزرار البيع السريع: الأصناف بلا باركود (خبز، أكياس، فلافل…) بضغطة. على الحاسوب والشاشة العريضة
@@ -974,7 +1016,7 @@ export function renderSale(el, params = {}) {
     { key: 'Ctrl+M', label: 'فاتورة يدوية (اكتب الأصناف بيدك)', run: () => openManualSheet() },
     { key: 'F8', label: 'علّق السلة', run: holdCart },
     { key: 'F9', label: 'السلال المعلّقة', run: openHeld },
-    { key: 'Escape', run: () => { if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); } search.focus(); } },
+    { key: 'Escape', run: () => { search.value = ''; closeResults(); search.focus(); } },
   ]);
   const off = bus.on('data', (e) => { if (e.tables.includes('products') || e.tables.includes('movements')) loadProducts(); });
   el.dataset.openMs = String(Math.round(performance.now() - t0));

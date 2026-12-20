@@ -67,34 +67,80 @@ export function normalizeArabic(s) {
     .trim();
 }
 
+/** «السكر» ← «سكر»: البحث لا يفرّق بين الاسم بأل التعريف وبدونها (الكلمة القصيرة تبقى كما هي). */
+const bare = (w) => (w.length > 3 && w.startsWith('ال') ? w.slice(2) : w);
+
 /**
  * يطابق كل كلمة من البحث مع الاسم (بأي ترتيب)، أو الباركود. يرجع درجة (0 = لا تطابق) للترتيب:
- * بداية الاسم أعلى من وسطه.
+ * بداية الاسم أعلى من بداية كلمة فيه، وهذه أعلى من وسط كلمة. يكفي حرف واحد.
+ *   - «سكر» تجد «السكر الأبيض»، و«السكر» تجد «سكر ناعم» (أل التعريف لا تهم).
+ *   - «كوكاكولا» تجد «كوكا كولا» والعكس (المسافات لا تهم إن لم تطابق الكلمات).
  */
 export function matchScore(query, product) {
   const q = normalizeArabic(query);
   if (!q) return 1;
-  if (product.barcode && product.barcode.includes(q.replace(/\s/g, ''))) return 50;
+  const digits = q.replace(/\s/g, '');
+  if (product.barcode && product.barcode.includes(digits)) return 50;
   const name = normalizeArabic(product.name);
-  const words = q.split(' ');
+  const tokens = name.split(' ');
+  const bares = tokens.map(bare);
   let score = 0;
-  for (const w of words) {
-    const i = name.indexOf(w);
-    if (i < 0) return 0;
-    score += i === 0 ? 10 : name[i - 1] === ' ' ? 6 : 2;
+  for (const w of q.split(' ')) {
+    const b = bare(w);
+    let best = 0;
+    if (name.startsWith(w) || bares[0].startsWith(b)) best = 10;
+    else if (tokens.some((t) => t.startsWith(w)) || bares.some((t) => t.startsWith(b))) best = 6;
+    else if (name.includes(w) || name.includes(b)) best = 2;
+    if (!best) { score = 0; break; }
+    score += best;
   }
-  return score;
+  if (score) return score;
+  // لا تطابق بالكلمات: نقارن بلا مسافات («كوكاكولا» / «كوكا كولا»)
+  const flat = name.replace(/ /g, '');
+  const i = digits.length >= 2 ? flat.indexOf(digits) : -1;
+  return i < 0 ? 0 : i === 0 ? 3 : 1;
 }
 
-/** يرتّب ويرشّح قائمة أصناف حسب البحث. */
-export function searchProducts(products, query, limit = Infinity) {
-  if (!normalizeArabic(query)) return products.slice(0, limit);
+/**
+ * يرتّب ويرشّح قائمة أصناف حسب البحث. rank(product) اختياري: رقم أكبر = أولًا عند تساوي الدرجة
+ * (الأكثر مبيعًا)، وبلا نص بحث يرتّب به القائمة كلها.
+ */
+export function searchProducts(products, query, limit = Infinity, rank = null) {
+  const byRank = (a, b) => (rank ? rank(b) - rank(a) : 0) || a.name.localeCompare(b.name, 'ar');
+  if (!normalizeArabic(query)) return (rank ? products.slice().sort(byRank) : products).slice(0, limit);
   return products
     .map((p) => [matchScore(query, p), p])
     .filter(([s]) => s > 0)
-    .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name, 'ar'))
+    .sort((a, b) => b[0] - a[0] || byRank(a[1], b[1]))
     .slice(0, limit)
     .map(([, p]) => p);
+}
+
+// ---------- تصفية القائمة ----------
+/** تصفيات قائمة الأصناف (فوق التصنيف والبحث). test(product, level): level = 'out' | 'low' | null من المخزون. */
+export const PRODUCT_FILTERS = [
+  { id: 'low', label: 'ناقص', test: (p, level) => level === 'low' },
+  { id: 'out', label: 'نفد', test: (p, level) => level === 'out' },
+  { id: 'nobarcode', label: 'بلا باركود', test: (p) => !p.barcode },
+  { id: 'quick', label: 'أزرار البيع', test: (p) => !!p.is_quick },
+  { id: 'nocost', label: 'بلا تكلفة', test: (p) => !(p.cost_price > 0) },
+];
+
+/** يطبّق تصنيفًا وتصفية على القائمة. levelOf(product) يرجع مستوى المخزون. counts: عدد كل تصفية داخل التصنيف. */
+export function filterProducts(products, { category = '', filter = '', levelOf = () => null } = {}) {
+  const inCat = category ? products.filter((p) => p.category_id === category) : products;
+  const counts = {};
+  for (const f of PRODUCT_FILTERS) counts[f.id] = 0;
+  for (const p of inCat) { const lv = levelOf(p); for (const f of PRODUCT_FILTERS) if (f.test(p, lv)) counts[f.id] += 1; }
+  const f = PRODUCT_FILTERS.find((x) => x.id === filter);
+  return { rows: f ? inCat.filter((p) => f.test(p, levelOf(p))) : inCat, counts, total: inCat.length };
+}
+
+/** عدد ما بِيع من كل صنف من حركات المخزون (type = 'sale'): Map(product_id → عدد مرات البيع). للترتيب «الأكثر مبيعًا أولًا». */
+export function salesRank(movements) {
+  const m = new Map();
+  for (const x of movements) if (x.type === 'sale' && x.product_id) m.set(x.product_id, (m.get(x.product_id) || 0) + 1);
+  return m;
 }
 
 // ---------- التحقق ----------

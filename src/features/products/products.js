@@ -1,4 +1,4 @@
-// قائمة الأصناف: بحث فوري بالعربية أو بالباركود، تصفية بالتصنيف، المخزون والسعر، والإضافة السريعة بالمسح.
+// قائمة الأصناف: بحث فوري من أول حرف بالعربية أو بالباركود، تصفية بالتصنيف وبالحالة (ناقص، نفد، بلا باركود…)، المخزون والسعر، والإضافة السريعة بالمسح.
 // تُرسم على دفعات (50 صنفًا) حتى تبقى سريعة مع مئات الأصناف على جوال رخيص.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
@@ -7,7 +7,7 @@ import { isWide } from '../../ui/wide.js';
 import { listenKeyScanner } from '../../ui/keyscan.js';
 import { toast } from '../../ui/overlay.js';
 import { scanOnce } from '../../ui/scanner.js';
-import { searchProducts } from '../../domain/product.js';
+import { searchProducts, filterProducts, PRODUCT_FILTERS } from '../../domain/product.js';
 import { formatQty, unit, splitByPack } from '../../domain/units.js';
 import { stockLevel } from '../../domain/stock.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../../domain/features.js';
@@ -24,11 +24,14 @@ export function renderProducts(el) {
   let cats = [];
   let query = '';
   let cat = '';
+  let flt = '';                 // تصفية فوق التصنيف: ناقص، نفد، بلا باركود…
   let shown = 0;
   let filtered = [];
 
   const search = h('input', { class: 'input', type: 'search', placeholder: 'ابحث بالاسم أو الباركود', autocomplete: 'off', oninput: (e) => { query = e.target.value; apply(); } });
   const chips = h('div', { class: 'chips chips-scroll' });
+  const filters = h('div', { class: 'chips chips-scroll prod-filter' });
+  const levelOf = (p) => stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
   const count = h('div', { class: 'list-count muted small' });
   const list = h('div', { class: 'list' });
   const sentinel = h('div', { class: 'sentinel' });
@@ -43,6 +46,7 @@ export function renderProducts(el) {
         app.can('products') ? button('صنف جديد', { kind: 'outline', icon: 'plus', onclick: () => navigate('/products/edit') }) : null,
       ),
       chips,
+      filters,
       body,
     ),
   );
@@ -61,9 +65,17 @@ export function renderProducts(el) {
       h('button', { class: 'chip chip-ghost', type: 'button', onclick: () => navigate('/settings/categories') }, icon('edit', 16), 'التصنيفات'));
   }
 
+  // التصفيات بعدد أصنافها داخل التصنيف المختار؛ ما عدده صفر لا يظهر (إلا المختارة)
+  function paintFilters(counts) {
+    const shownF = PRODUCT_FILTERS.filter((f) => counts[f.id] > 0 || f.id === flt);
+    filters.hidden = !shownF.length;
+    fill(filters, ...shownF.map((f) => h('button', { class: `chip ${flt === f.id ? 'on' : ''}`, type: 'button', onclick: () => { flt = flt === f.id ? '' : f.id; apply(); } }, f.label, num(String(counts[f.id])))));
+  }
+
   function apply() {
-    const base = cat ? all.filter((p) => p.category_id === cat) : all;
-    filtered = searchProducts(base, query);
+    const fp = filterProducts(all, { category: cat, filter: flt, levelOf });
+    paintFilters(fp.counts);
+    filtered = searchProducts(fp.rows, query);
     shown = 0;
     fill(list);
     if (!all.length) {
@@ -72,7 +84,8 @@ export function renderProducts(el) {
       return;
     }
     if (!filtered.length) {
-      fill(body, emptyState('search', 'لا نتائج', query ? `لا صنف يطابق «${query}»` : 'لا أصناف في هذا التصنيف'));
+      fill(body, emptyState('search', 'لا نتائج', query ? `لا صنف يطابق «${query}»${cat || flt ? ' في هذه التصفية' : ''}` : flt ? 'لا أصناف بهذه التصفية' : 'لا أصناف في هذا التصنيف',
+        cat || flt ? button('اعرض كل الأصناف', { kind: 'outline', onclick: () => { cat = ''; flt = ''; paintChips(); apply(); } }) : null));
       return;
     }
     count.textContent = `${filtered.length} صنف`;
