@@ -10,6 +10,7 @@ import { openFeedback } from '../help/feedback.js';
 import { licenseBanner } from '../subscribe/subscribe.js';
 import { accountBanner, maybeNudgeAccount } from '../account/account.js';
 import { reminderBanner } from '../customers/remind.js';
+import { backupBanner } from '../tools/export.js';
 import { userChip } from '../staff/staff.js';
 import { dailyReportBanner } from '../reports/daily.js';
 import { notifyBanner } from '../reports/notify.js';
@@ -68,6 +69,7 @@ export function renderHome(el) {
         icon('wallet', 26), h('span', { class: 'row-main' }, h('strong', null, 'استلام بالمحفظة (QR)'), h('span', null, 'جوال باي وبال باي: الزبون يمسح الرمز ويحوّل')), icon('chevron', 20)) : null,
       // بعد أزرار العمل اليومي حتى لا تدفعها خارج الشاشة
       notifyBanner(),
+      backupBanner(),
       guide,
       section('تنبيهات', alerts),
       h('button', { class: 'beta-banner', type: 'button', onclick: () => openFeedback('note') },
