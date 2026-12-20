@@ -56,7 +56,6 @@ export function renderHome(el) {
       reminderBanner(),
       dailyBox,
       accountBanner(),
-      backupBanner(),
       stats,
       goalBox,
       h('div', { class: 'quick' },
@@ -70,6 +69,7 @@ export function renderHome(el) {
         icon('wallet', 26), h('span', { class: 'row-main' }, h('strong', null, 'استلام بالمحفظة (QR)'), h('span', null, 'جوال باي وبال باي: الزبون يمسح الرمز ويحوّل')), icon('chevron', 20)) : null,
       // بعد أزرار العمل اليومي حتى لا تدفعها خارج الشاشة
       notifyBanner(),
+      backupBanner(),
       guide,
       section('تنبيهات', alerts),
       h('button', { class: 'beta-banner', type: 'button', onclick: () => openFeedback('note') },
