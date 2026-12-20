@@ -11,7 +11,7 @@ import { makeClock } from '../src/domain/merge.js';
 import { uuid } from '../src/core/ids.js';
 import {
   normalizeBarcode, checkDigit, isValidEan, internalBarcode, isInternalBarcode, isShareableBarcode,
-  normalizeArabic, matchScore, searchProducts, validateProduct, marginBp, validatePack,
+  normalizeArabic, matchScore, searchProducts, filterProducts, salesRank, validateProduct, marginBp, validatePack,
 } from '../src/domain/product.js';
 
 let n = 0;
@@ -53,6 +53,49 @@ test('arabic search ignores hamza, taa marbuta, diacritics and word order', () =
   assert.equal(searchProducts(items, 'شاي').length, 0);
   assert.equal(searchProducts(items, '').length, 3);
   assert.ok(matchScore('زيت', items[1]) > matchScore('ذرة', items[1]), 'prefix ranks higher');
+});
+
+test('search starts at the first letter and forgives how the name was typed', () => {
+  const items = [
+    { id: 'a', name: 'السكر الأبيض 1 كغ', barcode: null },
+    { id: 'b', name: 'سكر ناعم', barcode: null },
+    { id: 'c', name: 'كوكا كولا 330', barcode: null },
+    { id: 'd', name: 'عسكر', barcode: null },
+    { id: 'e', name: 'بسكويت', barcode: null },
+  ];
+  const names = (q, ...rest) => searchProducts(items, q, ...rest).map((p) => p.id);
+  // حرف واحد يكفي، وما يبدأ به أولًا
+  assert.deepEqual(names('س'), ['a', 'b', 'e', 'd']);
+  // أل التعريف لا تهم في الاتجاهين، ووسط الكلمة آخرًا
+  assert.deepEqual(names('سكر'), ['a', 'b', 'd']);
+  assert.deepEqual(names('السكر'), ['a', 'b', 'd']);
+  assert.deepEqual(names('ابيض'), ['a']);
+  // المسافات لا تهم
+  assert.deepEqual(names('كوكاكولا'), ['c']);
+  assert.deepEqual(names('كولا كوكا'), ['c']);
+  assert.deepEqual(names('زز'), []);
+  // الأكثر مبيعًا أولًا عند تساوي الدرجة، وبلا بحث يرتّب القائمة كلها
+  const rank = salesRank([{ type: 'sale', product_id: 'b' }, { type: 'sale', product_id: 'b' }, { type: 'purchase', product_id: 'a' }, { type: 'sale', product_id: 'e' }]);
+  const r = (p) => rank.get(p.id) || 0;
+  assert.deepEqual(names('سكر', Infinity, r).slice(0, 2), ['b', 'a']);
+  assert.deepEqual(names('', 2, r), ['b', 'e']);
+});
+
+test('list filters: category, stock level, no barcode — with counts', () => {
+  const items = [
+    { id: 1, category_id: 'x', barcode: '123', qty: 0, cost_price: 5 },
+    { id: 2, category_id: 'x', barcode: null, qty: 2, cost_price: 0, is_quick: true },
+    { id: 3, category_id: 'y', barcode: null, qty: 50, cost_price: 5 },
+  ];
+  const levelOf = (p) => (p.qty <= 0 ? 'out' : p.qty <= 5 ? 'low' : null);
+  const all = filterProducts(items, { levelOf });
+  assert.equal(all.rows.length, 3);
+  assert.deepEqual(all.counts, { low: 1, out: 1, nobarcode: 2, quick: 1, nocost: 1 });
+  assert.deepEqual(filterProducts(items, { filter: 'nobarcode', levelOf }).rows.map((p) => p.id), [2, 3]);
+  const x = filterProducts(items, { category: 'x', filter: 'out', levelOf });
+  assert.deepEqual(x.rows.map((p) => p.id), [1]);
+  assert.equal(x.total, 2);
+  assert.equal(x.counts.nobarcode, 1);
 });
 
 test('product validation and margin', () => {
