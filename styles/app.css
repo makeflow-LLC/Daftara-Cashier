@@ -875,6 +875,14 @@ body{font-weight:500}
 .btn-link{display:block;width:100%;padding:12px 8px;background:none;border:0;color:var(--brand-700);font:inherit;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px;text-align:center;cursor:pointer}
 .jp-hint{margin:var(--space-2) 0 0;text-align:center;font-size:14px;line-height:1.7}
 .jp-other{margin-top:var(--space-1)}
+.pay-ask{margin:var(--space-3) 0 var(--space-2);font-size:14px;font-weight:700;color:var(--color-muted)}
+.pay-choice{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);margin-bottom:var(--space-3)}
+.pay-opt{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 12px 12px 34px;border-radius:var(--radius-lg);border:2px solid var(--frame);background:#fff;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.pay-opt strong{font-size:15.5px}
+.pay-opt span{font-size:12.5px;line-height:1.5;opacity:.75}
+.pay-opt::after{content:"";position:absolute;left:10px;top:13px;width:16px;height:16px;border-radius:50%;border:2px solid var(--frame);box-sizing:border-box}
+.pay-opt.on{border-color:var(--brand);background:var(--brand-100)}
+.pay-opt.on::after{border:5px solid var(--brand)}
 .jp{display:flex;flex-direction:column;gap:var(--space-2)}
 .jp.busy{opacity:.6;pointer-events:none}
 .jp-sum{display:flex;align-items:center;justify-content:space-between;padding:var(--space-3);border-radius:var(--radius-lg);background:var(--brand-100);border:2px solid var(--brand-200);color:var(--brand-700);font-size:16px}
