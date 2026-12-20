@@ -56,6 +56,10 @@ Nothing else needs to change.
 - `src/features/sale/` — POS screen (inline camera window over the native preview, search, quick items,
   steppers, line editor, discount, customer, hold/resume, crash-safe current cart), pay sheet
   (cash with change and foreign currency, transfer methods with fee %, credit, split), returns.
+- Manual invoice (`src/features/sale/manual.js`, pure parts in `src/domain/manual.js`): a sheet where the seller types the
+  invoice row by row — name, quantity, unit price — with no barcode. Registered products are suggested while typing
+  (their price, their stock); anything else becomes a typed line (`makeCustomLine` with `qty`, no stock movement) and is
+  remembered on the device with its last price (`meta` key `sale:manualItems`).
 - A sale is one transaction: invoice + lines + payments + stock movements + customer credit entry.
   Invoice numbers come from a per-device counter (`A-0001`, returns `A-R0001`).
 - Migration `0002` adds `cashier_invoice_lines.position` (run it if you already ran `0001`).
