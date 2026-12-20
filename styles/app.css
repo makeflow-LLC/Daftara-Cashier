@@ -1776,3 +1776,9 @@ select.input{appearance:auto;min-height:48px}
 .chips-scroll.prod-filter{margin-top:calc(-1 * var(--space-1,4px))}
 .prod-filter .chip{min-height:40px;padding:0 14px;font-size:14.5px}
 .prod-filter .chip .num{margin-right:6px;opacity:.7}
+
+/* ---------------- الضغط المطوّل وقائمة الصنف ---------------- */
+.lp{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.pm-info{margin:calc(-1 * var(--space-2)) 0 var(--space-3)}
+.pm-act{width:100%;text-align:right}
+.pm-danger .row-title,.pm-danger .row-ic{color:var(--danger-700)}
