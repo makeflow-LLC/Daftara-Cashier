@@ -1,7 +1,7 @@
 // «الاشتراك»: حالة الترخيص، السعران، وطريقة التفعيل.
-//   نسخة direct: «ادفع بجوال باي» فيتفعّل في الحال (core/pay.js). ومن يريد وسيلة أخرى يضغط «وسيلة دفع
-//                أخرى، أو التفعيل عبر الدعم الفني»: يطلب على واتساب (الرسالة تحمل رقم الجهاز) ثم يلصق
-//                كود التفعيل الذي يصله. رقم الجهاز وخانة الكود لا يظهران قبل ذلك حتى لا يحتار.
+//   نسخة direct: خياران ظاهران يختار بينهما صاحب المحل: «تفعيل مباشر» (ادفع بجوال باي فيتفعّل في
+//                الحال، core/pay.js) أو «عبر الدعم الفني» (يطلب على واتساب، والرسالة تحمل رقم الجهاز، ثم
+//                يلصق كود التفعيل الذي يصله). رقم الجهاز وخانة الكود يظهران مع الخيار الثاني وحده.
 //   نسخة play:   اشترك من Google Play بضغطة.
 import { h, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
@@ -151,7 +151,7 @@ export function renderSubscribe(el) {
   let renewOpen = false;              // مشترك فتح «تريد تجديد اشتراكك؟»
   const pay = app.pay;
   let payOn = !!(pay && pay.on);      // وسيلة الدفع متاحة الآن؟ تُسأل عند فتح الصفحة
-  let manual = false;                 // اختار «وسيلة دفع أخرى، أو التفعيل عبر الدعم الفني»
+  let manual = false;                 // اختار «عبر الدعم الفني» بدل «تفعيل مباشر»
   let stuck = null;                   // دفعة سابقة ما زالت قيد التأكيد
   let prices = { monthly: '30 ₪', yearly: '300 ₪' };
 
@@ -234,6 +234,15 @@ export function renderSubscribe(el) {
       payOn && !manual ? h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', onclick: payAi }, 'أضفه الآن')
         : h('button', { class: 'btn btn-wa btn-block', type: 'button', onclick: () => openLink(`https://wa.me/${SUPPORT_PHONE}?text=${encodeURIComponent(subscribeMessage({ shopName: app.shop?.name || '', device: lic.device, plan: 'ai', shopId: app.config.syncEnabled ? app.ctx.shopId : null, until: lic.state.until }))}`) }, icon('chat', 20), h('span', null, 'اطلبه عبر واتساب'))) : null;
     const folded = !!upgrade && lic.state.daysLeft > 14 && !renewOpen;
+    // طريقة التفعيل: خياران متساويان ظاهران، حين يتاح الدفع بجوال باي
+    const pick = (m) => { if (manual === m) return; manual = m; feedback.tap(); paint(); };
+    const opt = (m, title, sub) => h('button', { class: `pay-opt ${manual === m ? 'on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(manual === m), onclick: () => pick(m) },
+      h('strong', null, title), h('span', null, sub));
+    const choice = !isPlay && payOn ? h('div', null,
+      h('p', { class: 'pay-ask' }, 'اختر طريقة التفعيل'),
+      h('div', { class: 'pay-choice', role: 'radiogroup', 'aria-label': 'طريقة التفعيل' },
+        opt(false, 'تفعيل مباشر', 'ادفع الآن بجوال باي، ويتفعّل فورًا'),
+        opt(true, 'عبر الدعم الفني', 'راسلنا بواتساب: دفع بوسيلة أخرى أو تفعيل بمساعدتنا'))) : null;
     const codeIn = h('textarea', { class: 'input textarea', rows: 3, dir: 'ltr', placeholder: 'DCS-…', autocapitalize: 'off', spellcheck: 'false' });
     const copyDevice = () => {
       try { navigator.clipboard.writeText(lic.device); toast('نُسخ رقم الجهاز', { kind: 'ok' }); } catch { toast(lic.device); }
@@ -244,6 +253,7 @@ export function renderSubscribe(el) {
     fill(body,
       stuck ? h('button', { class: 'lic-banner lic-warn', type: 'button', onclick: () => openPaySheet({ pay, plan: stuck.plan || plan, meta: app.meta, onPaid: paid, resume: stuck }) },
         icon('alert', 26), h('span', { class: 'row-main' }, h('strong', null, 'دفعتك قيد التأكيد'), h('span', null, 'لا تدفع مرة ثانية — اضغط للتحقق')), h('span', { class: 'lic-cta' }, 'تحقّق')) : null,
+      folded ? choice : null,
       upgrade,
       folded ? h('button', { class: 'btn-link jp-other', type: 'button', onclick: () => { renewOpen = true; feedback.tap(); paint(); } }, 'تريد تجديد اشتراكك؟') : null,
       folded ? null : h('h2', { class: 'section-title' }, upgrade ? 'جدّد اشتراكك' : 'اختر اشتراكك'),
@@ -251,11 +261,10 @@ export function renderSubscribe(el) {
         planCard('yearly', 'سنوي', isPlay ? prices.yearly : '300 ₪', 'في السنة', 'وفّر شهرين'),
         planCard('monthly', 'شهري', isPlay ? prices.monthly : '30 ₪', 'في الشهر', null)),
       folded ? null : aiCard,
+      folded ? null : choice,
       folded ? null : payFirst ? h('button', { class: 'btn btn-primary btn-block btn-lg jp-pay', type: 'button', onclick: payNow },
         icon('check', 22), h('span', null, `ادفع ${price} ₪ بجوال باي`)) : null,
       !folded && payFirst ? h('p', { class: 'muted jp-hint' }, 'تدفع من محفظتك في جوال باي ويتفعّل الاشتراك في الحال، بلا انتظار.') : null,
-      payFirst ? h('button', { class: 'btn-link jp-other', type: 'button', onclick: () => { manual = true; feedback.tap(); paint(); } }, 'وسيلة دفع أخرى، أو التفعيل عبر الدعم الفني') : null,
-      !isPlay && payOn && manual ? h('button', { class: 'btn-link jp-other', type: 'button', onclick: () => { manual = false; feedback.tap(); paint(); } }, '→ الرجوع إلى الدفع الفوري بجوال باي') : null,
       isPlay
         ? h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', onclick: buy }, icon('check', 22), h('span', null, 'اشترك عبر Google Play'))
         : !hand ? null : h('button', {
