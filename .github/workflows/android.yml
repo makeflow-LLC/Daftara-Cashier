@@ -273,9 +273,11 @@ jobs:
   # أسرار: FTP_SERVER و FTP_USERNAME و FTP_PASSWORD. نرفع إلى المجلد cashier/ فقط ولا نحذف شيئًا،
   # فلا تُلمس ملفات دفترة في نفس الحساب.
   website:
-    # لا ينتظر البناء: الصفحة ثابتة وروابطها تشير دائمًا إلى «آخر إصدار»
-    if: ${{ needs.meta.outputs.version != '' || github.event_name == 'workflow_dispatch' }}
-    needs: [meta]
+    # ينتظر نشر الإصدار: version.json يقول للتطبيق «تحديث جديد متوفر»، وروابط التنزيل تشير إلى «آخر إصدار».
+    # لو رُفع قبل نشر الـ APK الجديد لنزّل الزبون الإصدار السابق وبقيت اللافتة تطلب التحديث (حدث في 1.36.0).
+    # التشغيل اليدوي (workflow_dispatch) بلا رقم إصدار يرفع الصفحة وحدها ولا يكتب version.json.
+    if: ${{ always() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.meta.outputs.version == '')) }}
+    needs: [meta, release]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
