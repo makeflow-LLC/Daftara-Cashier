@@ -9,7 +9,8 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
-import { normalizePhone, whatsappLink, editableEntry, SUPPLIER_ENTRY_LABELS, supplierStatementText } from '../../domain/ledger.js';
+import { normalizePhone, whatsappLink, editableEntry, supplierEntryLabel, supplierEntryNote, supplierStatementText } from '../../domain/ledger.js';
+import { normalizeArabic } from '../../domain/product.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -17,6 +18,7 @@ import { openLink } from '../customers/customers.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { dateInput } from '../accounting/common.js';
 import { debtTabs } from '../customers/tabs.js';
+import { partyCard, offsetSheet } from '../customers/party.js';
 import { showReceipt } from '../sale/receipt.js';
 import { dueStatus, supplierDues } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
@@ -60,20 +62,42 @@ export function editSupplier(s, onSaved, onDelete = null) {
   setTimeout(() => { if (!s) name.focus(); }, 200);
 }
 
-/** اختيار تاجر (للشراء وطلب البضاعة). يرجع التاجر أو null. */
-export function pickSupplier({ title = 'اختر التاجر' } = {}) {
+/**
+ * اختيار تاجر (للشراء وطلب البضاعة). يرجع التاجر أو null.
+ * customers: يعرض الزبائن أيضًا (تشتري من زبون) — اختيار زبون يفتح له حساب تاجر مرتبطًا به ويرجعه.
+ */
+export function pickSupplier({ title = 'اختر التاجر', customers = false } = {}) {
   return new Promise((resolve) => {
     let chosen = null;
     const list = h('div', { class: 'list picker-list' });
+    const search = input({ type: 'search', placeholder: customers ? 'ابحث عن تاجر أو زبون' : 'ابحث عن تاجر', maxlength: 40 });
     openSheet((close) => {
       const pick = (s) => { chosen = s; close(); };
-      app.inventory.suppliers().then((all) => fill(list,
-        ...all.map((s) => h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(s) },
-          h('span', { class: 'row-ic' }, icon('truck', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, s.name)),
-          s.balance > 0 ? h('span', { class: 'row-end owed' }, money(s.balance)) : null)),
-        h('button', { class: 'row row-tap row-add', type: 'button', onclick: () => editSupplier(null, (s) => pick({ ...s, balance: 0 })) },
-          h('span', { class: 'row-ic' }, icon('plus', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'تاجر جديد')))));
-      return list;
+      let sups = [], custs = [];
+      const paint = () => {
+        const q = normalizeArabic(search.value.trim());
+        const hit = (x) => !q || normalizeArabic(x.name).includes(q) || (x.phone || '').includes(q);
+        const linked = new Set(sups.map((s) => s.customer_id).filter(Boolean));
+        const cs = custs.filter((c) => !linked.has(c.id) && hit(c));
+        fill(list,
+          ...sups.filter(hit).map((s) => h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(s) },
+            h('span', { class: 'row-ic' }, icon('truck', 20)),
+            h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, s.name), s.customer_id ? h('span', { class: 'row-sub' }, 'زبون عندك أيضًا') : null),
+            s.balance > 0 ? h('span', { class: 'row-end owed' }, money(s.balance)) : null)),
+          h('button', { class: 'row row-tap row-add', type: 'button', onclick: () => editSupplier(null, (s) => pick({ ...s, balance: 0 })) },
+            h('span', { class: 'row-ic' }, icon('plus', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'تاجر جديد'))),
+          cs.length ? h('div', { class: 'picker-head' }, 'أو اشترِ من زبون') : null,
+          ...cs.map((c) => h('button', { class: 'row row-tap', type: 'button', 'data-customer': c.id, onclick: async () => {
+            try { pick(await app.inventory.supplierOfCustomer(c.id, { create: true })); }
+            catch (err) { feedback.error(); toast(err.message, { kind: 'error' }); }
+          } },
+            h('span', { class: 'row-ic' }, icon('users', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name), h('span', { class: 'row-sub' }, 'زبون')))));
+      };
+      search.addEventListener('input', paint);
+      Promise.all([app.inventory.suppliers(), customers ? app.customers.list() : []]).then(([a, b]) => {
+        sups = a; custs = b; search.hidden = a.length + b.length < 8; paint();
+      });
+      return h('div', null, search, list);
     }, { title, onClose: () => resolve(chosen) });
   });
 }
@@ -162,6 +186,10 @@ export async function renderSupplier(el, params) {
   if (!s) { navigate('/suppliers', { replace: true }); return undefined; }
   // قيود الشيكات (payment_id = رقم الشيك) تُفتح على الشيك نفسه ولا تُعدَّل من الكشف
   let chequeIds = await app.accounting.chequeIds();
+  // هو زبون عندك أيضًا؟ حساب الزبون المرتبط به، وخطط تقسيطه (للمقاصّة)
+  let cust = await app.inventory.customerOfSupplier(s);
+  const plansOf = async () => (cust && app.feature('installments') ? app.installments.forCustomer(cust.id) : []);
+  let plans = await plansOf();
   const top = h('div'); const list = h('div'); const title = h('h1', null, s.name);
   el.append(
     h('header', { class: 'topbar' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'رجوع', onclick: () => history.back() }, icon('back')),
@@ -186,6 +214,8 @@ export async function renderSupplier(el, params) {
         owe && days >= 1 ? h('div', { class: 'hero-mini-label' }, `أقدم دين لم تسدّده ${ageText(days)}`) : null,
         s.note ? h('div', { class: 'hero-mini-label' }, s.note) : null),
       dueStrip(s, paint),
+      cust ? partyCard({ side: 'supplier', owes: cust.balance, owed: s.balance, onOpen: () => navigate(`/customers/view?id=${cust.id}`),
+        onOffset: () => offsetSheet({ customerId: cust.id, name: s.name, owes: cust.balance, owed: s.balance, plans, onDone: load }) }) : null,
       h('div', { class: 'big-actions' },
         h('button', { class: 'big-btn pay', type: 'button', onclick: paySheet }, icon('cash', 26), h('span', null, 'دفعت له')),
         h('button', { class: 'big-btn debt', type: 'button', onclick: debtSheet }, icon('plus', 26), h('span', null, 'دين جديد'))),
@@ -203,7 +233,7 @@ export async function renderSupplier(el, params) {
         rowClass: (e) => (e.cancelled ? 'dt-cancelled' : ''),
         columns: [
           { key: 'date', label: 'التاريخ', by: (e) => e.created_at, cell: (e) => num(dateText(e.created_at)) },
-          { key: 'what', label: 'البيان', grow: true, cell: (e) => [SUPPLIER_ENTRY_LABELS[e.type] || '', e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, e.note ? h('span', { class: 'muted' }, ` · ${e.note}`) : null] },
+          { key: 'what', label: 'البيان', grow: true, cell: (e) => [supplierEntryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, supplierEntryNote(e) ? h('span', { class: 'muted' }, ` · ${supplierEntryNote(e)}`) : null] },
           { key: 'debit', label: 'له (دين)', num: true, by: (e) => Math.max(0, e.amount), cell: (e) => (e.amount > 0 ? h('span', { class: e.cancelled ? '' : 'owed' }, amt(e.amount)) : '') },
           { key: 'credit', label: 'دفعت', num: true, by: (e) => Math.max(0, -e.amount), cell: (e) => (e.amount < 0 ? h('span', { class: e.cancelled ? '' : 'credit' }, amt(-e.amount)) : '') },
           { key: 'balance', label: 'الباقي له', num: true, cell: (e) => (e.cancelled ? '' : amt(e.balance)) },
@@ -213,7 +243,7 @@ export async function renderSupplier(el, params) {
     }
     fill(list, s.entries.length ? h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'كشف الحساب'),
       h('div', { class: 'list' }, ...s.entries.map((e) => {
-        const label = SUPPLIER_ENTRY_LABELS[e.type] || '';
+        const label = supplierEntryLabel(e);
         if (e.cancelled) {
           return h('div', { class: 'row entry-cancelled' },
             h('span', { class: 'row-ic' }, icon('x', 20)),
@@ -225,7 +255,7 @@ export async function renderSupplier(el, params) {
         const tap = e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : null;
         return h(tap ? 'button' : 'div', { class: `row ${tap ? 'row-tap' : ''}`, type: tap ? 'button' : null, onclick: tap },
           h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? (e.type === 'purchase' ? 'truck' : 'plus') : 'check', 20)),
-          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, label, e.note ? h('span', { class: 'muted' }, ` · ${e.note}`) : null),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, label, supplierEntryNote(e) ? h('span', { class: 'muted' }, ` · ${supplierEntryNote(e)}`) : null),
             h('span', { class: 'row-sub' }, num(dateText(e.created_at)), ' · الباقي له ', num(formatMoney(e.balance, cur())))),
           h('span', { class: `row-end ${e.amount > 0 ? 'owed' : 'credit'}` }, num(`${e.amount > 0 ? '+' : '−'}${formatMoney(Math.abs(e.amount), cur(), { symbol: false })}`)));
       })))
@@ -321,7 +351,7 @@ export async function renderSupplier(el, params) {
   // تعديل أو حذف دين/دفعة/رصيد سابق: يُضاف قيد تصحيح (والدرج يُصحَّح للدفعات النقدية)، والأصلية تظهر «ملغاة»
   function entrySheet(e) {
     const isPay = e.type === 'payment';
-    const label = SUPPLIER_ENTRY_LABELS[e.type] || 'الحركة';
+    const label = supplierEntryLabel(e) || 'الحركة';
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: plain(Math.abs(e.amount)) });
     const note = input({ maxlength: 80, value: e.note || '', placeholder: 'ملاحظة (اختياري)' });
     const day0 = localDay(new Date(e.created_at));
@@ -364,7 +394,7 @@ export async function renderSupplier(el, params) {
     setTimeout(() => { amt.focus(); amt.select(); }, 150);
   }
 
-  async function load() { const n = await app.inventory.supplier(params.id); chequeIds = await app.accounting.chequeIds(); if (n) { s = n; paint(); } }
+  async function load() { const n = await app.inventory.supplier(params.id); chequeIds = await app.accounting.chequeIds(); if (n) { cust = await app.inventory.customerOfSupplier(n); plans = await plansOf(); s = n; paint(); } }
   paint();
   return bus.on('data', (e) => { if (e.source === 'remote' && (e.tables.includes('suppliers') || e.tables.includes('supplier_entries'))) load(); });
 }

@@ -163,7 +163,7 @@ export async function renderPurchase(el, params) {
   search.addEventListener('blur', () => setTimeout(() => { results.hidden = true; }, 200));
 
   async function chooseSupplier() {
-    const s = await pickSupplier();
+    const s = await pickSupplier({ title: 'ممّن تشتري؟', customers: true });
     if (s) { draft.supplier = { id: s.id, name: s.name }; changed(); }
   }
 
@@ -207,7 +207,7 @@ export async function renderPurchase(el, params) {
     openSheet((close) => {
       async function save(paid) {
         if (busy) return;
-        if (paid === 'credit' && !draft.supplier) { const s = await pickSupplier({ title: 'على حساب أي تاجر؟' }); if (!s) return; draft.supplier = { id: s.id, name: s.name }; }
+        if (paid === 'credit' && !draft.supplier) { const s = await pickSupplier({ title: 'على حساب مَن؟', customers: true }); if (!s) return; draft.supplier = { id: s.id, name: s.name }; }
         busy = true;
         try {
           let attachmentPath = null;

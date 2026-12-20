@@ -1,7 +1,7 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, VOID_PREFIX } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
 import { signedQty, knownCost, stockValue } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
@@ -242,16 +242,61 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     /**
      * تاجر جديد أو تعديله. opening (للجديد فقط): ما عليك له الآن من دفترك القديم — يُسجَّل «رصيد سابق».
      */
-    async saveSupplier({ id, name, phone = null, note = null, opening = 0 }) {
+    async saveSupplier({ id, name, phone = null, note = null, opening = 0, customer_id = undefined }) {
       const n = String(name || '').trim();
       if (!n) throw invalid({ name: 'اكتب اسم التاجر' });
       if (!Number.isSafeInteger(opening) || opening < 0) throw invalid({ opening: 'الرصيد السابق غير صحيح' });
-      const data = { name: n, phone: phone ? normalizeBarcode(phone) : null, note: note ? String(note).trim() : null };
+      const data = { name: n, phone: phone ? normalizeBarcode(phone) : null, note: note ? String(note).trim() : null, ...(customer_id !== undefined ? { customer_id } : {}) };
       if (id) return store.patch('suppliers', id, data);
       return store.write(async (w) => {
         const row = await w.put('suppliers', data);
         if (opening > 0) await w.append('supplier_entries', { supplier_id: row.id, type: 'opening', amount: opening });
         return row;
+      });
+    },
+    // ---------- الزبون تاجر أيضًا ----------
+    /** حساب التاجر المرتبط بهذا الزبون (برصيده) أو null. create: ينشئه باسمه ورقمه إن لم يوجد. */
+    async supplierOfCustomer(customerId, { create = false } = {}) {
+      const found = (await db.suppliers.toArray()).find((x) => x.customer_id === customerId && !x.deleted);
+      if (found) return { ...found, balance: balanceOf(await db.supplier_entries.where('supplier_id').equals(found.id).toArray()) };
+      if (!create) return null;
+      const c = await db.customers.get(customerId);
+      if (!c || c.deleted) throw invalid({ name: 'الزبون غير موجود' });
+      const row = await repo.saveSupplier({ name: c.name, phone: c.phone, customer_id: c.id });
+      return { ...row, balance: 0 };
+    },
+    /** الزبون المرتبط بهذا التاجر (برصيده) أو null. */
+    async customerOfSupplier(supplier) {
+      const c = supplier && supplier.customer_id ? await db.customers.get(supplier.customer_id) : null;
+      if (!c || c.deleted) return null;
+      return { ...c, balance: balanceOf(await db.customer_entries.where('customer_id').equals(c.id).toArray()) };
+    },
+    /**
+     * مقاصّة بين حسابي الشخص: تخصم amount مما عليه لك ومما عليك له معًا، بلا نقد.
+     * planId (اختياري): تُحسب من أقساط خطته — ما زاد على باقي الخطة يُخصم من دينه العام.
+     * يرجع القيود المكتوبة { customer: [...], supplier } (لـ «تراجع»: undoOffset).
+     */
+    async offsetAccounts(customerId, amount, { planId = null, planLeft = 0 } = {}) {
+      const sup = await repo.supplierOfCustomer(customerId);
+      if (!sup) throw invalid({ amount: 'لا حساب تاجر مرتبط بهذا الزبون' });
+      const owes = balanceOf(await db.customer_entries.where('customer_id').equals(customerId).toArray());
+      const max = netPosition(owes, sup.balance).offset;
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب مبلغ المقاصّة' });
+      if (amount > max) throw invalid({ amount: 'المبلغ أكبر مما يمكن مقاصّته' });
+      const onPlan = planId ? Math.min(amount, Math.max(0, planLeft)) : 0;
+      return store.write(async (w) => {
+        const customer = [];
+        if (onPlan > 0) customer.push(await w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -onPlan, note: `${OFFSET_NOTE} مع حسابه كتاجر (قسط)`, plan_id: planId }));
+        if (amount - onPlan > 0) customer.push(await w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -(amount - onPlan), note: `${OFFSET_NOTE} مع حسابه كتاجر` }));
+        const supplier = await w.append('supplier_entries', { supplier_id: sup.id, type: 'payment', amount: -amount, note: `${OFFSET_NOTE} مع حسابه كزبون` });
+        return { customer, supplier };
+      });
+    },
+    /** تراجع عن مقاصّة: قيد عكسي لكل قيد منها، فتظهر «ملغاة» في الكشفين. */
+    async undoOffset(r) {
+      return store.write(async (w) => {
+        for (const e of r.customer) await w.append('customer_entries', { customer_id: e.customer_id, type: e.type, amount: -e.amount, note: `${VOID_PREFIX}${e.id}`, ...(e.plan_id ? { plan_id: e.plan_id } : {}) });
+        await w.append('supplier_entries', { supplier_id: r.supplier.supplier_id, type: r.supplier.type, amount: -r.supplier.amount, note: `${VOID_PREFIX}${r.supplier.id}` });
       });
     },
     removeSupplier(id) { return store.remove('suppliers', id); },

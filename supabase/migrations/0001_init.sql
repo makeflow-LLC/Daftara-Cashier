@@ -205,6 +205,7 @@ create index if not exists cashier_customer_entries_customer on public.cashier_c
 create table if not exists public.cashier_suppliers (
   id uuid primary key, shop_id uuid not null references public.cashier_shops(id) on delete cascade,
   name text not null, phone text, note text,
+  customer_id uuid,                              -- الزبون المرتبط به إن كان زبونًا أيضًا (0020)
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz
 );

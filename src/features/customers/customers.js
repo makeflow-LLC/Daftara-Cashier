@@ -9,6 +9,7 @@ import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { smsLink } from '../../domain/sms.js';
+import { partyCard, offsetSheet } from './party.js';
 import { entryLabel, entryNote, isDiscountEntry, editableEntry, normalizePhone, whatsappLink, reminderText, parseDaftaraBackup } from '../../domain/ledger.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
@@ -124,6 +125,8 @@ export async function renderCustomer(el, params) {
   // نقاط الولاء (الإعدادات ← الميزات): رصيده يظهر حين يعمل البرنامج أو له نقاط من قبل
   const loyaltyOn = app.feature('loyalty');
   let points = loyaltyOn ? await app.loyalty.balance(c.id) : 0;
+  // هو تاجر عندك أيضًا؟ (تشتري منه كما تبيعه) — حساب التاجر المرتبط به
+  let sup = await app.inventory.supplierOfCustomer(c.id);
   const top = h('div');
   const list = h('div');
   const titleEl = h('h1', null, c.name);
@@ -156,6 +159,8 @@ export async function renderCustomer(el, params) {
       h('div', { class: 'cust-tags' },
         c.credit_limit !== null && c.credit_limit !== undefined ? limitLine({ limited: true, limit: c.credit_limit, balance: c.balance, available: Math.max(0, c.credit_limit - c.balance) }) : null,
         app.feature('wholesale') && isWholesaleCustomer(app.shop?.settings, c.id) ? h('div', { class: 'limit-line tier' }, icon('box', 15), h('span', null, 'زبون جملة: فواتيره بسعر الجملة')) : null),
+      sup ? partyCard({ side: 'customer', owes: c.balance, owed: sup.balance, onOpen: () => navigate(`/suppliers/view?id=${sup.id}`),
+        onOffset: canWrite() ? () => offsetSheet({ customerId: c.id, name: c.name, owes: c.balance, owed: sup.balance, plans, onDone: load }) : null }) : null,
       canWrite() ? h('div', { class: 'big-actions' },
         h('button', { class: 'big-btn pay', type: 'button', onclick: () => amountSheet('payment') }, icon('cash', 26), h('span', null, 'استلمت دفعة')),
         app.can('credit') ? h('button', { class: 'big-btn debt', type: 'button', onclick: () => amountSheet('debt') }, icon('plus', 26), h('span', null, 'دين جديد')) : null) : null,
@@ -165,7 +170,9 @@ export async function renderCustomer(el, params) {
         miniBtn('alert', 'تذكير واتساب', () => send(reminderText({ shopName: app.shop.name, customerName: c.name, balance: c.balance, currency: cur() })), !owes),
         miniBtn('receipt', 'كشف حساب', () => statementSheet(c, { openLink }), !c.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
-        miniBtn('chat', 'رسالة SMS', async () => openLink(smsLink(phone, await app.sms.text('reminder', c))), !phone)),
+        miniBtn('chat', 'رسالة SMS', async () => openLink(smsLink(phone, await app.sms.text('reminder', c))), !phone),
+        // تشتري منه (جهاز مستعمل، بضاعة…): فاتورة شراء على حسابه كتاجر — يُنشأ الحساب مرتبطًا به أول مرة
+        app.can('purchases') ? miniBtn('truck', 'شراء منه', async () => { const x = await app.inventory.supplierOfCustomer(c.id, { create: true }); navigate(`/inventory/purchase?supplier=${x.id}`); }) : null),
       pointsRow(),
       plansSection(owes),
     );
@@ -430,6 +437,7 @@ export async function renderCustomer(el, params) {
     chequeIds = await app.accounting.chequeIds();
     if (plansOn) plans = await app.installments.forCustomer(params.id);
     if (loyaltyOn) points = await app.loyalty.balance(params.id);
+    sup = await app.inventory.supplierOfCustomer(params.id);
     if (next) { c = next; paint(); }
   }
   paint();
