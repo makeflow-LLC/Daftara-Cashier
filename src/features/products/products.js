@@ -16,6 +16,8 @@ import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { productThumb } from './thumb.js';
+import { productMenu } from './menu.js';
+import { onLongPress } from '../../ui/longpress.js';
 
 const PAGE = 50;
 
@@ -88,7 +90,7 @@ export function renderProducts(el) {
         cat || flt ? button('اعرض كل الأصناف', { kind: 'outline', onclick: () => { cat = ''; flt = ''; paintChips(); apply(); } }) : null));
       return;
     }
-    count.textContent = `${filtered.length} صنف`;
+    count.textContent = `${filtered.length} صنف${app.can('products') && !isWide() ? ' · اضغط مطولًا على الصنف لتعديله أو حذفه' : ''}`;
     if (isWide()) { fill(body, count, table()); return; }
     fill(body, count, list, sentinel);
     more();
@@ -123,7 +125,8 @@ export function renderProducts(el) {
   function rowFor(p) {
     const u = unit(p.unit);
     const lvl = stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
-    return h('button', { class: 'row row-tap product-row', type: 'button', onclick: () => navigate(`/products/edit?id=${p.id}`) },
+    // ضغطة تفتح بطاقة الصنف، وضغط مطوّل يفتح قائمته: تعديل، تغيير السعر، حذف
+    return onLongPress(h('button', { class: 'row row-tap product-row', type: 'button', onclick: () => navigate(`/products/edit?id=${p.id}`) },
       productThumb(p, 48),
       h('span', { class: 'row-main' },
         h('span', { class: 'row-title' }, p.name),
@@ -138,7 +141,7 @@ export function renderProducts(el) {
           splitByPack(p.qty, p.pack.factor).rest ? h('small', { class: 'pack-rest' }, '+', h('span', { class: 'num' }, formatQty(splitByPack(p.qty, p.pack.factor).rest)), ` ${u.short}`) : null)
         : h('span', { class: `stock-badge ${lvl ? `stock-${lvl}` : ''}` },
           h('span', { class: 'num' }, formatQty(p.qty)), h('small', null, u.short)),
-    );
+    ), () => productMenu(p.id, { onChanged: load }));
   }
 
   async function findByScan() {

@@ -22,6 +22,8 @@ import { productThumb } from '../products/thumb.js';
 import { taxConfig } from '../../domain/tax.js';
 import { openPay } from './pay.js';
 import { openManual } from './manual.js';
+import { productMenu } from '../products/menu.js';
+import { onLongPress } from '../../ui/longpress.js';
 import { rememberManual, cleanManualName } from '../../domain/manual.js';
 import { showReceipt, printReceipt } from './receipt.js';
 import { unknownBarcode } from '../products/link.js';
@@ -288,12 +290,17 @@ export function renderSale(el, params = {}) {
 
   function lineRow(l, i) {
     const measured = unitOf(l.unit).measured && !l.unit_id;
+    // ضغطة على السطر تعدّل كميته وسعره، وضغط مطوّل يفتح قائمته: إزالة من السلة، وتعديل الصنف نفسه أو حذفه
+    const menu = () => productMenu(l.product_id, { onChanged: loadProducts, extra: [
+      { icon: 'edit', title: 'عدّل السطر', sub: 'الكمية والسعر والخصم في هذه الفاتورة فقط', run: () => editLine(i) },
+      { icon: 'x', title: 'أزل من السلة', sub: 'يخرج من هذه الفاتورة فقط', run: () => removeLine(i) },
+    ] });
     return h('div', { class: 'row cart-line' },
-      h('button', { class: 'cl-main', type: 'button', onclick: () => editLine(i) },
+      onLongPress(h('button', { class: 'cl-main', type: 'button', onclick: () => editLine(i) },
         h('span', { class: 'row-title' }, l.name),
         h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)), l.wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : null,
           l.discount ? h('span', { class: 'cl-disc' }, ' − ', num(formatMoney(l.discount, base))) : null,
-          l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null)),
+          l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null)), menu),
       measured ? null : h('div', { class: 'stepper' },
         h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => step(i, -1) }, icon(l.qty <= QTY_SCALE ? 'trash' : 'minus', 18)),
         h('button', { type: 'button', 'aria-label': 'زيادة', onclick: () => step(i, +1) }, icon('plus', 18))),
@@ -523,12 +530,13 @@ export function renderSale(el, params = {}) {
     fill(results,
       cats.length > 1 ? h('div', { class: 'res-chips' }, chip(null, 'الكل'), ...cats.map((c) => chip(c.id, c.name))) : null,
       // صنف بكرتونة: زرّان واضحان — قطعة أو كرتونة كاملة
-      hits.length ? hits.map((p, n) => (p.pack && Number.isSafeInteger(p.pack.sell_price)
+      hits.length ? hits.map((p, n) => onLongPress(p.pack && Number.isSafeInteger(p.pack.sell_price)
         ? h('div', { class: `row pick-row ${n === sel ? 'on' : ''}`, dataset: { hit: '1' } }, productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)),
           h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(shownPrice(p), p.currency)),
           h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
         : h('button', { class: `row row-tap ${n === sel ? 'on' : ''}`, type: 'button', dataset: { hit: '1' }, onclick: () => pick(p) },
-          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency))))
+          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency)),
+      () => { closeResults(); search.blur(); productMenu(p.id, { onChanged: loadProducts }); }))
         : null,
       // لا صنف بهذا الاسم: يدخل الفاتورة بيدك باسمه (اكتب سعره فقط)
       !hits.length && q && app.can('discount') ? h('button', { class: 'row row-tap manual-hit', type: 'button', onclick: () => { search.value = ''; closeResults(); openManualSheet(q); } },
@@ -594,8 +602,9 @@ export function renderSale(el, params = {}) {
     quickCats.hidden = cats.length < 1 || all.length < 6;
     const chip = (id, label) => h('button', { class: `chip ${quickCat === id ? 'on' : ''}`, type: 'button', onclick: () => { quickCat = id; paintQuick(); } }, label);
     fill(quickCats, chip(null, 'الكل'), ...cats.map((c) => chip(c.id, c.name)));
-    fill(quick, ...shown.map((p) => h('button', { class: 'quick-item', type: 'button', title: p.name, onclick: () => { feedback.tap(); addProduct(p); } },
-      productThumb(p, 44), h('span', { class: 'qi-name' }, p.name), h('span', { class: 'qi-price' }, money(shownPrice(p), p.currency)))),
+    // ضغطة تبيع، وضغط مطوّل يفتح قائمة الصنف: تعديل، تغيير السعر، إزالة الزر، حذف
+    fill(quick, ...shown.map((p) => onLongPress(h('button', { class: 'quick-item', type: 'button', title: p.name, onclick: () => { feedback.tap(); addProduct(p); } },
+      productThumb(p, 44), h('span', { class: 'qi-name' }, p.name), h('span', { class: 'qi-price' }, money(shownPrice(p), p.currency))), () => productMenu(p.id, { onChanged: loadProducts }))),
     h('button', { class: 'quick-item quick-add', type: 'button', title: 'زر بيع سريع لصنف بلا باركود', onclick: () => navigate('/products/edit?quick=1') },
       icon('plus', 26), h('span', { class: 'qi-name' }, all.length ? 'زر جديد' : 'أضف زرًا لصنف بلا باركود')));
   }
