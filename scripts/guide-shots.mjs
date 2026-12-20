@@ -13,13 +13,18 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
 
 // name: اسم الملف. path: الشاشة ({customer} وغيره من البيانات التجريبية). before: يُنفَّذ داخل الصفحة قبل فتحها.
-// steps: ضغطات بعد الفتح ({ text } نص الزر، { click } محدِّد CSS).
+// steps: ضغطات بعد الفتح ({ text } نص الزر، { click } محدِّد CSS، { type } كتابة في الخانة المفتوحة، { press } مفتاح).
 const cart = async () => {
   const { app } = await import('/src/core/app.js');
   const { makeLine } = await import('/src/domain/cart.js');
   const all = await app.products.list();
   const pick = (n, qty) => { const p = all.find((x) => x.name.startsWith(n)); return makeLine(p, { qty: qty * 1000, avgCost: p.cost_price }); };
   await app.sales.saveCurrent({ lines: [pick('حليب', 2), pick('تونة', 3), pick('خبز', 4), pick('سائل جلي', 1)], discount: null });
+};
+// الفاتورة اليدوية: سلة فارغة، ثم تُكتب في الورقة ثلاثة سطور (صنفان باليد وصنف مسجّل) بخطوات type/press
+const manualDraft = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.sales.saveCurrent({ lines: [], discount: null });
 };
 const proTools = async () => { const { app } = await import('/src/core/app.js'); await app.meta.set('acc:advanced', true); };
 const taxOn = async () => { const { app } = await import('/src/core/app.js'); await app.updateShopSettings({ tax: { enabled: true, rate: 1600, inclusive: true, number: '562481357' } }); };
@@ -104,6 +109,7 @@ const SHOTS = [
   { name: 'centers', path: '/accounting/centers' },
   { name: 'purchase-return', path: '/inventory/purchase-return', steps: [{ click: '.page .list .row' }, { click: '.sheet .stepper button:last-child' }, { click: '.sheet .stepper button:last-child' }] },
   { name: 'tax-settings', path: '/settings/tax', before: taxOn },
+  { name: 'sale-manual', path: '/sale?manual=1', before: manualDraft, wait: 1100, steps: [{ type: 'أسمنت 50 كغم', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '4', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '25', wait: 120 }, { press: 'Enter', wait: 120 }, { type: 'حليب', wait: 120 }, { click: '.mi-sug:not([hidden]) .mi-opt', wait: 200 }, { type: '3', wait: 120 }, { press: 'Enter', wait: 120 }, { press: 'Enter', wait: 120 }, { type: 'رمل ناعم (كيس)', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '2.5', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '40', wait: 120 }] },
   { name: 'sale-direct', path: '/sale', before: directOn },
   { name: 'orders', path: '/orders', before: ordersOn },
   { name: 'order-new', path: '/orders', before: ordersOn, steps: [{ text: 'طلبية جديدة' }] },
@@ -161,6 +167,8 @@ try {
     for (const step of s.steps || []) {
       if (step.click) await page.locator(step.click).first().click();
       if (step.text) await page.getByText(step.text, { exact: !!step.exact }).first().click();
+      if (step.type) await page.keyboard.type(step.type);
+      if (step.press) await page.keyboard.press(step.press);
       await idle(step.wait || 450);
     }
     await page.evaluate(() => { const t = document.querySelector('.toast'); if (t) t.classList.remove('show'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); });

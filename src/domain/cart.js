@@ -46,12 +46,15 @@ export const CUSTOM_NAME = 'مبيعات متنوعة';
 /**
  * سطر «مبلغ بلا صنف»: بيع فوري لخدمة أو شيء غير مسجّل (طباعة ورق بـ 5 شيكل) دون إضافة صنف.
  * لا صنف له فلا يمسّ المخزون، وتكلفته صفر. key فريد: كل مبلغ سطر مستقل.
+ * qty (بالألف) لسطر الفاتورة اليدوية: «3 × 12» — amount سعر الواحدة.
  */
-export function makeCustomLine({ name = '', amount, key }) {
+export function makeCustomLine({ name = '', amount, key, qty = QTY_SCALE }) {
   assertInt(amount, 'amount');
+  assertInt(qty, 'qty');
   if (amount <= 0) throw new RangeError('amount must be > 0');
+  if (qty <= 0) throw new RangeError('qty must be > 0');
   const n = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 60) || CUSTOM_NAME;
-  return { key: `custom:${key}`, product_id: null, unit_id: null, name: n, unit: 'piece', factor: QTY_SCALE, qty: QTY_SCALE, unit_price: amount, unit_cost: 0, discount: 0 };
+  return { key: `custom:${key}`, product_id: null, unit_id: null, name: n, unit: 'piece', factor: QTY_SCALE, qty, unit_price: amount, unit_cost: 0, discount: 0 };
 }
 
 /**

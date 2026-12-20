@@ -21,6 +21,8 @@ import { navigate } from '../../core/router.js';
 import { productThumb } from '../products/thumb.js';
 import { taxConfig } from '../../domain/tax.js';
 import { openPay } from './pay.js';
+import { openManual } from './manual.js';
+import { rememberManual, cleanManualName } from '../../domain/manual.js';
 import { showReceipt, printReceipt } from './receipt.js';
 import { unknownBarcode } from '../products/link.js';
 import { printer } from '../../core/printer.js';
@@ -78,11 +80,13 @@ export function renderSale(el, params = {}) {
   const cashBtn = h('button', { class: 'btn btn-outline btn-lg cashbtn', type: 'button', 'aria-label': 'بيع نقدًا مباشرة', onclick: directCash }, icon('cash', 22), h('span', null, 'نقدًا'), kbd('F5'));
   cashBtn.hidden = !direct;
   const lastEl = h('div', { class: 'sale-last' });
+  // فاتورة يدوية: تُكتب سطرًا سطرًا بلا باركود (features/sale/manual.js)
+  const manualBtn = h('button', { class: 'manual-btn', type: 'button', 'aria-label': 'فاتورة يدوية: اكتب الأصناف بيدك', onclick: () => openManualSheet() }, icon('edit', 20), h('span', null, 'يدوي'), kbd('Ctrl+M'));
 
   el.append(h('div', { class: 'sale' },
     header('بيع', { back: true, actions: [torchBtn, camBtn, heldBtn, app.can('returns') ? labeled('undo', 'مرتجع', 'مرتجع', () => navigate('/sale/returns')) : null].filter(Boolean) }),
     scanBox, camStatus,
-    h('div', { class: 'sale-search' }, h('div', { class: 'search-row' }, icon('search', 20), search), results),
+    h('div', { class: 'sale-search' }, h('div', { class: 'sale-search-line' }, h('div', { class: 'search-row' }, icon('search', 20), search), manualBtn), results),
     quickWrap, custEl, lastEl, cartEl,
     h('div', { class: 'paybar paybar-2' },
       h('div', { class: 'paybar-tools' },
@@ -179,7 +183,8 @@ export function renderSale(el, params = {}) {
     const pl = plan(pr);
     const t = pl.totals;
     if (!cart.lines.length) {
-      fill(cartEl, emptyState('cart', 'السلة فارغة', cameraOn ? 'امسح باركود الصنف بالكاميرا أو ابحث باسمه.' : 'ابحث باسم الصنف أو اكتب الباركود.'));
+      fill(cartEl, emptyState('cart', 'السلة فارغة', cameraOn ? 'امسح باركود الصنف بالكاميرا أو ابحث باسمه.' : 'ابحث باسم الصنف أو اكتب الباركود.',
+        button('اكتب الفاتورة بيدك', { kind: 'outline', icon: 'edit', onclick: () => openManualSheet() })));
     } else {
       fill(cartEl, h('div', { class: 'list cart-list' }, ...pr.lines.map((l, i) => lineRow(l, i))));
     }
@@ -352,6 +357,8 @@ export function renderSale(el, params = {}) {
     const q = we ? we.input : input({ value: formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl' });
     const p = input({ value: formatDecimal(l.unit_price, minor, { trim: true, group: false }), dir: 'ltr', inputmode: 'decimal' });
     const d = input({ value: l.discount ? formatDecimal(l.discount, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', placeholder: '0' });
+    // سطر مكتوب باليد (بلا صنف): اسمه يُعدَّل هنا
+    const nm = !l.product_id && app.can('discount') ? input({ value: l.name, maxlength: 60 }) : null;
     openSheet((close) => h('form', {
       onsubmit: (e) => {
         e.preventDefault();
@@ -360,10 +367,12 @@ export function renderSale(el, params = {}) {
         const price = parseMoney(p.value, base);
         const disc = d.value.trim() ? parseMoney(d.value, base) : 0;
         if (!qty || qty <= 0 || price === null || price < 0 || disc === null || disc < 0) { feedback.error(); toast('تحقق من الكمية والسعر', { kind: 'error' }); return; }
-        cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, qty, unit_price: price, discount: disc, key: price !== l.unit_price ? `${x.key}:custom` : x.key } : x));
+        const name = nm ? cleanManualName(nm.value) || l.name : l.name;
+        cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, key: price !== l.unit_price ? `${x.key}:custom` : x.key } : x));
         close(); changed();
       },
     },
+      nm ? field('الاسم', nm) : null,
       we ? we.el : field('الكمية', q),
       app.can('discount') ? h('div', { class: 'grid-2' }, field(weighed ? `السعر (لكل ${unitOf(l.unit).name})` : 'السعر', p), field('خصم على السطر', d)) : null,
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
@@ -503,7 +512,10 @@ export function renderSale(el, params = {}) {
         h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
       : h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(p) },
         productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency))))
-      : h('div', { class: 'row muted' }, 'لا نتائج'));
+      // لا صنف بهذا الاسم: يدخل الفاتورة بيدك باسمه (اكتب سعره فقط)
+      : app.can('discount') ? h('button', { class: 'row row-tap manual-hit', type: 'button', onclick: () => { search.value = ''; results.hidden = true; openManualSheet(q); } },
+        h('span', { class: 'row-ic' }, icon('edit', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `أضف «${q}» بيدك`), h('span', { class: 'row-sub' }, 'ليس في أصنافك — اكتب سعره ويدخل الفاتورة')), icon('chevron', 20))
+        : h('div', { class: 'row muted' }, 'لا نتائج'));
   }
   search.addEventListener('input', paintResults);
   search.addEventListener('keydown', async (e) => {
@@ -514,6 +526,7 @@ export function renderSale(el, params = {}) {
     if (/^\d{4,}$/.test(normalizeBarcode(q))) { search.value = ''; results.hidden = true; return onCode(q); }
     const hits = products ? searchProducts(products, q, 1) : [];
     if (hits[0]) { search.value = ''; results.hidden = true; addProduct(hits[0]); }
+    else if (products && app.can('discount')) { search.value = ''; results.hidden = true; openManualSheet(q); }
   });
   search.addEventListener('blur', () => setTimeout(() => { results.hidden = true; }, 200));
   search.addEventListener('focus', paintResults);
@@ -567,6 +580,44 @@ export function renderSale(el, params = {}) {
     if (cameraOn) startCam(); else { stopCam(); camStatus.textContent = ''; }
   }
 
+  // ---------- فاتورة يدوية ----------
+  // الأصناف تُكتب سطرًا سطرًا: صنف مسجّل (بسعره ومخزونه) أو اسم وسعر من عند البائع (لا يمسّ المخزون).
+  async function openManualSheet(prefill = '') {
+    if (!products) products = await app.products.list();
+    const memory = (await app.meta.get('sale:manualItems', [])) || [];
+    const priceOf = (p) => {
+      const r = productInBase(p, { base, rates: app.shop?.settings?.rates });
+      if (r.error) return null;
+      const w = cart.tier === 'wholesale' ? wholesaleOf(r.product) : null;
+      return w !== null ? w : r.product.sell_price;
+    };
+    if (scanner) scanner.pause();
+    openManual({
+      base, products, memory, priceOf, prefill, canPrice: app.can('discount'),
+      onAdd: async (items) => {
+        let lines = cart.lines;
+        for (const it of items) {
+          if (it.product) {
+            const conv = productInBase(it.product, { base, rates: app.shop?.settings?.rates });
+            if (conv.error) throw new Error(conv.error);
+            const s = await app.db.stock.get(conv.product.id);
+            let line = makeLine(conv.product, { qty: it.qty, avgCost: s ? s.avgCost : null, tier: cart.tier || 'retail' });
+            if (it.price !== line.unit_price) line = { ...line, unit_price: it.price, key: `${line.key}:custom` };
+            lines = addLine(lines, line);
+          } else {
+            lines = [...lines, makeCustomLine({ name: it.name, amount: it.price, qty: it.qty, key: uuid() })];
+          }
+        }
+        cart.lines = lines;
+        const typed = items.filter((it) => !it.product);
+        if (typed.length) await app.meta.set('sale:manualItems', rememberManual(memory, typed));
+        feedback.ok(); changed();
+        toast(items.length === 1 ? `أُضيف «${items[0].name}»` : `أُضيف ${items.length} أصناف إلى الفاتورة`, { kind: 'ok', ms: 2200 });
+      },
+      onClose: () => { if (scanner) scanner.resume(); },
+    });
+  }
+
   // ---------- مبلغ بلا صنف ----------
   // بيع فوري لخدمة أو شيء غير مسجّل (طباعة، تصوير، تغليف…): المبلغ ثم Enter. الوصف اختياري،
   // وآخر ما كُتب يبقى أزرارًا على هذا الجهاز لضغطة واحدة في المرة القادمة.
@@ -591,7 +642,7 @@ export function renderSale(el, params = {}) {
       field('ما هو؟', name, 'يظهر في الفاتورة والتقارير. بلا وصف يُكتب «مبيعات متنوعة».'),
       recent.length ? h('div', { class: 'chips pay-quick' }, ...recent.map((n) => h('button', { class: 'chip', type: 'button', onclick: () => { name.value = n; amt.focus(); } }, n))) : null,
       button('أضف إلى الفاتورة', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
-      h('p', { class: 'muted small' }, 'لا يغيّر المخزون. شيء تبيعه كثيرًا بسعر ثابت؟ اجعله زرًّا من «زر جديد» فتبيعه بضغطة.'),
+      h('p', { class: 'muted small' }, 'لا يغيّر المخزون. عدة أصناف بكمياتها؟ استعمل «يدوي» بجانب البحث. شيء تبيعه كثيرًا بسعر ثابت؟ اجعله زرًّا من «زر جديد».'),
     ), { title: 'مبلغ بلا صنف', onClose: () => { if (scanner) scanner.resume(); } });
     setTimeout(() => amt.focus(), 150);
   }
@@ -907,6 +958,7 @@ export function renderSale(el, params = {}) {
     await loadProducts();
     // قادم من مسح القارئ في شاشة أخرى («بِعه الآن»): الصنف يدخل السلة مباشرة
     if (params.scan) { history.replaceState(null, '', '#/sale'); onCode(params.scan); }
+    if (params.manual) { history.replaceState(null, '', '#/sale'); openManualSheet(); }
   }, 0);
   // الحاسوب: قارئ باركود USB بدل الكاميرا، والمؤشر في البحث جاهز للكتابة
   if (isDesktop()) { cameraOn = false; camBtn.hidden = true; setTimeout(() => search.focus(), 50); }
@@ -919,6 +971,7 @@ export function renderSale(el, params = {}) {
     ...(app.can('discount') ? [{ key: 'F4', label: 'خصم على الفاتورة', run: openDiscount }] : []),
     { key: 'F6', label: 'اختر الزبون', run: chooseCustomer },
     ...(app.can('discount') ? [{ key: 'F7', label: 'مبلغ بلا صنف', run: openCustom }] : []),
+    { key: 'Ctrl+M', label: 'فاتورة يدوية (اكتب الأصناف بيدك)', run: () => openManualSheet() },
     { key: 'F8', label: 'علّق السلة', run: holdCart },
     { key: 'F9', label: 'السلال المعلّقة', run: openHeld },
     { key: 'Escape', run: () => { if (search.value) { search.value = ''; search.dispatchEvent(new Event('input')); } search.focus(); } },

@@ -136,3 +136,52 @@ test('weighed line: several carton weights add up to one line at today\'s price,
   const inv = [mk(44600, 1000), mk(11300, 900), mk(11800, 700), mk(52800, 1000), mk(63400, 1000)];
   assert.equal(cartTotals(inv).total, 179100);
 });
+
+// ---------- الفاتورة اليدوية ----------
+test('manual invoice: rows are read like a paper invoice book', async () => {
+  const { readManualRow, manualTotal } = await import('../src/domain/manual.js');
+  assert.deepEqual(readManualRow({ name: '', qty: '1', price: '' }), { empty: true });
+  assert.deepEqual(readManualRow({ name: ' سكر   5 كيلو ', qty: '3', price: '12.5' }), { name: 'سكر 5 كيلو', qty: 3000, price: 1250, total: 3750 });
+  // الكمية الفارغة = 1، والكسور للوزن والمتر
+  assert.equal(readManualRow({ name: 'قماش', qty: '', price: '10' }).qty, 1000);
+  assert.equal(readManualRow({ name: 'قماش', qty: '2.5', price: '10' }).total, 2500);
+  // سعر بلا اسم = «مبيعات متنوعة»
+  assert.equal(readManualRow({ name: '', qty: '1', price: '5' }).name, 'مبيعات متنوعة');
+  assert.equal(readManualRow({ name: 'سكر', qty: '1', price: '' }).field, 'price');
+  assert.equal(readManualRow({ name: 'سكر', qty: '1', price: '0' }).field, 'price');
+  assert.equal(readManualRow({ name: 'سكر', qty: '0', price: '5' }).field, 'qty');
+  assert.equal(readManualRow({ name: 'سكر', qty: 'x', price: '5' }).field, 'qty');
+  // موظف لا يغيّر السعر: سعر الصنف ثابت مهما كُتب
+  assert.equal(readManualRow({ name: 'سكر', qty: '2', price: '1' }, 'ILS', { fixedPrice: 700 }).total, 1400);
+  const t = manualTotal([readManualRow({ name: 'أ', qty: '2', price: '3' }), { empty: true }, readManualRow({ name: 'ب', qty: '1', price: '' })]);
+  assert.deepEqual(t, { total: 600, count: 1 });
+});
+
+test('manual invoice: typed names are remembered with their last price', async () => {
+  const { rememberManual, suggestManual } = await import('../src/domain/manual.js');
+  let mem = rememberManual([], [{ name: 'أسمنت', price: 2500 }, { name: 'رمل ناعم', price: 400 }]);
+  assert.deepEqual(mem.map((m) => m.name), ['رمل ناعم', 'أسمنت']);
+  // نفس الاسم بهمزة أخرى = نفس الصنف، بسعره الجديد وفي الأول
+  mem = rememberManual(mem, [{ name: 'اسمنت', price: 2700 }, { name: 'مبيعات متنوعة', price: 100 }]);
+  assert.deepEqual(mem, [{ name: 'اسمنت', price: 2700 }, { name: 'رمل ناعم', price: 400 }]);
+  assert.equal(rememberManual(mem, [{ name: 'س', price: 1 }], 2).length, 2);
+  assert.deepEqual(suggestManual(mem, 'أسم').map((m) => m.name), ['اسمنت']);
+  assert.deepEqual(suggestManual(mem, 'ناعم').map((m) => m.name), ['رمل ناعم']);
+  assert.deepEqual(suggestManual(mem, 'اسم', 4, ['أسمنت']), []);
+  assert.deepEqual(suggestManual(mem, ''), []);
+});
+
+test('manual invoice: a typed line with a quantity sells without touching stock', async () => {
+  const { makeCustomLine, cartTotals, buildSale } = await import('../src/domain/cart.js');
+  const line = makeCustomLine({ name: 'أسمنت', amount: 2500, qty: 3000, key: 'k' });
+  assert.equal(line.qty, 3000);
+  assert.equal(line.product_id, null);
+  assert.throws(() => makeCustomLine({ amount: 100, qty: 0, key: 'k' }));
+  assert.equal(cartTotals([line]).total, 7500);
+  let n = 0;
+  const sale = buildSale({ lines: [line], payments: [{ kind: 'cash', amount: 7500 }] }, { newId: () => `id${++n}`, now: '2026-12-20T10:00:00.000Z', prefix: 'A', seq: 1 });
+  assert.equal(sale.invoice.total, 7500);
+  assert.equal(sale.lines[0].qty, 3000);
+  assert.equal(sale.lines[0].total, 7500);
+  assert.equal(sale.movements.length, 0);
+});

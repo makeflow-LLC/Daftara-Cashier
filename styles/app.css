@@ -1729,3 +1729,39 @@ select.input{appearance:auto;min-height:48px}
 @media (prefers-reduced-motion:reduce){.ask-dots i,.ask-heard-dot{animation:none}}
 .ask-text,.ask-q,.ask-draft-title,.ask-draft-line span{overflow-wrap:anywhere;min-width:0}
 .ask-a{min-width:0;max-width:100%}
+
+/* ---------------- الفاتورة اليدوية (features/sale/manual.js) ---------------- */
+.sale-search-line{display:flex;align-items:stretch;gap:var(--space-2);margin-top:var(--space-3)}
+.sale-search .sale-search-line .search-row{flex:1;min-width:0;margin:0}
+.manual-btn{flex:none;display:inline-flex;align-items:center;gap:6px;padding:0 14px;min-height:48px;border-radius:var(--radius-md);
+  background:var(--brand-100);color:var(--brand-700);border:2px solid var(--brand-200);font-weight:700;font-size:15px}
+.manual-btn:active{background:var(--brand-200)}
+.manual-hit .row-ic{color:var(--brand-700)}
+.manual .mi-hint{margin:0 0 var(--space-3)}
+.mi-list{display:grid;gap:var(--space-2)}
+.mi-row{padding:6px var(--space-2) var(--space-2);border-radius:var(--radius-md);background:var(--color-card);border:1.5px solid var(--frame)}
+.mi-row.is-product{border-color:var(--brand-200);background:var(--brand-100)}
+.mi-top{display:flex;align-items:center;gap:var(--space-2)}
+.mi-n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--neutral-200);color:var(--color-muted);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.mi-top .mi-name{flex:1;min-width:0}
+.mi-del[hidden]{display:none}
+.mi-nums{display:flex;align-items:flex-end;gap:6px;margin-top:4px}
+.manual .mi-row .input{min-height:42px;height:42px;padding-top:0;padding-bottom:0}
+.mi-f{flex:1;min-width:0;display:block}
+.mi-f > span{display:block;font-size:12.5px;font-weight:600;color:var(--color-muted);margin-bottom:2px}
+.mi-f .input{width:100%;text-align:center;font-family:var(--font-num);font-weight:700}
+.mi-f .input[readonly]{background:transparent;color:var(--color-muted)}
+.mi-x{flex:none;padding-bottom:10px;color:var(--color-muted);font-weight:700}
+.mi-sum{flex:1.1;min-width:0;padding-bottom:10px;text-align:left;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-sug{margin-top:6px;border-radius:var(--radius-md);background:#fff;border:1.5px solid var(--frame);overflow:hidden}
+.mi-sug[hidden]{display:none}
+.mi-opt{display:flex;align-items:center;gap:var(--space-2);width:100%;min-height:46px;padding:0 var(--space-3);text-align:right;font-weight:600}
+.mi-opt + .mi-opt{border-top:1px solid var(--color-divider)}
+.mi-opt:active{background:var(--brand-100)}
+.mi-opt .ic{flex:none;color:var(--brand-700)}
+.mi-opt-mem .ic{color:var(--color-muted)}
+.mi-opt-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-add{margin-top:var(--space-2)}
+.mi-foot{position:sticky;bottom:calc(-1 * (var(--space-4) + var(--sab)));z-index:2;margin-top:var(--space-2);padding:var(--space-2) 0 calc(var(--space-4) + var(--sab));margin-bottom:calc(-1 * (var(--space-4) + var(--sab)));background:var(--color-bg)}
+.mi-total{display:flex;align-items:center;justify-content:space-between;margin:0 0 var(--space-2);padding:6px var(--space-3);border-radius:var(--radius-md);background:var(--neutral-200);font-weight:700}
+.mi-total .num{font-size:22px}
