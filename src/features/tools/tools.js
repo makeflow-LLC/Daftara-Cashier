@@ -17,6 +17,7 @@ import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { exportBackup, checkBackup, restoreBackup } from '../../core/backup.js';
 import { sendFile } from '../invoices/share.js';
+import { openExport, protectionCard } from './export.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -30,7 +31,7 @@ export function pickFile(accept) {
     f.click();
   });
 }
-function loadXlsx() {
+export function loadXlsx() {
   return new Promise((resolve, reject) => {
     if (globalThis.Xlsx) { resolve(); return; }
     const s = document.createElement('script');
@@ -42,6 +43,7 @@ function loadXlsx() {
 // ============ القائمة ============
 export function renderTools(el) {
   const go = (p) => () => navigate(p);
+  const prot = app.can('settings') ? protectionCard() : null;
   el.append(header('أدوات', { back: true }), h('div', { class: 'page cols-2' },
     // النقل من برنامج آخر: لصاحب المحل (ينقل أصنافًا وأرصدة زبائن وموردين معًا)
     app.staff && !app.user?.owner ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الانتقال من برنامج آخر'), h('div', { class: 'list' },
@@ -51,8 +53,11 @@ export function renderTools(el) {
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),
       app.feature('labels') ? row({ icon: 'scan', title: 'ملصقات الباركود', sub: 'ورقة A4 للطباعة للأصناف بلا باركود', onclick: go('/tools/labels') }) : null,
       row({ icon: 'receipt', title: 'تصدير الأصناف إلى Excel', sub: 'كل الأصناف بأسعارها ومخزونها', onclick: exportProducts }))),
-    !app.can('settings') ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'النسخة الاحتياطية'), h('div', { class: 'list' },
-      row({ icon: 'cloudUp', title: 'احفظ نسخة احتياطية', sub: 'ملف فيه كل بيانات المحل — أرسله لنفسك على واتساب', onclick: saveBackup }),
+    h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'تصدير البيانات'), h('div', { class: 'list' },
+      row({ icon: 'receipt', title: 'تصدير إلى Excel', sub: 'الزبائن وديونهم، الفواتير، المشتريات، المصاريف… في ملف واحد', onclick: openExport }))),
+    !prot ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'حماية البيانات والنسخة الاحتياطية'), h('div', { class: 'list' },
+      prot.el,
+      row({ icon: 'cloudUp', title: 'احفظ نسخة احتياطية', sub: 'ملف فيه كل بيانات المحل — أرسله لنفسك على واتساب أو البريد', onclick: async () => { if (await saveBackup()) prot.refresh(); } }),
       row({ icon: 'undo', title: 'استعادة نسخة', sub: 'تستبدل كل ما على هذا الجوال بما في الملف', onclick: () => restoreFromFile() }))),
   ));
 }
@@ -70,13 +75,15 @@ async function exportProducts() {
   } catch (e) { console.error(e); feedback.error(); toast('تعذّر التصدير', { kind: 'error' }); }
 }
 
-async function saveBackup() {
+/** يرجع true إن حُفظت النسخة. */
+export async function saveBackup() {
   try {
     const data = await exportBackup(app.db);
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     await sendFile({ blob, name: `cashier-backup-${today()}.json`, mime: 'application/json' }, '', `نسخة احتياطية — ${app.shop.name}`, { chooser: true });
     await app.meta.set('lastBackupAt', new Date().toISOString());
-  } catch (e) { console.error(e); feedback.error(); toast('تعذّر حفظ النسخة', { kind: 'error' }); }
+    return true;
+  } catch (e) { console.error(e); feedback.error(); toast('تعذّر حفظ النسخة', { kind: 'error' }); return false; }
 }
 
 /** يُستعمل من الأدوات ومن شاشة الإعداد الأول. */

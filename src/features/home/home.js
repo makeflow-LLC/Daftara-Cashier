@@ -10,6 +10,7 @@ import { openFeedback } from '../help/feedback.js';
 import { licenseBanner } from '../subscribe/subscribe.js';
 import { accountBanner, maybeNudgeAccount } from '../account/account.js';
 import { reminderBanner } from '../customers/remind.js';
+import { backupBanner } from '../tools/export.js';
 import { userChip } from '../staff/staff.js';
 import { dailyReportBanner } from '../reports/daily.js';
 import { notifyBanner } from '../reports/notify.js';
@@ -55,6 +56,7 @@ export function renderHome(el) {
       reminderBanner(),
       dailyBox,
       accountBanner(),
+      backupBanner(),
       stats,
       goalBox,
       h('div', { class: 'quick' },
