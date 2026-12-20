@@ -31,10 +31,11 @@ export const isPayoutEntry = (e) => e.type === 'adjustment' && e.amount > 0 && !
 /** ملاحظة قيد الصرف كما تُحفظ: «صرف رصيد» أو «صرف رصيد · ملاحظة». */
 export const payoutNote = (note) => { const t = String(note ?? '').trim().slice(0, 60); return t ? `${PAYOUT_NOTE} · ${t}` : PAYOUT_NOTE; };
 /** اسم القيد في الكشف. */
-export const entryLabel = (e) => (isDiscountEntry(e) ? 'خصم' : isPayoutEntry(e) ? 'صرف رصيد له' : ENTRY_LABELS[e.type] || '');
+export const entryLabel = (e) => (isOffsetEntry(e) ? OFFSET_NOTE : isDiscountEntry(e) ? 'خصم' : isPayoutEntry(e) ? 'صرف رصيد له' : ENTRY_LABELS[e.type] || '');
 /** ملاحظة القيد للعرض: «خصم» و«صرف رصيد» وحدهما لا تُكرَّران بجانب اسم القيد. */
 export const entryNote = (e) => {
   if (!e.note) return null;
+  if (isOffsetEntry(e)) return e.note.slice(OFFSET_NOTE.length).trim() || null;
   if (isDiscountEntry(e) && e.note === DISCOUNT_NOTE) return null;
   if (isPayoutEntry(e)) return e.note.slice(PAYOUT_NOTE.length).replace(/^\s*·\s*/, '') || null;
   return e.note;
@@ -93,8 +94,24 @@ export function ledgerView(entries) {
     .reverse();
 }
 
-/** قيد يُعدَّل من كشف الزبون؟ (قيود الفواتير تُصحَّح بالمرتجع من الفاتورة نفسها) */
-export const editableEntry = (e) => !e.invoice_id && !isVoidEntry(e) && !e.cancelled;
+// ---------- الزبون تاجر أيضًا: حسابان مرتبطان ومقاصّة بينهما ----------
+// الشخص نفسه قد يشتري منك ويبيعك (تشتري منه جهازًا مستعملًا مثلًا). يبقى له حساب زبون (ما لك عنده) وحساب تاجر
+// (ما عليك له) مرتبطان (suppliers.customer_id). «المقاصّة» تخصم الأقل منهما من الحسابين معًا بلا نقد:
+// قيد payment سالب في كل حساب بلا payment_id، ملاحظته تبدأ بـ OFFSET_NOTE — لا نوع جديد في الخادم.
+export const OFFSET_NOTE = 'مقاصّة';
+export const isOffsetEntry = (e) => e.type === 'payment' && !e.payment_id && !e.invoice_id
+  && typeof e.note === 'string' && e.note.startsWith(OFFSET_NOTE);
+/**
+ * صافي الحسابين: owes ما على الزبون لك، owed ما عليك له كتاجر.
+ * يرجع { net (موجب = لك عنده، سالب = له عندك), side: 'theirs' | 'yours' | 'even', offset: ما يمكن مقاصّته الآن }.
+ */
+export function netPosition(owes, owed) {
+  const net = (owes || 0) - (owed || 0);
+  return { net, side: net > 0 ? 'theirs' : net < 0 ? 'yours' : 'even', offset: Math.max(0, Math.min(owes || 0, owed || 0)) };
+}
+
+/** قيد يُعدَّل من كشف الزبون؟ (قيود الفواتير تُصحَّح بالمرتجع من الفاتورة نفسها، والمقاصّة تُلغى من الحسابين معًا) */
+export const editableEntry = (e) => !e.invoice_id && !isVoidEntry(e) && !e.cancelled && !isOffsetEntry(e);
 
 /** عمر أقدم دين لم يُسدَّد (الدفعات تسدّد الأقدم أولًا). null إن لم يكن عليه شيء. */
 export function oldestUnpaidAt(entries) {
@@ -352,6 +369,9 @@ export function statementDetailText({ shopName, customerName, model, currency = 
 export const SUPPLIER_ENTRY_LABELS = Object.freeze({
   opening: 'رصيد سابق', purchase: 'فاتورة شراء', payment: 'دفعة له', return: 'مرتجع له', adjustment: 'بضاعة بالدين',
 });
+/** اسم قيد التاجر وملاحظته للعرض (المقاصّة تُسمّى باسمها لا «دفعة له»). */
+export const supplierEntryLabel = (e) => (isOffsetEntry(e) ? OFFSET_NOTE : SUPPLIER_ENTRY_LABELS[e.type] || '');
+export const supplierEntryNote = (e) => (isOffsetEntry(e) ? e.note.slice(OFFSET_NOTE.length).trim() || null : e.note || null);
 
 /** كشف حسابك عند التاجر نصًا (آخر limit قيدًا) لترسله له على واتساب وتطابقا الحساب. */
 export function supplierStatementText({ shopName, supplierName, entries, currency = 'ILS', limit = 15, formatDate = (iso) => iso.slice(0, 10) }) {

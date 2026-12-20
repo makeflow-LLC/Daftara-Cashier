@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -210,6 +210,7 @@ create index if not exists cashier_customer_entries_customer on public.cashier_c
 create table if not exists public.cashier_suppliers (
   id uuid primary key, shop_id uuid not null references public.cashier_shops(id) on delete cascade,
   name text not null, phone text, note text,
+  customer_id uuid,                              -- الزبون المرتبط به إن كان زبونًا أيضًا (0020)
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz
 );
@@ -1995,5 +1996,10 @@ revoke all on function public.cashier_license_checkin(uuid, text) from public, a
 grant execute on function public.cashier_license_checkin(uuid, text) to authenticated;
 revoke all on function public.cashier_admin_data() from public, anon;
 grant execute on function public.cashier_admin_data() to authenticated;
+
+-- ===== 0020_supplier_customer_link.sql =====
+-- الزبون تاجر أيضًا: حساب التاجر المرتبط بزبون (تشتري منه كما تبيعه). null = تاجر فقط.
+-- لمن شغّل 0001 قبل إضافة العمود. بلا هذا العمود يعمل الربط على الجهاز نفسه ولا ينتقل لبقية الأجهزة حتى يُضاف. آمن لإعادة التشغيل.
+alter table public.cashier_suppliers add column if not exists customer_id uuid;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

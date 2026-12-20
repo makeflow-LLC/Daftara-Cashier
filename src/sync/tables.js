@@ -32,7 +32,7 @@ export const TABLES = [
   { name: 'customers', remote: 'cashier_customers', mode: 'lww', columns: {
     id: null, shop_id: null, name: '', phone: null, note: null, credit_limit: null, source: null, external_ref: null, ...LWW } },
   { name: 'suppliers', remote: 'cashier_suppliers', mode: 'lww', columns: {
-    id: null, shop_id: null, name: '', phone: null, note: null, ...LWW } },
+    id: null, shop_id: null, name: '', phone: null, note: null, customer_id: null, ...LWW } },
   { name: 'invoices', remote: 'cashier_invoices', mode: 'lww', columns: {
     id: null, shop_id: null, branch_id: null, device_id: null, number: '', seq: 0, type: 'sale', status: 'final',
     customer_id: null, supplier_id: null, original_invoice_id: null, currency: 'ILS', subtotal: 0, discount: 0,

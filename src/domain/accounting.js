@@ -10,7 +10,7 @@
 //   شيكات برسم التحصيل = الشيكات الواردة التي لم تُصرف بعد
 import { divRound } from './money.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
-import { isVoidEntry, isDiscountEntry, isPayoutEntry, DISCOUNT_NOTE } from './ledger.js';
+import { isVoidEntry, isDiscountEntry, isPayoutEntry, isOffsetEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
 import { dateTimeText } from './invoice.js';
 import { closingLabel } from './closing.js';
@@ -392,7 +392,7 @@ export function buildJournal(data, chart) {
       : x.type === 'opening' || x.type === 'import' ? 'capital' : x.type === 'adjustment' && !x.invoice_id ? 'sales' : 'suspense';
     const memo = cheque ? chequeMemo(cheque, x, cn(x.customer_id)) : x.type === 'opening' ? `رصيد سابق على ${cn(x.customer_id)}` : x.type === 'import' ? `رصيد مستورد من دفترة: ${cn(x.customer_id)}`
       : x.type === 'adjustment' && isDiscountEntry(x) ? `خصم على دين ${cn(x.customer_id)}${x.note && x.note !== DISCOUNT_NOTE ? ` (${x.note})` : ''}` // ينقص المبيعات
-      : x.type === 'adjustment' ? `${isVoidEntry(x) ? 'تصحيح دين' : 'دين بلا فاتورة'} على ${cn(x.customer_id)}${x.note && !isVoidEntry(x) ? ` (${x.note})` : ''}` : `قيد على ${cn(x.customer_id)}`;
+      : x.type === 'adjustment' ? `${isVoidEntry(x) ? 'تصحيح دين' : 'دين بلا فاتورة'} على ${cn(x.customer_id)}${x.note && !isVoidEntry(x) ? ` (${x.note})` : ''}` : isOffsetEntry(x) ? `مقاصّة مع حسابه كتاجر: ${cn(x.customer_id)}` : `قيد على ${cn(x.customer_id)}`;
     const e = entry(`ce:${x.id}`, x.created_at, cheque ? 'cheque' : 'customer_entry', memo, { ref: cheque ? { type: 'cheque', id: cheque.id } : { type: 'customer', id: x.customer_id } });
     e.dr('ar', x.amount).cr(contra, x.amount);
     e.done();
@@ -402,7 +402,7 @@ export function buildJournal(data, chart) {
     const contra = cheque ? (cheque.direction === 'in' ? 'cheques_in' : 'cheques_out')
       : x.type === 'opening' ? 'capital' : x.type === 'adjustment' && !x.invoice_id ? 'purchases_misc' : 'suspense';
     const memo = cheque ? chequeMemo(cheque, x, sn(x.supplier_id), true) : x.type === 'opening' ? `رصيد سابق لـ ${sn(x.supplier_id)}`
-      : x.type === 'adjustment' ? `${isVoidEntry(x) ? 'تصحيح دين' : 'بضاعة بالدين بلا فاتورة'} — ${sn(x.supplier_id)}${x.note && !isVoidEntry(x) ? ` (${x.note})` : ''}` : `قيد لـ ${sn(x.supplier_id)}`;
+      : x.type === 'adjustment' ? `${isVoidEntry(x) ? 'تصحيح دين' : 'بضاعة بالدين بلا فاتورة'} — ${sn(x.supplier_id)}${x.note && !isVoidEntry(x) ? ` (${x.note})` : ''}` : isOffsetEntry(x) ? `مقاصّة مع حسابه كزبون: ${sn(x.supplier_id)}` : `قيد لـ ${sn(x.supplier_id)}`;
     const e = entry(`se:${x.id}`, x.created_at, cheque ? 'cheque' : 'supplier_entry', memo, { ref: cheque ? { type: 'cheque', id: cheque.id } : { type: 'supplier', id: x.supplier_id } });
     e.cr('ap', x.amount).dr(contra, x.amount);
     e.done();

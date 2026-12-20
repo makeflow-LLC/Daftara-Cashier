@@ -1788,3 +1788,12 @@ select.input{appearance:auto;min-height:48px}
 .xp .chips{margin-bottom:var(--space-4)}
 .bk-banner .icon-btn{flex:none}
 .bk-banner .lic-cta{border:0;color:inherit;min-height:40px}
+/* الزبون تاجر أيضًا: بطاقة الحساب الآخر والصافي */
+.party-card{margin:0 0 var(--space-3);padding:var(--space-3);border-radius:var(--radius-lg);background:#fff;border:2px solid var(--frame)}
+.party-line{display:flex;align-items:center;gap:8px;font-weight:600}
+.party-net{margin:6px 0 10px;font-size:17px;font-weight:800}
+.party-net.theirs{color:var(--pink-700)}
+.party-net.yours{color:var(--brand-700)}
+.party-acts{display:flex;flex-wrap:wrap;gap:8px}
+.party-acts .chip{min-height:42px;font-size:15px}
+.picker-head{padding:var(--space-3) var(--space-2) var(--space-1);font-size:14px;font-weight:700;color:var(--color-muted)}
