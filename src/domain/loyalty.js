@@ -74,6 +74,8 @@ export function redeemPlan(lines, discount, points, rules, tax = null) {
   const p = rules && points > 0 ? Math.min(points, Math.floor(((base.subtotal - base.discount) * rules.per) / rules.worth)) : 0;
   if (p <= 0) return { totals: base, discount, points: 0, value: 0 };
   const value = pointsValue(p, rules);
+  // نقاط قيمتها أقل من أصغر وحدة نقد لا تُصرف: لا تُحرق بلا خصم
+  if (value <= 0) return { totals: base, discount, points: 0, value: 0 };
   const eff = { type: 'amount', value: base.discount + value };
   return { totals: cartTotals(lines, eff, 0, tax), discount: eff, points: p, value };
 }

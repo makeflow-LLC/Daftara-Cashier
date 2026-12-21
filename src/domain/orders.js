@@ -191,7 +191,7 @@ export function orderTakenText({ shopName, order, paid = 0, currency = 'ILS' }) 
  * واسم الزبون وجواله وعنوانه على الفاتورة. بلا سعر: سلة فارغة يملؤها البائع.
  */
 export function orderCart(order) {
-  const lines = order.total > 0 ? [makeCustomLine({ name: order.title || `طلبية ${order.number}`, amount: order.total, key: `order:${order.id}` })] : [];
+  const lines = order.total > 0 ? [makeCustomLine({ name: order.title || `طلبية ${order.number}`, amount: order.total, key: `order:${order.id}:custom` })] : [];
   const contact = order.phone || (order.delivery === 'delivery' && order.address)
     ? { phone: order.phone || null, address: order.delivery === 'delivery' ? order.address || null : null } : null;
   return { lines, name: order.customer_name || null, contact, order: { id: order.id, number: order.number } };

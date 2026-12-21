@@ -199,7 +199,11 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
   const at = env.at || null;
   const stamp = at || env.now;
   if (!lines.length) throw new Error('السلة فارغة');
-  for (const l of lines) assertInt(l.qty, 'qty');
+  for (const l of lines) {
+    assertInt(l.qty, 'qty'); assertInt(l.unit_price, 'unit_price'); assertInt(l.discount || 0, 'discount');
+    if (l.qty <= 0 || l.unit_price < 0 || (l.discount || 0) < 0) throw new Error(`سطر «${l.name}» غير صحيح`);
+  }
+  if (discount && discount.value) assertInt(discount.value, 'discount');
   const pre = cartTotals(lines, discount, 0, tax);
   const err = validatePayment(pre.total, payments, customerId);
   if (err) throw new Error(err);
@@ -270,15 +274,24 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
 export function returnableLines(originalLines, previousReturnLines = []) {
   // سطر بلا صنف يُعرف باسمه وسعره
   const key = (l) => (l.product_id ? `${l.product_id}:${l.unit_id || ''}` : `custom:${l.name}:${l.unit_price}`);
-  const returned = new Map();
-  for (const r of previousReturnLines) returned.set(key(r), (returned.get(key(r)) || 0) + r.qty);
-  const out = [];
-  for (const l of originalLines) {
-    const k = key(l);
-    const already = Math.min(l.qty, returned.get(k) || 0);
-    returned.set(k, (returned.get(k) || 0) - already);
-    out.push({ line: l, sold: l.qty, returned: already, returnable: l.qty - already });
+  // الصنف نفسه قد يكون على سطرين (واحد بخصم وواحد بلا خصم، أو وزنان): سطر المرتجع يحمل موضع سطره الأصلي
+  // (buildReturn)، فيُحسب عليه هو. ما لا يطابق موضعه (مرتجعات قديمة) يُحسب على أول سطر للصنف كما كان.
+  const got = originalLines.map(() => 0);
+  const loose = new Map();
+  for (const r of previousReturnLines) {
+    const i = originalLines.findIndex((l) => (l.position || 0) === (r.position || 0) && key(l) === key(r));
+    const room = i < 0 ? 0 : Math.min(r.qty, originalLines[i].qty - got[i]);
+    if (room > 0) got[i] += room;
+    if (r.qty - room > 0) loose.set(key(r), (loose.get(key(r)) || 0) + r.qty - room);
   }
+  const out = [];
+  originalLines.forEach((l, i) => {
+    const k = key(l);
+    const extra = Math.min(l.qty - got[i], loose.get(k) || 0);
+    if (extra > 0) loose.set(k, loose.get(k) - extra);
+    const already = got[i] + extra;
+    out.push({ line: l, sold: l.qty, returned: already, returnable: l.qty - already });
+  });
   return out;
 }
 
@@ -322,7 +335,8 @@ export function buildReturn(original, originalLines, picks, refund, env) {
     if (p.qty > p.line.qty) throw new Error('الكمية أكبر من المباع');
     const total = p.qty === p.line.qty ? nets[i] : divRound(nets[i] * p.qty, p.line.qty);
     return {
-      id: env.newId(), invoice_id: invoiceId, position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,
+      // position = موضع السطر الأصلي: به يُعرف أي سطر رُجع حين يتكرر الصنف في الفاتورة (returnableLines)
+      id: env.newId(), invoice_id: invoiceId, position: p.line.position ?? position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,
       unit_factor: p.line.unit_factor, qty: p.qty, unit_price: p.line.unit_price, discount: 0, total, unit_cost: p.line.unit_cost,
       created_at: env.now,
     };
@@ -389,7 +403,7 @@ export function buildVoid({ invoice, lines, payments = [], entries = [] }, env) 
     id: env.newId(), invoice_id: invoice.id, customer_id: p.customer_id ?? null,
     cash_session_id: p.method_kind === 'cash' && !at ? env.cashSessionId ?? null : null,
     direction: 'out', method_id: p.method_id ?? null, method_kind: p.method_kind, amount: p.amount, fee: 0,
-    currency: p.currency || invoice.currency, note: `إلغاء ${invoice.number}`, created_at: stamp,
+    currency: p.currency || invoice.currency, amount_currency: p.amount_currency ?? null, rate: p.rate ?? null, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const customerEntries = entries.filter((e) => e.invoice_id === invoice.id && e.type === 'sale_credit' && e.amount > 0).map((e) => ({
     id: env.newId(), customer_id: e.customer_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
