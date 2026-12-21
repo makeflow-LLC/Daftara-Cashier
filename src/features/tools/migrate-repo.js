@@ -2,7 +2,7 @@
 // - على دفعات (معاملة لكل 100 سجل): آلاف الأصناف لا تجمّد الجوال، وما حُفظ يبقى إن انقطع شيء.
 // - إعادة نقل الملف نفسه لا تكرر شيئًا (domain/migrate.js: planItems و planParties).
 // - آخر نقل يُتراجع عنه: ما أضافه ولم يُمسّ بعدُ يُحذف، ورصيده يُعكس فتبقى الدفاتر سليمة.
-import { planItems, planParties, MIGRATE_NOTE, MIGRATE_SOURCE } from '../../domain/migrate.js';
+import { planItems, planParties, MIGRATE_NOTE, MIGRATE_SOURCE, EXCEL_SOURCE } from '../../domain/migrate.js';
 import { isShareableBarcode } from '../../domain/product.js';
 import { VOID_PREFIX, effectiveEntries } from '../../domain/ledger.js';
 
@@ -30,7 +30,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     const [rows, entries] = await Promise.all([db.table(table).toArray(), db.table(entriesTable).toArray()]);
     const by = new Map();
     for (const e of entries) { const x = by.get(e[fk]) || { balance: 0, touched: false }; x.balance += e.amount; if (e.type !== 'opening') x.touched = true; by.set(e[fk], x); }
-    return rows.filter((r) => !r.deleted).map((r) => ({ id: r.id, name: r.name, phone: r.phone, ref: r.source === MIGRATE_SOURCE ? r.external_ref : null, balance: by.get(r.id)?.balance || 0, touched: by.get(r.id)?.touched || false }));
+    return rows.filter((r) => !r.deleted).map((r) => ({ id: r.id, name: r.name, phone: r.phone, ref: r.source === MIGRATE_SOURCE || r.source === EXCEL_SOURCE ? r.external_ref : null, balance: by.get(r.id)?.balance || 0, touched: by.get(r.id)?.touched || false }));
   }
   async function chunks(list, onProgress, total, done, fn) {
     for (let i = 0; i < list.length; i += CHUNK) {
@@ -115,9 +115,10 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     /**
      * ينقل الزبائن (أو الموردين) بأرصدتهم. الرصيد قيد «رصيد سابق» واحد؛ السالب = له عندك (أو لك عند المورد).
      * الموجود بالاسم أو برمز حسابه: رصيده يصير كما في الملف ما دام بلا حركات في التطبيق.
+     * note و source: «نقل من الأصيل» افتراضًا، أو «استيراد من Excel» لملف المحل نفسه.
      * يرجع { added, updated, same, kept, owed }.
      */
-    async importParties(kind, list, { update = true, onProgress = null } = {}) {
+    async importParties(kind, list, { update = true, onProgress = null, note = MIGRATE_NOTE, source = MIGRATE_SOURCE } = {}) {
       const [table, entriesTable, fk] = TABLES[kind];
       const plan = await repo.previewParties(kind, list, { update });
       const total = plan.add.length + plan.change.length;
@@ -127,9 +128,9 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
       await chunks(plan.add, onProgress, total, done, async (w, p) => {
         const row = await w.put(table, {
           name: p.name, phone: p.phone, note: p.note,
-          ...(kind === 'customer' ? { source: MIGRATE_SOURCE, external_ref: p.ref } : {}),
+          ...(kind === 'customer' ? { source, external_ref: p.ref } : {}),
         });
-        if (p.balance) await w.append(entriesTable, { [fk]: row.id, type: 'opening', amount: p.balance, note: MIGRATE_NOTE });
+        if (p.balance) await w.append(entriesTable, { [fk]: row.id, type: 'opening', amount: p.balance, note });
         owed += Math.max(0, p.balance);
         created.push(row.id);
       });
@@ -137,7 +138,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
         const old = await db.table(table).get(c.id);
         if (!old || old.deleted) return;
         if (c.phone) await w.put(table, { ...old, phone: c.phone });
-        if (c.diff) await w.append(entriesTable, { [fk]: c.id, type: 'opening', amount: c.diff, note: MIGRATE_NOTE });
+        if (c.diff) await w.append(entriesTable, { [fk]: c.id, type: 'opening', amount: c.diff, note });
       });
       if (created.length) await db.meta.put({ key: lastKey(kind), value: { at: clock(), ids: created } });
       return { added: plan.add.length, updated: plan.change.length, same: plan.same, kept: plan.kept, owed };

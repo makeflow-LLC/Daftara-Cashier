@@ -67,6 +67,8 @@ test('xlsx: every sheet in workbook order with its name; an empty first sheet is
 test('csv: quotes, delimiters, BOM', () => {
   assert.deepEqual(parseCsv('﻿name;price\n"سكر; ناعم";5,5\r\n\r\n"قال ""نعم""";3'), [['name', 'price'], ['سكر; ناعم', '5,5'], ['قال "نعم"', '3']]);
   assert.deepEqual(readTable(new TextEncoder().encode('a,b\n1,2'), 'x.csv'), [['a', 'b'], ['1', '2']]);
+  // سطر عنوان بلا فواصل فوق الجدول، وأرقام بفاصلة عشرية داخل ملف مفصول بفاصلة منقوطة
+  assert.deepEqual(parseCsv('دفتر ديون المحل\n\nالعميل;عليه\nخالد;250,5\nسمير;40'), [['دفتر ديون المحل'], ['العميل', 'عليه'], ['خالد', '250,5'], ['سمير', '40']]);
   assert.throws(() => readTable(new Uint8Array([0xd0, 0xcf, 1, 2, 3]), 'old.xls'), /xlsx/);
 });
 

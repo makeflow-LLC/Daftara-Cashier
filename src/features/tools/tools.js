@@ -117,6 +117,15 @@ export async function productsTemplate() {
   } catch (e) { console.error(e); feedback.error(); toast('تعذّر تجهيز النموذج', { kind: 'error' }); }
 }
 
+export async function customersTemplate() {
+  try {
+    await loadXlsx();
+    const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const rows = [['اسم الزبون', 'رقم الجوال', 'ما عليه (الدين)', 'ملاحظة'], ['أحمد سالم', '0599123456', 150, 'حي الرمال'], ['أم محمد', '', 42.5, '']];
+    await sendFile({ blob: new Blob([globalThis.Xlsx.build([{ name: 'الزبائن', cols: [30, 16, 16, 26], rows }])], { type: mime }), name: 'customers-template.xlsx', mime }, '', 'نموذج زبائن دفترة كاشير', { chooser: true });
+  } catch (e) { console.error(e); feedback.error(); toast('تعذّر تجهيز النموذج', { kind: 'error' }); }
+}
+
 // ============ تحديث الأسعار ============
 export async function renderPrices(el) {
   const [all, cats] = await Promise.all([app.products.list(), app.products.categories()]);

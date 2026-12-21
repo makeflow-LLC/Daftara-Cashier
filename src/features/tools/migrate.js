@@ -2,24 +2,21 @@
 // اختيار الملف، مراجعة ما فهمناه من أعمدته مع مجموع يُقارَن بالأصيل، ثم النقل — وتراجع عنه إن لم يعجبك.
 // القراءة والفهم في domain (files.js و migrate.js)، والحفظ في migrate-repo.js.
 // والمعالج نفسه بوجه آخر هو «استيراد أصناف من Excel» (renderExcelImport): ملف المحل نفسه أيًّا كان مصدره،
-// محطة الأصناف وحدها وبلا ذكر للأصيل — القراءة والمطابقة والحفظ والتراجع واحدة.
+// محطة واحدة (الأصناف، أو الزبائن وديونهم: renderCustomersImport) وبلا ذكر للأصيل — القراءة والمطابقة والحفظ والتراجع واحدة.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, row, button, field, emptyState, money, switchRow } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { readTables } from '../../domain/files.js';
-import { fieldsOf, analyzeTable, bestTable, rowsToItems, rowsToParties, MIGRATE_NOTE } from '../../domain/migrate.js';
+import { fieldsOf, analyzeTable, bestTable, rowsToItems, rowsToParties, MIGRATE_NOTE, MIGRATE_SOURCE, EXCEL_NOTE, EXCEL_SOURCE } from '../../domain/migrate.js';
 import { formatMoney } from '../../domain/currency.js';
 import { formatQty, unit as unitInfo } from '../../domain/units.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { openLink } from '../customers/customers.js';
 import { SUPPORT_PHONE } from '../help/feedback.js';
-import { pickFile, productsTemplate, exportProducts } from './tools.js';
-
-/** ملاحظة الرصيد الافتتاحي لما يدخل من ملف Excel عادي. */
-export const EXCEL_NOTE = 'استيراد من Excel';
+import { pickFile, productsTemplate, customersTemplate, exportProducts } from './tools.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 const fmt = (v) => formatMoney(v, cur());
@@ -61,23 +58,44 @@ const wordOf = (n, c) => (n % 100 >= 3 && n % 100 <= 10 ? c.many : c.one);
 const nOf = (n, c) => `${Number(n).toLocaleString('en-US')} ${wordOf(n, c)}`;
 const UNDO_LABEL = { items: 'للأصناف', customer: 'للزبائن', supplier: 'للموردين' };
 
+// وجه «استيراد من Excel» لكل محطة: ما يُكتب في شاشة البداية
+const EXCEL = {
+  items: {
+    title: 'استيراد من Excel', hero: 'ارفع ملف أصنافك', text: 'ملف Excel (‎.xlsx أو ‎.xls) أو CSV فيه أصنافك، كل صنف في سطر — تدخل كلها مرة واحدة.', mine: 'أصنافي',
+    facts: ['عمود لاسم الصنف — هو المطلوب الوحيد.', 'وما وُجد من: سعر البيع، سعر التكلفة، الباركود، الكمية، التصنيف، الوحدة.'],
+    again: 'رفعت الملف نفسه مرة ثانية؟ لا يتكرر صنف: الموجود يتحدّث بما تغيّر فيه.',
+    undo: 'تُحذف الأصناف التي أضافها آخر استيراد وتخرج كميتها من المخزون. ما بيع منه أو سُجّلت عليه حركة بعد الاستيراد يبقى كما هو.',
+    another: 'ارفع ملفًا ثانيًا: الصنف نفسه يتحدّث ولا يتكرر', none: 'لم نجد أصنافًا بهذه الأعمدة',
+  },
+  customer: {
+    title: 'استيراد الزبائن', hero: 'ارفع ملف زبائنك', text: 'ملف Excel (‎.xlsx أو ‎.xls) أو CSV فيه زبائنك، كل زبون في سطر — يدخلون كلهم بديونهم مرة واحدة.', mine: 'زبائني وديونهم',
+    facts: ['عمود لاسم الزبون — هو المطلوب الوحيد.', 'وما وُجد من: رقم الجوال، ما عليه (عمود «الرصيد» أو «الدين»، أو عمودا «مدين» و«دائن»)، العنوان أو ملاحظة.'],
+    again: 'رفعت الملف نفسه مرة ثانية؟ لا يتكرر زبون: الموجود يأخذ رصيد الملف ما دام بلا حركات هنا.',
+    undo: 'يُحذف الزبائن الذين أضافهم آخر استيراد ويُعكس رصيدهم. من سُجّلت عليه حركة بعد الاستيراد يبقى كما هو.',
+    another: 'ارفع ملفًا ثانيًا: الزبون نفسه يتحدّث ولا يتكرر', none: 'لم نجد زبائن بهذه الأعمدة',
+  },
+};
+
 function askHelp(kind = null, excel = false) {
   const about = kind ? ` (${KINDS[kind].title})` : '';
-  const what = excel ? 'أحتاج مساعدة في استيراد أصنافي من ملف Excel إلى دفترة كاشير' : `أحتاج مساعدة في نقل بياناتي من الأصيل الذهبي إلى دفترة كاشير${about}`;
+  const what = excel ? `أحتاج مساعدة في استيراد ${EXCEL[kind]?.mine || 'بياناتي'} من ملف Excel إلى دفترة كاشير` : `أحتاج مساعدة في نقل بياناتي من الأصيل الذهبي إلى دفترة كاشير${about}`;
   openLink(`https://wa.me/${SUPPORT_PHONE}?text=${encodeURIComponent(`مرحبًا، ${what}.\nالمحل: ${app.shop?.name || '—'}`)}`);
 }
 
 /** «استيراد أصناف من Excel»: ملف المحل نفسه، لكل من له صلاحية الأصناف. */
 export const renderExcelImport = (el, params = {}) => renderMigrate(el, { ...params, kind: 'items' }, { excel: true });
+/** «استيراد الزبائن من Excel»: الأسماء والأرقام وما على كل واحد، لمن له صلاحية الدين. */
+export const renderCustomersImport = (el, params = {}) => renderMigrate(el, { ...params, kind: 'customer' }, { excel: true });
 
 export async function renderMigrate(el, params = {}, { excel = false } = {}) {
   const body = h('div');
-  el.append(header(excel ? 'استيراد من Excel' : 'النقل من الأصيل', { back: true }), h('div', { class: 'page product-form' }, body));
-  const note = excel ? EXCEL_NOTE : MIGRATE_NOTE;
+  const X = excel ? EXCEL[params.kind] : null;
+  el.append(header(excel ? X.title : 'النقل من الأصيل', { back: true }), h('div', { class: 'page product-form' }, body));
+  const stamp = excel ? { note: EXCEL_NOTE, source: EXCEL_SOURCE } : { note: MIGRATE_NOTE, source: MIGRATE_SOURCE };
 
   // ============ القائمة: المحطات الثلاث ============
   async function home() {
-    if (excel) { await intro('items'); return; }
+    if (excel) { await intro(params.kind); return; }
     const [products, customers, suppliers, lasts] = await Promise.all([
       app.db.products.filter((p) => !p.deleted).count(), app.db.customers.filter((c) => !c.deleted).count(), app.db.suppliers.filter((s) => !s.deleted).count(),
       Promise.all(Object.keys(KINDS).map(async (k) => [k, await app.migrate.last(k)])),
@@ -109,21 +127,20 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
   async function intro(kind) {
     const c = KINDS[kind];
     if (excel) {
-      const last = await app.migrate.last('items');
+      const last = await app.migrate.last(kind);
       fill(body,
-        emptyState('clipboard', 'ارفع ملف أصنافك', 'ملف Excel (‎.xlsx أو ‎.xls) أو CSV فيه أصنافك، كل صنف في سطر — تدخل كلها مرة واحدة.',
+        emptyState(kind === 'items' ? 'clipboard' : c.icon, X.hero, X.text,
           button('اختر الملف', { icon: 'clipboard', size: 'lg', onclick: () => choose(kind) })),
         h('div', { class: 'card' }, h('strong', null, 'ماذا يكون في الملف؟'),
           h('ul', { class: 'steps' },
-            h('li', null, 'عمود لاسم الصنف — هو المطلوب الوحيد.'),
-            h('li', null, 'وما وُجد من: سعر البيع، سعر التكلفة، الباركود، الكمية، التصنيف، الوحدة.'),
-            h('li', null, 'الأعمدة بأي ترتيب وبأي أسماء: نتعرّف عليها وحدنا، وتراجعها وتصحّحها قبل أن يُحفظ شيء.'),
-            h('li', null, 'رفعت الملف نفسه مرة ثانية؟ لا يتكرر صنف: الموجود يتحدّث بما تغيّر فيه.'))),
+            ...X.facts.map((t) => h('li', null, t)),
+            h('li', null, 'لا يلزم أن يطابق ملفك نموذجنا: الأعمدة بأي ترتيب وبأي أسماء، وحتى بلا عناوين — نتعرّف عليها وحدنا، وتراجعها وتصحّحها قبل أن يُحفظ شيء.'),
+            h('li', null, X.again))),
         h('div', { class: 'list' },
-          row({ icon: 'receipt', title: 'نزّل نموذج Excel جاهز', sub: 'املأه بأصنافك ثم ارفعه هنا', onclick: productsTemplate }),
-          row({ icon: 'tag', title: 'تعديل الأسعار في Excel', sub: 'صدّر أصنافك ← عدّل الأسعار في الملف ← ارفعه هنا فتتحدّث', onclick: exportProducts }),
+          row({ icon: 'receipt', title: 'نزّل نموذج Excel جاهز', sub: kind === 'items' ? 'املأه بأصنافك ثم ارفعه هنا' : 'املأه بزبائنك ثم ارفعه هنا', onclick: kind === 'items' ? productsTemplate : customersTemplate }),
+          kind === 'items' ? row({ icon: 'tag', title: 'تعديل الأسعار في Excel', sub: 'صدّر أصنافك ← عدّل الأسعار في الملف ← ارفعه هنا فتتحدّث', onclick: exportProducts }) : null,
           last ? row({ icon: 'undo', title: 'تراجع عن آخر استيراد', sub: `يحذف ${nOf(last.count, c)} أضافها ولم تُستعمل بعد`, onclick: () => confirmUndo(kind, home) }) : null,
-          row({ icon: 'chat', title: 'ملفك لم يُقرأ كما يجب؟', sub: 'راسلنا على واتساب وأرسل الملف، ندخله معك', onclick: () => askHelp(null, true) })));
+          row({ icon: 'chat', title: 'ملفك لم يُقرأ كما يجب؟', sub: 'راسلنا على واتساب وأرسل الملف، ندخله معك', onclick: () => askHelp(kind, true) })));
       return;
     }
     fill(body,
@@ -207,20 +224,20 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
         if (st.dupBarcode) notes.push(`${st.dupBarcode} صنف باركوده مكرر مع صنف آخر: يدخل بلا باركود.`);
         if (st.groups) notes.push(`الملف مرتب حسب المجموعات: وجدنا ${st.groups} مجموعة وجعلناها تصنيفات.`);
       } else {
-        if (!st.hasBalance) notes.push('لم نجد عمود الرصيد — اختره من الأعمدة، أو تُنقل الأسماء بلا أرصدة.');
-        else if (st.autoFlipped) notes.push('الأرصدة في الملف مكتوبة بالسالب فعكسناها. إن كان المجموع لا يطابق الأصيل فاضغط «اعكس الأرصدة».');
+        if (!st.hasBalance) notes.push('لم نجد عمود الرصيد — اختره من الأعمدة، أو تدخل الأسماء بلا أرصدة.');
+        else if (st.autoFlipped) notes.push(`الأرصدة في الملف مكتوبة بالسالب فعكسناها. إن كان المجموع لا يطابق ${excel ? 'ما عندك' : 'الأصيل'} فاضغط «اعكس الأرصدة».`);
       }
       const owedLabel = kind === 'customer' ? 'مجموع ما لك عند الزبائن' : 'مجموع ما عليك للموردين';
       const creditLabel = kind === 'customer' ? 'ولزبائن عندك (دفعوا مقدمًا)' : 'ولك عند موردين';
       fill(summary,
         list.length ? h('div', { class: 'pay-remaining ok' }, h('span', null, excel ? 'جاهز للاستيراد' : 'جاهز للنقل'), h('span', null, count(list.length), ` ${wordOf(list.length, c)}`))
-          : h('div', { class: 'pay-remaining bad' }, h('span', null, excel ? 'لم نجد أصنافًا بهذه الأعمدة' : 'لم نجد ما يُنقل بهذه الأعمدة')),
+          : h('div', { class: 'pay-remaining bad' }, h('span', null, excel ? X.none : 'لم نجد ما يُنقل بهذه الأعمدة')),
         kind === 'items' && list.length ? h('div', { class: 'list migrate-facts' },
           row({ title: 'لها باركود', end: count(st.withBarcode) }),
           mapping.qty >= 0 ? row({ title: 'لها كمية في المخزون', end: count(st.withQty) }) : null,
           mapping.qty >= 0 && mapping.cost_price >= 0 && app.can('see_cost') ? row({ title: 'قيمة البضاعة بالتكلفة', sub: excel ? 'كمية كل صنف × تكلفته' : 'قارنها بقيمة المخزون في الأصيل', end: money(st.stockCost) }) : null) : null,
         kind !== 'items' && list.length && st.hasBalance ? h('div', { class: 'list migrate-facts' },
-          row({ title: owedLabel, sub: 'قارنه بالمجموع في الأصيل', end: money(st.owed) }),
+          row({ title: owedLabel, sub: excel ? 'قارنه بمجموع الديون في ملفك' : 'قارنه بالمجموع في الأصيل', end: money(st.owed) }),
           st.credit ? row({ title: creditLabel, end: money(st.credit) }) : null,
           row({ title: 'عدد من لهم رصيد', end: count(st.withBalance) })) : null,
         ...notes.map((t) => h('p', { class: 'muted small' }, t)),
@@ -252,7 +269,7 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
       fill(body,
         h('p', { class: 'muted' }, `${file.name} — ${Number(Math.max(0, file.rows.length - info.dataStart)).toLocaleString('en-US')} سطر.`),
         summary,
-        h('h2', { class: 'section-title' }, info.headerRow >= 0 ? 'الأعمدة كما فهمناها — صحّح ما أخطأنا فيه' : 'لم نجد سطر عناوين — اختر عمود كل حقل'),
+        h('h2', { class: 'section-title' }, info.headerRow >= 0 ? 'الأعمدة كما فهمناها — صحّح ما أخطأنا فيه' : ready() ? 'لا عناوين في الملف: عرفنا الأعمدة من محتواها — صحّح ما أخطأنا فيه' : 'لم نجد سطر عناوين — اختر عمود كل حقل'),
         ...shown.map(select),
         h('details', { class: 'migrate-more' }, h('summary', null, 'أعمدة وخيارات أخرى'),
           ...rest.map(select),
@@ -274,11 +291,11 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
   async function run(kind, file, list, options) {
     const c = KINDS[kind];
     const progress = h('p', { class: 'remind-progress num' }, `0 / ${list.length}`);
-    fill(body, emptyState('refresh', excel ? 'جارٍ الاستيراد…' : 'جارٍ النقل…', 'لا تغلق التطبيق. آلاف الأصناف تأخذ دقيقة أو اثنتين.'), progress);
+    fill(body, emptyState('refresh', excel ? 'جارٍ الاستيراد…' : 'جارٍ النقل…', kind === 'items' ? 'لا تغلق التطبيق. آلاف الأصناف تأخذ دقيقة أو اثنتين.' : 'لا تغلق التطبيق.'), progress);
     const onProgress = (n, total) => { progress.textContent = `${n} / ${total}`; };
     let r;
     try {
-      r = kind === 'items' ? await app.migrate.importItems(list, { ...options, onProgress, note }) : await app.migrate.importParties(kind, list, { update: options.update, onProgress });
+      r = kind === 'items' ? await app.migrate.importItems(list, { ...options, onProgress, note: stamp.note }) : await app.migrate.importParties(kind, list, { update: options.update, onProgress, ...stamp });
     } catch (e) {
       console.error(e);
       feedback.error();
@@ -300,13 +317,13 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
       emptyState('check', title, lines.join(' ') || 'كل شيء تمام.', button(c.goLabel, { icon: c.goIcon, onclick: () => navigate(c.go, { replace: true }) })),
       h('div', { class: 'list' },
         ...others.map((k) => row({ icon: KINDS[k].icon, title: `التالي: ${KINDS[k].title}`, sub: KINDS[k].sub, onclick: () => intro(k) })),
-        excel ? row({ icon: 'clipboard', title: 'ملف آخر', sub: 'ارفع ملفًا ثانيًا: الصنف نفسه يتحدّث ولا يتكرر', onclick: home }) : null,
+        excel ? row({ icon: 'clipboard', title: 'ملف آخر', sub: X.another, onclick: home }) : null,
         r.added ? row({ icon: 'undo', title: excel ? 'تراجع عن هذا الاستيراد' : 'تراجع عن هذا النقل', sub: 'إن اخترت ملفًا خطأ أو عمودًا خطأ', onclick: () => confirmUndo(kind, home) }) : null));
   }
 
   function confirmUndo(kind, then) {
     openSheet((close) => h('div', null,
-      h('p', null, excel ? 'تُحذف الأصناف التي أضافها آخر استيراد وتخرج كميتها من المخزون. ما بيع منه أو سُجّلت عليه حركة بعد الاستيراد يبقى كما هو.' : `يُحذف ما أضافه آخر نقل ${UNDO_LABEL[kind]} ويُعكس رصيده. ما بيع منه أو سُجّلت عليه حركة بعد النقل يبقى كما هو.`),
+      h('p', null, excel ? X.undo : `يُحذف ما أضافه آخر نقل ${UNDO_LABEL[kind]} ويُعكس رصيده. ما بيع منه أو سُجّلت عليه حركة بعد النقل يبقى كما هو.`),
       button(excel ? 'تراجع عن الاستيراد' : 'تراجع عن النقل', { kind: 'danger', block: true, size: 'lg', icon: 'undo', onclick: async (e) => {
         const btn = e.currentTarget;
         if (btn.disabled) return;

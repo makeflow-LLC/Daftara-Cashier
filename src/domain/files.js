@@ -195,8 +195,10 @@ function sheetRows(xml, shared) {
 /** CSV (فاصلة أو فاصلة منقوطة أو tab، مع علامات الاقتباس) ← صفوف. */
 export function parseCsv(text) {
   let s = String(text).replace(/^﻿/, '');
-  const first = s.split(/\r?\n/, 1)[0];
-  const delim = [',', ';', '\t'].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  // الفاصل من أول 30 سطرًا لا من السطر الأول وحده (قد يكون عنوانًا بلا فواصل): الذي يظهر في أكثر الأسطر، ثم الأكثر عددًا
+  const head = s.split(/\r?\n/, 30).filter((l) => l.trim() !== '');
+  const delim = [',', ';', '\t'].map((d) => [d, head.filter((l) => l.includes(d)).length, head.reduce((n, l) => n + l.split(d).length - 1, 0)])
+    .sort((a, b) => b[1] - a[1] || b[2] - a[2])[0][0];
   const rows = [];
   let row = [], cell = '', q = false;
   for (let i = 0; i < s.length; i++) {

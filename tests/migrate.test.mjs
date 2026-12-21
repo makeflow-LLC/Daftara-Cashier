@@ -18,7 +18,7 @@ import { readTable, readBiff, readHtmlTable, decodeText } from '../src/domain/fi
 import { trialBalance, balances } from '../src/domain/accounting.js';
 import { ledgerView } from '../src/domain/ledger.js';
 import {
-  ITEM_FIELDS, PARTY_FIELDS, MIGRATE_NOTE, cleanNumber, parseNumber, cleanCode, cleanPhone, guessMapping, findHeaderRow, analyzeTable, bestTable,
+  ITEM_FIELDS, PARTY_FIELDS, MIGRATE_NOTE, cleanNumber, parseNumber, cleanCode, cleanPhone, guessMapping, findHeaderRow, analyzeTable, bestTable, guessByContent,
   isTotalRow, unitOf, rowsToItems, rowsToParties, planItems, planParties,
 } from '../src/domain/migrate.js';
 
@@ -152,9 +152,9 @@ test('the header row is found under report titles, and a two-line header is merg
   assert.deepEqual([t.headerRow, t.dataStart], [2, 4]);
   assert.equal(t.headers[7], 'الرصيد مدين');
   assert.deepEqual([t.mapping.name, t.mapping.code, t.mapping.phone, t.mapping.debit, t.mapping.credit], [1, 0, 2, 7, 8]);
-  // بلا عناوين: لا تخمين
+  // بلا عناوين: الأعمدة تُعرف من محتواها
   const none = analyzeTable([['سكر', '5', '10'], ['أرز', '7', '3']], 'items');
-  assert.deepEqual([none.headerRow, none.dataStart, none.mapping.name], [-1, 0, -1]);
+  assert.deepEqual([none.headerRow, none.dataStart, none.mapping.name, none.mapping.sell_price, none.guessed], [-1, 0, 0, 1, true]);
   // صاحب المحل يختار سطر العناوين بيده
   assert.equal(analyzeTable(rows, 'items', 2).mapping.name, 1);
 });
@@ -483,4 +483,59 @@ test('excel import: opening stock carries its own note, re-import never duplicat
   assert.deepEqual(await t.migrate.undo('items'), { removed: 2, kept: 0 });
   assert.equal((await t.products.list()).length, 0);
   assert.ok((await t.db.movements.toArray()).some((m) => m.note === 'استيراد من Excel — تراجع' && m.qty === -3000));
+});
+
+// ---------- ملف العميل لا يشبه النموذج ----------
+test('flexible files: no header row — columns are recognised from what they hold', () => {
+  // زبائن: ترقيم، اسم، جوال (Excel حذف صفره)، مبلغ
+  const cust = [['1', 'أحمد سالم', '599123456', '150'], ['2', 'أم محمد', '0598000111', '42.5'], ['3', 'سعيد', '', '1,200'], ['4', 'منى خليل', '0597111222', '']];
+  assert.deepEqual(guessByContent(cust, 'customer'), { name: 1, phone: 2, balance: 3 });
+  const a = analyzeTable(cust, 'customer');
+  assert.equal(a.headerRow, -1);
+  const { list, stats } = rowsToParties(cust, a.mapping, { kind: 'customer' });
+  assert.deepEqual(list.map((p) => [p.name, p.phone, p.balance]), [['أحمد سالم', '0599123456', 15000], ['أم محمد', '0598000111', 4250], ['سعيد', null, 120000], ['منى خليل', '0597111222', 0]]);
+  assert.equal(stats.owed, 139250);
+  // أصناف: باركود، اسم، سعر، كمية
+  const items = [['6291003000017', 'حليب نيدو', '25.5', '12'], ['', 'خبز', '3', '40'], ['7290000000018', 'سكر 1 كغم', '5', '20']];
+  assert.deepEqual(guessByContent(items, 'items'), { name: 1, barcode: 0, sell_price: 2 });
+  // اسم وحده
+  assert.deepEqual(guessByContent([['أحمد'], ['سعيد'], ['منى']], 'customer'), { name: 0 });
+});
+
+test('flexible files: the shop own column names, and a name column under an unknown heading', () => {
+  let g = analyzeTable([['اسم العميل', 'واتساب', 'المبلغ المستحق', 'ملاحظات'], ['أحمد', '0599123456', '10', '']], 'customer').mapping;
+  assert.deepEqual([g.name, g.phone, g.balance, g.note], [0, 1, 2, 3]);
+  g = analyzeTable([['Client', 'Mobile', 'Debt'], ['Ahmad', '0599123456', '10']], 'customer').mapping;
+  assert.deepEqual([g.name, g.phone, g.balance], [0, 1, 2]);
+  g = analyzeTable([['الزبون', 'عليه', 'له'], ['أحمد', '100', ''], ['سعيد', '', '30']], 'customer').mapping;
+  assert.deepEqual([g.name, g.debit, g.credit], [0, 1, 2]);
+  g = analyzeTable([['الاسم', 'المتبقي', 'رقم التواصل'], ['أحمد', '100', '0599123456']], 'customer').mapping;
+  assert.deepEqual([g.name, g.balance, g.phone], [0, 1, 2]);
+  // «رقم الحساب» ليس جوالًا، و«اسم المدين» اسم لا عمود مدين
+  g = analyzeTable([['رقم الحساب', 'اسم المدين', 'الدين'], ['12', 'أحمد', '100']], 'customer').mapping;
+  assert.deepEqual([g.code, g.name, g.balance, g.phone, g.debit], [0, 1, 2, -1, -1]);
+  // عنوان لا نعرفه فوق عمود الأسماء: يؤخذ من محتواه
+  g = analyzeTable([['التفاصيل', 'الجوال', 'الرصيد'], ['أحمد سالم', '0599123456', '10'], ['سعيد', '0598000111', '20']], 'customer').mapping;
+  assert.deepEqual([g.name, g.phone, g.balance], [0, 1, 2]);
+  // نموذج التطبيق نفسه
+  const tpl = [['اسم الزبون', 'رقم الجوال', 'ما عليه (الدين)', 'ملاحظة'], ['أحمد سالم', '0599123456', '150', 'حي الرمال']];
+  const ta = analyzeTable(tpl, 'customer');
+  assert.deepEqual(rowsToParties(tpl.slice(ta.dataStart), ta.mapping, { kind: 'customer' }).list.map((p) => [p.name, p.phone, p.balance, p.note]), [['أحمد سالم', '0599123456', 15000, 'حي الرمال']]);
+});
+
+test('excel customers: balances enter as previous balance with their own note and source; re-upload never duplicates; undo', async () => {
+  const t = await setup();
+  const list = [{ ref: 'n:احمد', code: null, name: 'أحمد', phone: '0599123456', note: null, balance: 15000 }, { ref: 'n:سعيد', code: null, name: 'سعيد', phone: null, note: null, balance: 0 }];
+  const opt = { note: 'استيراد من Excel', source: 'excel' };
+  assert.deepEqual(await t.migrate.importParties('customer', list, opt), { added: 2, updated: 0, same: 0, kept: 0, owed: 15000 });
+  const rows = await t.db.customers.toArray();
+  rows.sort((x, y) => (x.name < y.name ? -1 : 1));
+  assert.deepEqual(rows.map((c) => [c.name, c.source, c.external_ref]), [['أحمد', 'excel', 'n:احمد'], ['سعيد', 'excel', 'n:سعيد']]);
+  assert.deepEqual((await t.db.customer_entries.toArray()).map((e) => [e.type, e.amount, e.note]), [['opening', 15000, 'استيراد من Excel']]);
+  // الاسم تغيّر في التطبيق: المرجع المحفوظ يمنع التكرار، والرصيد الجديد في الملف يُصحَّح
+  await t.store.write((w) => w.put('customers', { ...rows[0], name: 'أحمد سالم' }));
+  list[0] = { ...list[0], balance: 20000 };
+  assert.deepEqual(await t.migrate.importParties('customer', list, opt), { added: 0, updated: 1, same: 1, kept: 0, owed: 0 });
+  assert.equal((await t.db.customers.toArray()).filter((c) => !c.deleted).length, 2);
+  assert.deepEqual(await t.migrate.undo('customer'), { removed: 2, kept: 0 });
 });

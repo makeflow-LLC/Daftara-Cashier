@@ -13,6 +13,9 @@ import { QTY_SCALE } from './units.js';
 export const MIGRATE_NOTE = 'نقل من الأصيل';
 /** customers.source للزبون المنقول. */
 export const MIGRATE_SOURCE = 'aseel';
+/** الملاحظة والمصدر لما يدخل من ملف Excel عادي (ملف المحل نفسه، لا تقرير الأصيل). */
+export const EXCEL_NOTE = 'استيراد من Excel';
+export const EXCEL_SOURCE = 'excel';
 
 // ---------- الحقول وما يدل عليها في عناوين الأعمدة ----------
 // hints: الأخص أولًا. not: كلمات تمنع العمود عن هذا الحقل («اسم المجموعة» ليس اسم المادة).
@@ -43,13 +46,13 @@ export const ITEM_FIELDS = Object.freeze([
 ]);
 
 export const PARTY_FIELDS = Object.freeze([
-  field('name', 'الاسم', ['اسم الحساب', 'اسم الزبون', 'اسم العميل', 'اسم المورد', 'اسم التاجر', 'الحساب', 'الزبون', 'العميل', 'المورد', 'البيان', 'الاسم', 'اسم', 'account name', 'customer', 'supplier', 'name', 'account'],
+  field('name', 'الاسم', ['اسم الحساب', 'اسم الزبون', 'اسم العميل', 'اسم المورد', 'اسم التاجر', 'اسم المشتري', 'اسم الشخص', 'الحساب', 'الزبون', 'العميل', 'المورد', 'المشتري', 'المدين', 'البيان', 'الاسم', 'اسم', 'account name', 'customer', 'client', 'supplier', 'name', 'account'],
     { required: true, main: true, not: ['رقم', 'رمز', 'كود', 'نوع', 'لاتيني', 'اجنبي', 'انجليزي', 'code'] }),
-  field('debit', 'مدين (عليه)', ['الرصيد مدين', 'رصيد مدين', 'مدين', 'debit'], { main: true, last: true, not: ['دائن'] }),
-  field('credit', 'دائن (له)', ['الرصيد دائن', 'رصيد دائن', 'دائن', 'credit'], { main: true, last: true, not: ['مدين'] }),
-  field('balance', 'الرصيد (عمود واحد)', ['الرصيد الحالي', 'الرصيد النهائي', 'صافي الرصيد', 'الرصيد', 'رصيد', 'الصافي', 'المبلغ', 'balance', 'amount'],
-    { main: true, last: true, not: ['مدين', 'دائن', 'نوع', 'طبيع', 'سابق', 'افتتاح', 'اول'] }),
-  field('phone', 'رقم الجوال', ['رقم الجوال', 'الجوال', 'جوال', 'الموبايل', 'موبايل', 'المحمول', 'الخليوي', 'رقم الهاتف', 'الهاتف', 'هاتف', 'تلفون', 'تليفون', 'mobile', 'phone', 'tel'], { main: true }),
+  field('debit', 'مدين (عليه)', ['الرصيد مدين', 'رصيد مدين', 'مدين', 'عليه', 'debit'], { main: true, last: true, not: ['دائن', 'اسم', 'المدين'] }),
+  field('credit', 'دائن (له)', ['الرصيد دائن', 'رصيد دائن', 'دائن', 'له', 'credit'], { main: true, last: true, not: ['مدين', 'limit'] }),
+  field('balance', 'الرصيد (عمود واحد)', ['الرصيد الحالي', 'الرصيد النهائي', 'صافي الرصيد', 'المبلغ المستحق', 'المبلغ المتبقي', 'المبلغ المطلوب', 'الرصيد', 'رصيد', 'المديونية', 'مديونية', 'المستحق', 'المتبقي', 'الباقي', 'الذمة', 'الدين', 'الديون', 'دين', 'الصافي', 'المبلغ', 'الحساب', 'balance', 'outstanding', 'amount due', 'debt', 'owed', 'due', 'amount'],
+    { main: true, last: true, not: ['مدين', 'دائن', 'نوع', 'طبيع', 'سابق', 'افتتاح', 'اول', 'اسم', 'رقم', 'رمز', 'كود', 'تاريخ', 'حد', 'سقف', 'مدفوع', 'date', 'limit', 'paid'] }),
+  field('phone', 'رقم الجوال', ['رقم الجوال', 'الجوال', 'جوال', 'الموبايل', 'موبايل', 'المحمول', 'الخليوي', 'رقم الهاتف', 'الهاتف', 'هاتف', 'تلفون', 'تليفون', 'واتساب', 'واتس', 'رقم التواصل', 'التواصل', 'الرقم', 'whatsapp', 'mobile', 'phone', 'contact', 'tel'], { main: true, not: ['حساب', 'هوي', 'ضريب', 'وطني', 'مسلسل', 'تسلسل'] }),
   field('code', 'رمز الحساب', ['رمز الحساب', 'رقم الحساب', 'رمز الزبون', 'رقم الزبون', 'الرمز', 'رمز', 'الكود', 'كود', 'account code', 'code'],
     { not: ['هاتف', 'جوال', 'موبايل', 'تلفون', 'تليفون', 'محمول', 'خليوي', 'ضريب', 'هوي', 'phone', 'mobile'] }),
   field('nature', 'نوع الرصيد (مدين/دائن)', ['نوع الرصيد', 'طبيعة الرصيد', 'طبيعة الحساب', 'مدين/دائن', 'طبيعة']),
@@ -163,9 +166,42 @@ export function findHeaderRow(rows, fields, scan = 60) {
   return best;
 }
 
+const SERIAL = (vals) => vals.length >= 3 && vals.filter((v, i) => i > 0 && Number(cleanNumber(v)) === Number(cleanNumber(vals[i - 1])) + 1).length >= (vals.length - 1) * 0.8;
+
+/**
+ * ملف بلا عناوين (أو بعناوين لا نعرفها): أي عمود لكل حقل من محتواه؟
+ * الاسم = العمود الذي أكثره نص؛ الجوال = أرقام بشكل جوال؛ الباركود = أرقام طويلة؛ السعر أو الرصيد = أول عمود أرقام ليس ترقيمًا (1، 2، 3…).
+ * يرجع { name: 0, … } بما عُرف فقط.
+ */
+export function guessByContent(rows, kind) {
+  const sample = rows.slice(0, 60);
+  const width = sample.reduce((m, r) => Math.max(m, r.length), 0);
+  const cols = Array.from({ length: width }, (_, i) => {
+    const vals = sample.map((r) => String(r[i] ?? '').trim()).filter((v) => v !== '');
+    const nums = vals.filter(isNumeric);
+    const digits = (v) => cleanCode(v).replace(/^\+/, '');
+    return {
+      i, n: vals.length, text: vals.length - nums.length, len: vals.reduce((a, v) => a + v.length, 0) / (vals.length || 1),
+      num: nums.length, serial: SERIAL(nums),
+      phone: vals.filter((v) => /^\d{9,13}$/.test(digits(v)) && /^(0|5|97|96|20|00)/.test(digits(v)) && cleanPhone(v)).length,
+      code: vals.filter((v) => /^\d{8,14}$/.test(digits(v))).length,
+    };
+  }).filter((c) => c.n > 0);
+  const out = {};
+  const used = new Set();
+  const take = (key, c) => { if (c) { out[key] = c.i; used.add(c.i); } };
+  const most = (c) => c.n >= sample.length * 0.3;
+  take('name', cols.filter((c) => c.text >= c.n * 0.6).sort((a, b) => b.text - a.text || b.len - a.len)[0]);
+  const free = () => cols.filter((c) => !used.has(c.i) && most(c));
+  if (kind === 'items') take('barcode', free().find((c) => c.code >= c.n * 0.5));
+  else take('phone', free().find((c) => c.phone >= c.n * 0.5));
+  take(kind === 'items' ? 'sell_price' : 'balance', free().find((c) => c.num >= c.n * 0.6 && !c.serial && c.code < c.n * 0.5));
+  return out;
+}
+
 /**
  * يفهم جدولًا خامًا: أين العناوين، وأي عمود لكل حقل.
- * يرجع { headerRow, dataStart, headers, mapping, width }. headerRow = ‎-1: بلا عناوين (الأعمدة تُختار يدويًا).
+ * يرجع { headerRow, dataStart, headers, mapping, width }. headerRow = ‎-1: بلا عناوين (الأعمدة تُخمَّن من محتواها: guessed، وتُصحَّح يدويًا).
  * العناوين على سطرين (ميزان المراجعة: «الرصيد» فوق «مدين | دائن») تُدمج: «الرصيد مدين»، «دائن».
  */
 export function analyzeTable(rows, kind, headerRow = null) {
@@ -174,13 +210,20 @@ export function analyzeTable(rows, kind, headerRow = null) {
   let at = headerRow === null ? findHeaderRow(rows, fields) : headerRow;
   // ملف بسيط بعمود أو عمودين: السطر الأول عناوين إن خلا من الأرقام
   if (headerRow === null && at < 0 && rows.length > 1 && rows[0].some((c) => c !== '') && rows[0].every((c) => c === '' || !isNumeric(c)) && rows[0].some((c) => fields.some((f) => headerScore(c, f) > 0))) at = 0;
-  if (at < 0 || !rows[at]) return { headerRow: -1, dataStart: 0, headers: Array.from({ length: width }, () => ''), mapping: Object.fromEntries(fields.map((f) => [f.key, -1])), width };
+  if (at < 0 || !rows[at]) return { headerRow: -1, dataStart: 0, headers: Array.from({ length: width }, () => ''), mapping: { ...Object.fromEntries(fields.map((f) => [f.key, -1])), ...guessByContent(rows, kind) }, width, guessed: true };
   const cellAt = (r, i) => String((rows[r] || [])[i] ?? '').trim();
   const sub = rows[at + 1] || [];
   const subCells = sub.filter((c) => c !== '');
   const two = subCells.length > 0 && subCells.every((c) => !isNumeric(c)) && subCells.some((c) => fields.some((f) => headerScore(c, f) > 0));
   const headers = Array.from({ length: width }, (_, i) => (two ? `${cellAt(at, i)} ${cellAt(at + 1, i)}`.trim() : cellAt(at, i)));
-  return { headerRow: at, dataStart: at + (two ? 2 : 1), headers, mapping: guessMapping(headers, fields), width };
+  const dataStart = at + (two ? 2 : 1);
+  const mapping = guessMapping(headers, fields);
+  // عناوين وُجدت لكن عمود الاسم بعنوان لا نعرفه («التفاصيل»، «من»…): نأخذه من محتواه
+  if (mapping.name < 0) {
+    const g = guessByContent(rows.slice(dataStart), kind);
+    if (g.name >= 0 && !Object.values(mapping).includes(g.name)) mapping.name = g.name;
+  }
+  return { headerRow: at, dataStart, headers, mapping, width };
 }
 
 /**
