@@ -88,7 +88,7 @@ const SHOTS = [
   { name: 'offers', path: '/offers' }, { name: 'products', path: '/products' }, { name: 'product-form', path: '/products/edit?id={product}' },
   { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' }, { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
-  { name: 'customers', path: '/customers' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },
+  { name: 'customers', path: '/customers' }, { name: 'customers-import', path: '/customers/import' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },

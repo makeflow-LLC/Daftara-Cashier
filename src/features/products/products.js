@@ -46,6 +46,8 @@ export function renderProducts(el) {
       h('div', { class: 'product-actions' },
         app.can('products') ? button('إضافة سريعة بالمسح', { icon: 'scan', onclick: () => navigate('/products/rapid') }) : null,
         app.can('products') ? button('صنف جديد', { kind: 'outline', icon: 'plus', onclick: () => navigate('/products/edit') }) : null,
+        // أصناف المحل في ملف Excel؟ تدخل كلها مرة واحدة
+        app.can('products') ? button('استيراد أصناف من ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/tools/import') }) : null,
       ),
       chips,
       filters,
@@ -81,8 +83,10 @@ export function renderProducts(el) {
     shown = 0;
     fill(list);
     if (!all.length) {
-      fill(body, emptyState('box', 'لا أصناف بعد', 'أسرع طريقة: «إضافة سريعة بالمسح» — امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
-        !app.staff || app.user?.owner ? button('انقل أصنافك من الأصيل الذهبي', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/migrate?kind=items') }) : null));
+      fill(body, emptyState('box', 'لا أصناف بعد', 'أصنافك في ملف Excel؟ ارفعه فتدخل كلها مرة واحدة. أو «إضافة سريعة بالمسح»: امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
+        h('div', { class: 'empty-actions' },
+          app.can('products') ? button('ارفع ملف Excel', { icon: 'clipboard', onclick: () => navigate('/tools/import') }) : null,
+          !app.staff || app.user?.owner ? button('انقل أصنافك من الأصيل الذهبي', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/migrate?kind=items') }) : null)));
       return;
     }
     if (!filtered.length) {

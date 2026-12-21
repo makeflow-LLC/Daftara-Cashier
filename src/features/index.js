@@ -15,8 +15,8 @@ import { renderReports } from './reports/reports.js';
 import { renderDailyReport } from './reports/daily.js';
 import { renderHealth } from './reports/health.js';
 import { renderAsk } from './ask/ask.js';
-import { renderTools, renderImport, renderPrices, renderLabels } from './tools/tools.js';
-import { renderMigrate } from './tools/migrate.js';
+import { renderTools, renderPrices, renderLabels } from './tools/tools.js';
+import { renderMigrate, renderExcelImport, renderCustomersImport } from './tools/migrate.js';
 import { renderInventory } from './inventory/hub.js';
 import { renderPurchase } from './inventory/purchase.js';
 import { renderSuppliers, renderSupplier } from './inventory/suppliers.js';
@@ -82,6 +82,7 @@ export const MODULES = [
     routes: [
       { path: '/customers', tab: 'customers', render: renderCustomers },
       { path: '/customers/view', tab: 'customers', chrome: false, render: renderCustomer },
+      { path: '/customers/import', perm: 'credit', write: true, tab: 'customers', chrome: false, render: renderCustomersImport },
       { path: '/customers/remind', perm: 'see_debts', tab: 'customers', chrome: false, render: renderRemind },
       { path: '/customers/aging', perm: 'see_debts', tab: 'customers', chrome: false, render: renderAging },
     ],
@@ -90,7 +91,7 @@ export const MODULES = [
     id: 'tools',
     routes: [
       { path: '/tools', perm: 'products', tab: 'settings', chrome: false, render: renderTools },
-      { path: '/tools/import', perm: 'products', write: true, chrome: false, render: renderImport },
+      { path: '/tools/import', perm: 'products', write: true, chrome: false, render: renderExcelImport },
       { path: '/tools/migrate', perm: 'owner', write: true, chrome: false, render: renderMigrate },
       { path: '/tools/prices', perm: 'products', write: true, chrome: false, render: renderPrices },
       { path: '/tools/labels', perm: 'products', chrome: false, render: renderLabels },

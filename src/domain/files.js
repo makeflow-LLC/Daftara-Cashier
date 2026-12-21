@@ -128,16 +128,48 @@ function colIndex(ref) {
   return n - 1;
 }
 
-/** أول ورقة في ملف xlsx ← صفوف من النصوص. */
-export function readXlsx(buf) {
+/** ترتيب الأوراق كما يراها المستخدم في Excel (workbook.xml)؛ ما لا يُعرف ترتيبه يأتي بعدها برقم ملفه. */
+function sheetOrder(zip, dec) {
+  const files = zip.names().filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  const wb = zip.read('xl/workbook.xml');
+  const rels = zip.read('xl/_rels/workbook.xml.rels');
+  if (!wb || !rels) return files.map((file) => ({ file, name: '' }));
+  const target = new Map();
+  for (const m of dec.decode(rels).matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = /\bId="([^"]+)"/.exec(m[0]);
+    const t = /\bTarget="([^"]+)"/.exec(m[0]);
+    if (id && t) target.set(id[1], t[1].replace(/^\/?(xl\/)?/, 'xl/'));
+  }
+  const out = [];
+  for (const m of dec.decode(wb).matchAll(/<sheet\b[^>]*>/g)) {
+    const rid = /\br:id="([^"]+)"/.exec(m[0]);
+    const name = /\bname="([^"]*)"/.exec(m[0]);
+    const file = rid && target.get(rid[1]);
+    if (file && files.includes(file)) out.push({ file, name: name ? xmlText(name[1]) : '' });
+  }
+  for (const file of files) if (!out.some((o) => o.file === file)) out.push({ file, name: '' });
+  return out;
+}
+
+/** كل أوراق ملف xlsx بترتيبها ← [{ name, rows }] (الورقة الفارغة rows = []). */
+export function readXlsxSheets(buf) {
   const zip = unzip(buf);
   const dec = new TextDecoder();
   const shared = [];
   const ss = zip.read('xl/sharedStrings.xml');
   if (ss) for (const m of dec.decode(ss).matchAll(/<si[^>]*>([\s\S]*?)<\/si>/g)) shared.push(xmlText([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
-  const sheetName = zip.names().filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0];
-  if (!sheetName) throw new Error('لا ورقة في ملف Excel');
-  const xml = dec.decode(zip.read(sheetName));
+  const sheets = sheetOrder(zip, dec);
+  if (!sheets.length) throw new Error('لا ورقة في ملف Excel');
+  return sheets.map(({ file, name }) => ({ name, rows: sheetRows(dec.decode(zip.read(file)), shared) }));
+}
+
+/** أول ورقة فيها بيانات في ملف xlsx ← صفوف من النصوص. */
+export function readXlsx(buf) {
+  const sheets = readXlsxSheets(buf);
+  return (sheets.find((s) => s.rows.length) || sheets[0]).rows;
+}
+
+function sheetRows(xml, shared) {
   const rows = [];
   for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
     const row = [];
@@ -163,8 +195,10 @@ export function readXlsx(buf) {
 /** CSV (فاصلة أو فاصلة منقوطة أو tab، مع علامات الاقتباس) ← صفوف. */
 export function parseCsv(text) {
   let s = String(text).replace(/^﻿/, '');
-  const first = s.split(/\r?\n/, 1)[0];
-  const delim = [',', ';', '\t'].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  // الفاصل من أول 30 سطرًا لا من السطر الأول وحده (قد يكون عنوانًا بلا فواصل): الذي يظهر في أكثر الأسطر، ثم الأكثر عددًا
+  const head = s.split(/\r?\n/, 30).filter((l) => l.trim() !== '');
+  const delim = [',', ';', '\t'].map((d) => [d, head.filter((l) => l.includes(d)).length, head.reduce((n, l) => n + l.split(d).length - 1, 0)])
+    .sort((a, b) => b[1] - a[1] || b[2] - a[2])[0][0];
   const rows = [];
   let row = [], cell = '', q = false;
   for (let i = 0; i < s.length; i++) {
@@ -429,8 +463,21 @@ export function readSpreadsheetXml(xml) {
  * أو نص مفصول (CSV / tab) بترميز UTF-8 أو Windows-1256.
  */
 export function readTable(bytes, fileName = '') {
+  return readTables(bytes, fileName)[0].rows;
+}
+
+/** مثل readTable لكن بكل أوراق الملف التي فيها بيانات: [{ name, rows }] (ورقة واحدة على الأقل، وقد تكون فارغة). */
+export function readTables(bytes, fileName = '') {
   const isZip = bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
-  if (isZip) return readXlsx(bytes);
+  if (isZip) {
+    const sheets = readXlsxSheets(bytes);
+    const full = sheets.filter((s) => s.rows.length);
+    return full.length ? full : sheets.slice(0, 1);
+  }
+  return [{ name: '', rows: readOne(bytes, fileName) }];
+}
+
+function readOne(bytes, fileName) {
   if (bytes.length > 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return readXls(bytes);
   if (/\.xls$/i.test(fileName) && bytes.length > 1 && bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('تعذّرت قراءة ملف ‎.xls — افتحه في Excel واحفظه بصيغة ‎.xlsx ثم أعد المحاولة');
   // BIFF بلا حاوية (Excel 2 إلى 4، وما تكتبه برامج قديمة مباشرة): يبدأ بسجل BOF

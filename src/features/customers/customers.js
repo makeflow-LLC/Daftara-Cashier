@@ -65,6 +65,8 @@ export function renderCustomers(el) {
       canWrite() ? h('div', { class: 'product-actions' },
         button('زبون جديد', { icon: 'plus', onclick: () => editCustomer(null, (c) => navigate(`/customers/view?id=${c.id}`)) }),
         app.can('credit') ? button('استيراد من دفترة', { kind: 'outline', icon: 'clipboard', onclick: () => importFromDaftara(load) }) : null,
+        // زبائن المحل وديونهم في ملف Excel؟ يدخلون كلهم مرة واحدة
+        app.can('credit') ? button('استيراد الزبائن من ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/customers/import') }) : null,
       ) : null,
       app.can('see_debts') ? h('div', { class: 'product-actions' },
         button('ذكّر الزبائن بديونهم', { kind: 'outline', icon: 'chat', onclick: () => navigate('/customers/remind') }),
@@ -83,7 +85,8 @@ export function renderCustomers(el) {
       h('div', { class: 'hero-value' }, secretMoney(total)),
       h('div', { class: 'hero-mini-label' }, `${owing.length} زبون عليه دين من ${all.length}`)) : null);
     if (!all.length) {
-      fill(body, emptyState('users', 'لا زبائن بعد', 'أضف زبونًا، أو انقل زبائنك وديونهم من تطبيق دفترة بضغطة.'));
+      fill(body, emptyState('users', 'لا زبائن بعد', 'أضف زبونًا، أو ارفع ملف Excel فيه زبائنك وديونهم فيدخلون كلهم مرة واحدة، أو انقلهم من تطبيق دفترة بضغطة.',
+        canWrite() && app.can('credit') ? button('ارفع ملف Excel', { icon: 'clipboard', onclick: () => navigate('/customers/import') }) : null));
       return;
     }
     const items = app.customers.search(all, query);

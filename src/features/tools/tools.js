@@ -1,17 +1,16 @@
-// أدوات الأصناف: استيراد من Excel/CSV بمطابقة الأعمدة، تصدير، تحديث الأسعار جماعيًا (مع معاينة وتراجع)،
+// أدوات الأصناف: نموذج الاستيراد من Excel (الاستيراد نفسه في migrate.js)، تصدير، تحديث الأسعار جماعيًا (مع معاينة وتراجع)،
 // ملصقات الباركود A4، والنسخة الاحتياطية.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, row, button, input, field, emptyState, money, switchRow } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { readTable } from '../../domain/files.js';
-import { IMPORT_FIELDS, guessMapping, hasHeaderRow, rowsToProducts, bulkPrice, eanModules, labelPages } from '../../domain/tools.js';
+import { bulkPrice, eanModules, labelPages } from '../../domain/tools.js';
 import { pdfFromJpegs } from '../../domain/invoice.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { parseDecimal } from '../../domain/money.js';
 import { formatQty, QTY_SCALE } from '../../domain/units.js';
-import { isInternalBarcode, normalizeArabic } from '../../domain/product.js';
+import { isInternalBarcode } from '../../domain/product.js';
 import { uuid } from '../../core/ids.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
@@ -49,7 +48,7 @@ export function renderTools(el) {
     app.staff && !app.user?.owner ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الانتقال من برنامج آخر'), h('div', { class: 'list' },
       row({ icon: 'swap', title: 'النقل من الأصيل الذهبي', sub: 'أصنافك وزبائنك ومورّدوك بأرصدتهم، من ملف Excel يصدّره الأصيل', onclick: go('/tools/migrate') }))),
     h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الأصناف'), h('div', { class: 'list' },
-      row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ملف ‎.xlsx أو ‎.xls أو CSV — تختار أي عمود هو الاسم والسعر', onclick: go('/tools/import') }),
+      row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ارفع ملف أصنافك (‎.xlsx أو ‎.xls أو CSV) فتدخل كلها مرة واحدة', onclick: go('/tools/import') }),
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),
       app.feature('labels') ? row({ icon: 'scan', title: 'ملصقات الباركود', sub: 'ورقة A4 للطباعة للأصناف بلا باركود', onclick: go('/tools/labels') }) : null,
       row({ icon: 'receipt', title: 'تصدير الأصناف إلى Excel', sub: 'كل الأصناف بأسعارها ومخزونها', onclick: exportProducts }))),
@@ -62,7 +61,7 @@ export function renderTools(el) {
   ));
 }
 
-async function exportProducts() {
+export async function exportProducts() {
   try {
     const [ps, cats] = await Promise.all([app.products.list(), app.products.categories()]);
     const cn = new Map(cats.map((c) => [c.id, c.name]));
@@ -106,104 +105,25 @@ export async function restoreFromFile() {
   ), { title: 'استعادة نسخة' });
 }
 
-// ============ الاستيراد ============
-export function renderImport(el) {
-  const body = h('div');
-  el.append(header('استيراد أصناف', { back: true }), h('div', { class: 'page' }, body));
-  let rows = [];
-  let mapping = {};
-  let header1 = true;
+// ============ نموذج الاستيراد ============
+// الاستيراد نفسه في migrate.js (renderExcelImport)؛ هنا النموذج الذي يملؤه صاحب المحل
+export async function productsTemplate() {
+  try {
+    await loadXlsx();
+    const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const rows = [['الاسم', 'الباركود', 'سعر البيع', 'سعر التكلفة', 'الكمية', 'التصنيف'],
+      ['سكر 1 كغم', '6291003000017', 5, 4, 20, 'تموين'], ['صابون نابلسي', '', 3.5, 2.25, 48, 'منظفات']];
+    await sendFile({ blob: new Blob([globalThis.Xlsx.build([{ name: 'الأصناف', cols: [32, 18, 12, 12, 10, 16], rows }])], { type: mime }), name: 'products-template.xlsx', mime }, '', 'نموذج أصناف دفترة كاشير', { chooser: true });
+  } catch (e) { console.error(e); feedback.error(); toast('تعذّر تجهيز النموذج', { kind: 'error' }); }
+}
 
-  let update = true; // الموجود (نفس الباركود أو نفس الاسم): حدّث سعره بدل تخطيه
-
-  function start() {
-    fill(body, emptyState('clipboard', 'اختر ملف الأصناف', 'ملف Excel (‎.xlsx أو ‎.xls) أو CSV، كل صنف في سطر. يكفي عمود الاسم وعمود سعر البيع.',
-      button('اختر الملف', { icon: 'clipboard', onclick: choose })),
-      h('div', { class: 'list section' },
-        row({ icon: 'receipt', title: 'نزّل نموذج Excel جاهز', sub: 'املأه بأصنافك ثم استورده هنا', onclick: template }),
-        row({ icon: 'tag', title: 'تعديل الأسعار في Excel', sub: '«تصدير الأصناف» ← عدّل الأسعار في الملف ← استورده هنا فتتحدّث', onclick: exportProducts })));
-  }
-  async function template() {
-    try {
-      await loadXlsx();
-      const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      const rows = [['الاسم', 'الباركود', 'سعر البيع', 'سعر التكلفة', 'الكمية', 'التصنيف'],
-        ['سكر 1 كغم', '6291003000017', 5, 4, 20, 'تموين'], ['صابون نابلسي', '', 3.5, 2.25, 48, 'منظفات']];
-      await sendFile({ blob: new Blob([globalThis.Xlsx.build([{ name: 'الأصناف', cols: [32, 18, 12, 12, 10, 16], rows }])], { type: mime }), name: 'products-template.xlsx', mime }, '', 'نموذج أصناف دفترة كاشير', { chooser: true });
-    } catch (e) { console.error(e); feedback.error(); toast('تعذّر تجهيز النموذج', { kind: 'error' }); }
-  }
-  async function choose() {
-    const file = await pickFile('.xlsx,.xls,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    if (!file) return;
-    try {
-      rows = readTable(new Uint8Array(await file.arrayBuffer()), file.name);
-      if (!rows.length) throw new Error('الملف فارغ');
-      header1 = hasHeaderRow(rows);
-      mapping = header1 ? guessMapping(rows[0]) : { name: 0, sell_price: rows[0].length > 1 ? 1 : -1, barcode: -1, cost_price: -1, qty: -1, category: -1 };
-      map();
-    } catch (e) { feedback.error(); toast(e.message || 'الملف غير مقروء', { kind: 'error', ms: 5000 }); }
-  }
-  function map() {
-    const width = Math.max(...rows.slice(0, 20).map((r) => r.length));
-    const sample = rows[header1 ? 1 : 0] || [];
-    const colLabel = (i) => (header1 && rows[0][i] ? rows[0][i] : `العمود ${i + 1}`) + (sample[i] ? ` (مثال: ${String(sample[i]).slice(0, 18)})` : '');
-    const data = () => rowsToProducts(header1 ? rows.slice(1) : rows, mapping, { currency: cur() });
-    const summary = h('div');
-    const paintSummary = () => {
-      const ok = mapping.name >= 0 && mapping.sell_price >= 0;
-      const r = ok ? data() : null;
-      fill(summary,
-        ok ? h('div', { class: 'pay-remaining ok' }, h('span', null, 'جاهز للاستيراد'), h('span', null, num(String(r.items.length)), ' صنف')) : h('div', { class: 'pay-remaining bad' }, h('span', null, 'اختر عمود الاسم وعمود سعر البيع')),
-        r && r.skipped.length ? h('p', { class: 'muted small' }, `سيُتخطّى ${r.skipped.length} سطر: ${r.skipped.slice(0, 3).map((s) => s.reason).join('، ')}${r.skipped.length > 3 ? '…' : ''}`) : null,
-        r && r.items.length ? h('div', { class: 'list' }, ...r.items.slice(0, 3).map((it) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, it.name),
-          h('span', { class: 'row-sub' }, it.barcode ? num(it.barcode) : 'بلا باركود', it.qty ? [' · الكمية ', num(formatQty(it.qty))] : null)), money(it.sell_price)))) : null,
-        ok && r.items.length ? button(`استورد ${r.items.length} صنف`, { block: true, size: 'lg', icon: 'check', onclick: () => run(r.items) }) : null);
-    };
-    fill(body,
-      h('p', { class: 'muted' }, `في الملف ${rows.length - (header1 ? 1 : 0)} سطر. تأكد أن كل حقل يشير إلى عموده الصحيح:`),
-      ...IMPORT_FIELDS.map((f) => {
-        const sel = h('select', { class: 'input', onchange: (e) => { mapping[f.key] = Number(e.target.value); paintSummary(); } },
-          h('option', { value: '-1' }, f.required ? '— اختر —' : '— غير موجود —'),
-          ...Array.from({ length: width }, (_, i) => h('option', { value: String(i), selected: mapping[f.key] === i }, colLabel(i))));
-        return field(f.label + (f.required ? ' *' : ''), sel);
-      }),
-      switchRow({ title: 'حدّث أسعار الأصناف الموجودة', sub: 'نفس الباركود (أو نفس الاسم بلا باركود): يتغيّر سعر البيع والتكلفة، والمخزون كما هو', checked: update, onchange: (on) => { update = on; } }),
-      summary,
-      button('ملف آخر', { kind: 'text', onclick: choose }));
-    paintSummary();
-  }
-  async function run(items) {
-    const progress = h('p', { class: 'num' });
-    fill(body, emptyState('refresh', 'جارٍ الاستيراد…', 'لا تغلق التطبيق.'), progress);
-    let added = 0, updated = 0, same = 0, failed = 0;
-    const cats = new Map();
-    // بلا باركود نطابق بالاسم (فإعادة استيراد الملف لا تكرر الأصناف)
-    const byName = new Map((await app.products.list()).filter((p) => !p.barcode).map((p) => [normalizeArabic(p.name), p]));
-    let n = 0;
-    for (const it of items) {
-      if (++n % 20 === 0) progress.textContent = `${n} / ${items.length}`;
-      try {
-        const old = it.barcode ? (await app.products.findByCode(it.barcode))?.product : byName.get(normalizeArabic(it.name));
-        if (old) {
-          const changed = old.sell_price !== it.sell_price || (it.cost_price && old.cost_price !== it.cost_price);
-          if (!update || !changed) { same++; continue; }
-          await app.products.save({ ...old, sell_price: it.sell_price, cost_price: it.cost_price || old.cost_price });
-          updated++;
-          continue;
-        }
-        let category_id = null;
-        if (it.category) { if (!cats.has(it.category)) cats.set(it.category, (await app.products.addCategory(it.category)).id); category_id = cats.get(it.category); }
-        const r = await app.products.save({ name: it.name, barcode: it.barcode, sell_price: it.sell_price, cost_price: it.cost_price, category_id }, { qty: it.qty || null });
-        if (!it.barcode) byName.set(normalizeArabic(it.name), r.product);
-        added++;
-      } catch { failed++; }
-    }
-    feedback.ok();
-    const parts = [updated ? `تحدّث سعر ${updated} صنف. ` : '', same ? `${same} موجود من قبل بلا تغيير. ` : '', failed ? `${failed} لم يُحفظ.` : ''];
-    fill(body, emptyState('check', added ? `أُضيف ${added} صنف` : updated ? `تحدّث ${updated} صنف` : 'لا جديد في الملف', parts.join('') || 'كل شيء تمام.',
-      button('إلى الأصناف', { icon: 'box', onclick: () => navigate('/products', { replace: true }) })));
-  }
-  start();
+export async function customersTemplate() {
+  try {
+    await loadXlsx();
+    const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const rows = [['اسم الزبون', 'رقم الجوال', 'ما عليه (الدين)', 'ملاحظة'], ['أحمد سالم', '0599123456', 150, 'حي الرمال'], ['أم محمد', '', 42.5, '']];
+    await sendFile({ blob: new Blob([globalThis.Xlsx.build([{ name: 'الزبائن', cols: [30, 16, 16, 26], rows }])], { type: mime }), name: 'customers-template.xlsx', mime }, '', 'نموذج زبائن دفترة كاشير', { chooser: true });
+  } catch (e) { console.error(e); feedback.error(); toast('تعذّر تجهيز النموذج', { kind: 'error' }); }
 }
 
 // ============ تحديث الأسعار ============

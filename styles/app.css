@@ -525,6 +525,7 @@ html.scanning-inline .sale{background:transparent}
 .product-actions{display:grid;grid-template-columns:1.4fr 1fr;gap:var(--space-2);margin:var(--space-3) 0}
 .product-actions .btn{padding:0 var(--space-2);font-size:15px}
 .product-actions .btn + .btn{margin-top:0}
+.product-actions .btn:nth-child(3){grid-column:1 / -1}
 .chips-scroll{flex-wrap:nowrap;overflow-x:auto;margin:0 calc(-1 * var(--space-4)) var(--space-2);padding:2px var(--space-4) 6px;scrollbar-width:none}
 .chips-scroll::-webkit-scrollbar{display:none}
 .chips-scroll .chip{flex:none}
