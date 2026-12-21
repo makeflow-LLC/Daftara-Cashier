@@ -83,7 +83,9 @@ export function renderReturns(el) {
         const stepSize = measured ? r.returnable : QTY_SCALE;
         return h('div', { class: `row ${r.returnable ? '' : 'row-muted'}` },
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.line.name),
-            h('span', { class: 'row-sub' }, 'بيع ', num(formatQty(r.sold)), r.returned ? [' — رُجع ', num(formatQty(r.returned))] : null)),
+            // الكمية المبيعة مع وحدتها وسعر الواحدة — «بيع 600» وحدها تُقرأ سعرًا لا كمية
+            h('span', { class: 'row-sub' }, 'بيع ', num(formatQty(r.sold)), ` ${unitOf(r.line.unit).short} × `, num(formatMoney(r.line.unit_price, cur)),
+              r.returned ? [' — رُجع ', num(formatQty(r.returned))] : null)),
           r.returnable ? h('div', { class: 'stepper' },
             h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => { picks.set(r.line.id, Math.max(0, qn - stepSize)); paintRows(); } }, icon('minus', 18)),
             h('span', { class: 'stepper-val num' }, formatQty(qn)),
