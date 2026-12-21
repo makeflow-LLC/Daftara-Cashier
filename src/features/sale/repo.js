@@ -64,6 +64,8 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
   }
   /** داخل معاملة: الحركات العكسية + الفاتورة تصير ملغاة + سطر في سجل العمليات (من ومتى). */
   async function writeVoid(w, d, { now, cashSessionId, action }) {
+    // داخل المعاملة: نافذتان أو ضغطتان لا تلغيان الفاتورة مرتين (بضاعة ترجع مرتين ونقد يُرد مرتين)
+    if ((await db.invoices.get(d.invoice.id))?.status === 'void') throw new Error('هذه الفاتورة ملغاة من قبل');
     const v = buildVoid(d, { newId: uuid, now, cashSessionId, at: d.backdated ? d.invoice.created_at : null });
     for (const p of v.payments) await w.append('payments', p);
     for (const m of v.movements) await w.append('movements', m);
@@ -183,7 +185,10 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       for (const r of returns) prev.push(...(await db.invoice_lines.where('invoice_id').equals(r.id).toArray()));
       // creditLeft: ما بقي دينًا من هذه الفاتورة — المرتجع يُخصم منه أولًا (refund = 'auto')
       // prior: ما رُدّ في مرتجعاتها السابقة (لضريبة المرتجع التالي: تُحسب تراكميًا)
-      return { invoice, lines, rows: returnableLines(lines, prev), creditLeft: invoice.customer_id ? creditLeft(invoice, returns) : 0, prior: priorReturns(returns) };
+      // ولا يتجاوز دينه الحالي: من سدّد دين الفاتورة بسند قبض يُرد له نقدًا، لا رصيدًا دائنًا لم يطلبه
+      let left = invoice.customer_id ? creditLeft(invoice, returns) : 0;
+      if (left > 0) left = Math.min(left, Math.max(0, (await db.customer_entries.where('customer_id').equals(invoice.customer_id).toArray()).reduce((a, e) => a + e.amount, 0)));
+      return { invoice, lines, rows: returnableLines(lines, prev), creditLeft: left, prior: priorReturns(returns) };
     },
     /** picks: [{ line, qty }] ؛ refund: 'auto' (كما دُفعت: من الدين أولًا) | 'cash' | 'credit' */
     async processReturn(invoiceId, picks, refund) {

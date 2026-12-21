@@ -22,7 +22,8 @@ export function sessionSummary({ opening = 0, payments = [], methodNames = new M
     row.total += p.direction === 'in' ? p.amount : -p.amount;
     by.set(key, row);
   }
-  const credit = sum(payments.filter((p) => p.method_kind === 'credit' && p.direction === 'in'), (p) => p.amount);
+  // الآجل صافيًا: فاتورة آجلة أُلغيت أو عُدّلت تخرج بدفعة عكسية
+  const credit = Math.max(0, sum(payments.filter((p) => p.method_kind === 'credit'), (p) => (p.direction === 'in' ? p.amount : -p.amount)));
   // نقد بعملات أخرى: الدولار في الدرج دولار. يُعرض كم منه، وقيمته بسعر صرفه (داخلة في المتوقع)،
   // والباقي الذي رُدّ للزبون بالعملة الأساسية خرج من نقدها (المتوقع بها وحدها = المتوقع − قيمة العملات).
   const fx = new Map();
@@ -55,7 +56,7 @@ export function dropCancelled(payments) {
   const gone = new Set();
   let cancelled = 0;
   for (const { p: r } of sorted) {
-    if (!isReversal(r)) continue;
+    if (gone.has(r) || !isReversal(r)) continue;
     const orig = sorted.find(({ p }) => p !== r && !gone.has(p) && p.direction !== r.direction && p.amount === r.amount
       && !((p.created_at || '') > (r.created_at || ''))
       && (r.invoice_id ? p.invoice_id === r.invoice_id

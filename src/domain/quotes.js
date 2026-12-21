@@ -170,7 +170,7 @@ export function quoteMessage({ shopName, quote, currency = 'ILS' }) {
 export function quoteCartLines(quote, find, { fresh = false } = {}) {
   return (quote.lines || []).map((l, i) => {
     const hit = l.product_id ? find(l) : null;
-    if (!hit) return makeCustomLine({ name: l.name, amount: Math.max(1, lineTotal(l)), key: `quote:${quote.id}:${i}` });
+    if (!hit) return makeCustomLine({ name: l.name, amount: Math.max(1, lineTotal(l)), key: `quote:${quote.id}:${i}:custom` });
     const line = makeLine(hit.product, { pack: hit.pack || null, qty: l.qty, avgCost: hit.avgCost ?? null });
     if (fresh) return line;
     return { ...line, key: `${line.key}:quote:${i}:custom`, unit_price: l.unit_price, discount: l.discount, wholesale: false, prices: null };

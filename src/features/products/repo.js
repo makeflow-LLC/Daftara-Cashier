@@ -142,7 +142,9 @@ export function createProductRepo({ db, store, getContext }) {
         // المخزون: حركة لا رقم
         if (qty !== null && Number.isSafeInteger(qty)) {
           if (isNew) {
-            if (qty !== 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), unit_cost: p.cost_price, note: 'رصيد افتتاحي' });
+            // كمية سالبة (بِيع منه قبل تسجيله) تبقى سالبة: تسوية لا رصيد افتتاحي
+            if (qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), unit_cost: p.cost_price, note: 'رصيد افتتاحي' });
+            else if (qty < 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty, unit_cost: null, note: 'رصيد افتتاحي' });
           } else {
             const s = await db.stock.get(p.id);
             const diff = qty - (s?.qty ?? 0);

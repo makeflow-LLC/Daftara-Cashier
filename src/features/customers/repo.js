@@ -41,6 +41,8 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   }
   async function writeVoid(w, entry, session) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة — صحّحها بمرتجع من الفاتورة' });
+    // قيد أُلغي من قبل (شاشة قديمة أو ضغطتان) لا يُلغى ثانية: وإلا خرجت دفعته من الدرج مرتين وخالف الرصيدُ الكشف
+    if (cancelledIds(await db.customer_entries.where('customer_id').equals(entry.customer_id).toArray()).has(entry.id)) throw invalid({ amount: 'هذه الحركة ملغاة من قبل' });
     let paymentId = null;
     if (entry.payment_id) {
       // الدفعة دخلت الدرج: نُخرجها منه (أو العكس عند التراجع)
@@ -216,6 +218,8 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
     async editEntry(entry, amount, note = null) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب المبلغ' });
       const session = await openSession();
+      // صرف رصيد معدَّل: لا يُصرف أكثر مما له (كما في payOut) — رصيده قبل هذا الصرف
+      if (isPayoutEntry(entry) && amount > entry.amount - (await repo.balance(entry.customer_id))) throw invalid({ amount: 'المبلغ أكبر من رصيده عندك' });
       return store.write(async (w) => {
         await writeVoid(w, entry, session);
         if (entry.type === 'payment') {
@@ -225,6 +229,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
             kind: orig && orig.method_kind === 'transfer' ? 'transfer' : 'cash', session, entryAt: entry.created_at,
             number: orig ? orig.number : null, // السند المعدَّل يحتفظ برقمه
             note: note === null ? cleanNote(entry.note) : cleanNote(note),
+            planId: entry.plan_id || null, // دفعة قسط تبقى على خطتها
           });
         }
         if (isPayoutEntry(entry)) {
@@ -241,6 +246,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
         return w.append('customer_entries', {
           customer_id: entry.customer_id, type: entry.type, amount: sign * amount,
           note: note === null ? entry.note : (String(note).trim() || (isDiscountEntry(entry) ? DISCOUNT_NOTE : null)), created_at: entry.created_at,
+          ...(entry.plan_id ? { plan_id: entry.plan_id } : {}),
         });
       });
     },

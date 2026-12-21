@@ -108,8 +108,8 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     },
 
     /** ماذا سيحدث لو نُقلت هذه الأسماء الآن؟ kind: 'customer' | 'supplier'. */
-    async previewParties(kind, list, { update = true } = {}) {
-      return planParties(list, await existingParties(kind), { update });
+    async previewParties(kind, list, { update = true, hasBalance = true } = {}) {
+      return planParties(list, await existingParties(kind), { update, hasBalance });
     },
 
     /**
@@ -118,9 +118,9 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
      * note و source: «نقل من الأصيل» افتراضًا، أو «استيراد من Excel» لملف المحل نفسه.
      * يرجع { added, updated, same, kept, owed }.
      */
-    async importParties(kind, list, { update = true, onProgress = null, note = MIGRATE_NOTE, source = MIGRATE_SOURCE } = {}) {
+    async importParties(kind, list, { update = true, hasBalance = true, onProgress = null, note = MIGRATE_NOTE, source = MIGRATE_SOURCE } = {}) {
       const [table, entriesTable, fk] = TABLES[kind];
-      const plan = await repo.previewParties(kind, list, { update });
+      const plan = await repo.previewParties(kind, list, { update, hasBalance });
       const total = plan.add.length + plan.change.length;
       const done = { n: 0 };
       const created = [];

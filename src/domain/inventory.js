@@ -1,5 +1,5 @@
 // منطق المخزون النقي: فاتورة الشراء، التنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)، الجرد، ورسالة طلب البضاعة.
-import { sum, divRound, assertInt, cappedReturn } from './money.js';
+import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
 import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
 import { signedQty, stockLevel, stockValue, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
@@ -59,9 +59,13 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     supplier_id: supplierId, branch_id: branchId || null, currency: env.currency || 'ILS', subtotal, discount: 0, total, tax: px.tax, cost_total: subtotal, fee_total: 0,
     paid: paid === 'cash' ? total : 0, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
   };
+  // مجموع السطور = صافي الفاتورة تمامًا: في الأسعار الشاملة يُوزَّع الصافي على السطور (تقريب تكلفة الوحدة ثم ضربها
+  // بالكمية يبتعد عنه)، فالمرتجع الجزئي يردّ حصته الصحيحة لا أكثر
+  const raw = lines.map((l) => lineAmount(l.unit_cost, l.qty));
+  const shares = sum(raw, (x) => x) === subtotal ? raw : allocate(subtotal, raw);
   const invoiceLines = lines.map((l, position) => ({
     id: env.newId(), invoice_id: invoiceId, position, product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit,
-    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: lineAmount(l.unit_cost, l.qty), unit_cost: l.unit_cost, created_at: env.now,
+    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: shares[position], unit_cost: l.unit_cost, created_at: env.now,
   }));
   const movements = lines.map((l) => ({
     id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),

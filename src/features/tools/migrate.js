@@ -197,9 +197,9 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
         button('تم', { kind: 'text', onclick: close })), { title: `${skipped.length} سطر متخطًّى` });
     }
 
-    async function paintPlan(list, my) {
+    async function paintPlan(list, my, hasBalance = true) {
       try {
-        const p = kind === 'items' ? await app.migrate.previewItems(list, { update: opt.update, hasQty: mapping.qty >= 0 }) : await app.migrate.previewParties(kind, list, { update: opt.update });
+        const p = kind === 'items' ? await app.migrate.previewItems(list, { update: opt.update, hasQty: mapping.qty >= 0 }) : await app.migrate.previewParties(kind, list, { update: opt.update, hasBalance });
         if (my !== seq) return;
         const kept = kind === 'items' ? p.keptQty : p.kept;
         const parts = [];
@@ -248,8 +248,8 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
             h('span', { class: 'row-sub' }, x.barcode ? num(x.barcode) : 'بلا باركود', x.qty ? [' · الكمية ', num(formatQty(x.qty)), ' ', unitInfo(x.unit).short] : null, x.category ? ` · ${x.category}` : null, x.pack ? ` · ${x.pack.name} = ${formatQty(x.pack.factor)}` : null)), money(x.sell_price))
           : h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, x.name),
             h('span', { class: 'row-sub' }, x.phone ? num(x.phone) : 'بلا رقم', x.balance ? ` · ${x.balance > 0 ? (kind === 'customer' ? 'عليه' : 'له عليك') : (kind === 'customer' ? 'له عندك' : 'لك عنده')}` : ' · بلا رصيد')), x.balance ? money(Math.abs(x.balance)) : null))))) : null,
-        list.length ? h('div', { class: 'sticky-save' }, button(`${excel ? 'استورد' : 'انقل'} ${nOf(list.length, c)}`, { block: true, size: 'lg', icon: 'check', onclick: () => run(kind, file, list, { update: opt.update, hasQty: mapping.qty >= 0 }) })) : null);
-      if (list.length) paintPlan(list, my);
+        list.length ? h('div', { class: 'sticky-save' }, button(`${excel ? 'استورد' : 'انقل'} ${nOf(list.length, c)}`, { block: true, size: 'lg', icon: 'check', onclick: () => run(kind, file, list, { update: opt.update, hasQty: mapping.qty >= 0, hasBalance: kind === 'items' ? undefined : st.hasBalance }) })) : null);
+      if (list.length) paintPlan(list, my, kind === 'items' || st.hasBalance);
     }
 
     function paint() {
@@ -295,7 +295,7 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
     const onProgress = (n, total) => { progress.textContent = `${n} / ${total}`; };
     let r;
     try {
-      r = kind === 'items' ? await app.migrate.importItems(list, { ...options, onProgress, note: stamp.note }) : await app.migrate.importParties(kind, list, { update: options.update, onProgress, ...stamp });
+      r = kind === 'items' ? await app.migrate.importItems(list, { ...options, onProgress, note: stamp.note }) : await app.migrate.importParties(kind, list, { update: options.update, hasBalance: options.hasBalance, onProgress, ...stamp });
     } catch (e) {
       console.error(e);
       feedback.error();

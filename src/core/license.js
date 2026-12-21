@@ -154,7 +154,8 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     // المساعد الذكي فُعّل من لوحة الإدارة: الخادم يرسل كوده الموقَّع لهذا الجهاز، فيُحفظ كود المساعد وحده
     if (res.ai_code && (!ai || ai.code !== res.ai_code)) await adoptAi(res.ai_code);
     const sn = Date.parse(server.server_now);
-    if (Number.isFinite(sn) && sn > lastSeen) { lastSeen = sn; await meta.set('lastSeen', sn); }
+    // وقت الخادم هو المرجع ولو كان أقدم: ساعة جهاز تقدّمت مرة بالخطأ لا تُبقي المحل مقفلًا بعد تصحيحها
+    if (Number.isFinite(sn) && sn !== lastSeen) { lastSeen = sn; await meta.set('lastSeen', sn); }
     compute();
     return serverOk(server);
   }

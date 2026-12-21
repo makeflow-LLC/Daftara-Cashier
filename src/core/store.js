@@ -40,7 +40,8 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
           id,
           shop_id: table === 'shops' ? id : ctx.shopId,
           created_at: existing?.created_at || row.created_at || now,
-          updated_at: now,
+          // دائمًا أحدث من النسخة التي عُدّلت: جهاز ساعته متأخرة عمّن كتب السجل قبله لا يُتجاهل تعديله على الخادم
+          updated_at: existing?.updated_at && !(existing.updated_at < now) ? new Date(Date.parse(existing.updated_at) + 1).toISOString() : now,
         });
         checkLock(table, full, existing);
         await db.table(table).put(full);

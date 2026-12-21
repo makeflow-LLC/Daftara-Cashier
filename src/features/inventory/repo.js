@@ -1,7 +1,7 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
 import { signedQty, knownCost, stockValue } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
@@ -45,6 +45,8 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
   }
   async function writeSupplierVoid(w, entry, cashSessionId) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة شراء — لا تُعدَّل من هنا' });
+    // قيد أُلغي من قبل لا يُلغى ثانية: وإلا رجعت دفعته إلى الدرج مرتين
+    if (cancelledIds(await db.supplier_entries.where('supplier_id').equals(entry.supplier_id).toArray()).has(entry.id)) throw invalid({ amount: 'هذه الحركة ملغاة من قبل' });
     let paymentId = null;
     if (entry.payment_id) {
       // الدفعة خرجت من الدرج: نعيدها إليه (أو العكس عند التراجع)
@@ -295,6 +297,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     /** تراجع عن مقاصّة: قيد عكسي لكل قيد منها، فتظهر «ملغاة» في الكشفين. */
     async undoOffset(r) {
       return store.write(async (w) => {
+        if (cancelledIds(await db.supplier_entries.where('supplier_id').equals(r.supplier.supplier_id).toArray()).has(r.supplier.id)) throw invalid({ amount: 'هذه المقاصّة ملغاة من قبل' });
         for (const e of r.customer) await w.append('customer_entries', { customer_id: e.customer_id, type: e.type, amount: -e.amount, note: `${VOID_PREFIX}${e.id}`, ...(e.plan_id ? { plan_id: e.plan_id } : {}) });
         await w.append('supplier_entries', { supplier_id: r.supplier.supplier_id, type: r.supplier.type, amount: -r.supplier.amount, note: `${VOID_PREFIX}${r.supplier.id}` });
       });
@@ -466,7 +469,8 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const fresh = [];
       for (const c of counted) {
         const s = await db.stock.get(c.product_id);
-        fresh.push({ ...c, recorded: s ? s.qty : 0, unit_cost: s ? s.avgCost : c.unit_cost });
+        // متوسط صفر (بِيع قبل أن يُسجَّل له مخزون): تكلفة البطاقة، فلا تُقيَّد الزيادة بلا قيمة
+        fresh.push({ ...c, recorded: s ? s.qty : 0, unit_cost: s ? knownCost(s.avgCost, c.unit_cost) : c.unit_cost });
       }
       const sm = countSummary(fresh);
       return store.write(async (w) => {
