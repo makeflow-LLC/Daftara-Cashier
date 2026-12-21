@@ -43,6 +43,7 @@ export function renderCash(el) {
         h('div', { class: 'hero-mini-label' }, s.virtual ? ['محسوب منذ ', num(dateTimeText(s.since))] : ['منذ فتح الصندوق ', num(dateTimeText(s.since))])),
       h('div', { class: 'card' },
         kv('نقد أول اليوم', money(s.opening)), kv('دخل نقدًا (بيع ودفعات زبائن)', money(s.cashIn)), kv('خرج نقدًا (مشتريات، دفعات للتجار، مرتجع)', money(s.cashOut)),
+        s.cancelled ? kv('أُلغي أو صُحّح (غير محسوب في الدخل والخرج)', money(s.cancelled), 'muted') : null,
         s.expenses ? kv('مصاريف من الدرج', money(s.expenses)) : null,
         s.extraIn ? kv('سندات قبض وتحويلات إلى الدرج', money(s.extraIn)) : null,
         s.extraOut ? kv('سندات صرف وتحويلات من الدرج', money(s.extraOut)) : null,

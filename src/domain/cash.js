@@ -10,7 +10,8 @@ import { dateTimeText } from './invoice.js';
  * يرجع { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [{ key, name, kind, total }], credit }.
  */
 export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0, baseCurrency = 'ILS' }) {
-  const cash = payments.filter((p) => p.method_kind === 'cash');
+  // الملغى والمصحَّح لا يُعدّ دخلًا ولا خرجًا: فاتورة أُلغيت أو عُدّلت، ودفعة صُحّحت، خرجت كما دخلت
+  const { live: cash, cancelled } = dropCancelled(payments.filter((p) => p.method_kind === 'cash'));
   const cashIn = sum(cash.filter((p) => p.direction === 'in'), (p) => p.amount);
   const cashOut = sum(cash.filter((p) => p.direction === 'out'), (p) => p.amount);
   const by = new Map();
@@ -37,8 +38,33 @@ export function sessionSummary({ opening = 0, payments = [], methodNames = new M
   const foreign = [...fx.values()].filter((r) => r.amount);
   // extraIn / extraOut: ما دخل الدرج وخرج منه بالسندات والتحويلات بين الصناديق والشيكات (domain/accounting.js)
   const expectedCash = opening + cashIn - cashOut - expenses + extraIn - extraOut;
-  return { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [...by.values()], credit,
+  return { opening, cashIn, cashOut, cancelled, expenses, extraIn, extraOut, expectedCash, methods: [...by.values()], credit,
     foreign, expectedBaseCash: expectedCash - sum(foreign, (r) => r.base) };
+}
+
+/**
+ * يُسقط من دفعات الفترة كل دفعة أُلغيت مع الحركة العكسية التي ألغتها (نقي).
+ * الإلغاء لا يمحو شيئًا: إلغاء فاتورة أو تعديلها يكتب دفعة عكسية «إلغاء <رقمها>» على الفاتورة نفسها،
+ * وتصحيح دفعة زبون أو تاجر يكتب «تصحيح دفعة…» على صاحبها. لو عُدّت الحركتان لتضخّم «دخل نقدًا» و«خرج نقدًا»
+ * معًا بما لم يدخل الدرج ولم يخرج منه. العكسية التي أصلها قبل الفترة تبقى: نقدها خرج من الدرج (أو دخله) فعلًا فيها.
+ * يرجع { live: ما يُعدّ, cancelled: مجموع ما أُلغي (مرة واحدة لكل زوج) }.
+ */
+export function dropCancelled(payments) {
+  const isReversal = (p) => { const n = String(p.note || ''); return p.invoice_id ? n.startsWith('إلغاء ') : n.startsWith('تصحيح دفعة'); };
+  const sorted = payments.map((p, i) => ({ p, i })).sort((a, b) => (a.p.created_at === b.p.created_at ? a.i - b.i : (a.p.created_at || '') < (b.p.created_at || '') ? -1 : 1));
+  const gone = new Set();
+  let cancelled = 0;
+  for (const { p: r } of sorted) {
+    if (!isReversal(r)) continue;
+    const orig = sorted.find(({ p }) => p !== r && !gone.has(p) && p.direction !== r.direction && p.amount === r.amount
+      && !((p.created_at || '') > (r.created_at || ''))
+      && (r.invoice_id ? p.invoice_id === r.invoice_id
+        : !p.invoice_id && (p.customer_id || null) === (r.customer_id || null) && (p.supplier_id || null) === (r.supplier_id || null)));
+    if (!orig) continue;
+    gone.add(orig.p); gone.add(r);
+    cancelled += r.amount;
+  }
+  return { live: payments.filter((p) => !gone.has(p)), cancelled };
 }
 
 /** نتيجة العدّ: الفرق موجب = زيادة، سالب = عجز. */
@@ -55,6 +81,7 @@ export function closingText({ shopName, session, summary, currency = 'ILS' }) {
   const r = closingResult(summary.expectedCash, session.counted_cash);
   const out = [`*إغلاق صندوق ${shopName}*`, `من ${dateTimeText(session.opened_at)} إلى ${dateTimeText(session.closed_at)}`,
     `نقد أول اليوم: ${m(summary.opening)}`, `دخل نقدًا: ${m(summary.cashIn)}`, `خرج نقدًا: ${m(summary.cashOut)}`,
+    ...(summary.cancelled ? [`أُلغي أو صُحّح (غير محسوب في الدخل والخرج): ${m(summary.cancelled)}`] : []),
     ...(summary.expenses ? [`مصاريف من الدرج: ${m(summary.expenses)}`] : []),
     ...(summary.extraIn ? [`سندات قبض وتحويلات إلى الدرج: ${m(summary.extraIn)}`] : []),
     ...(summary.extraOut ? [`سندات صرف وتحويلات من الدرج: ${m(summary.extraOut)}`] : []),

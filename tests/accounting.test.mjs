@@ -26,7 +26,7 @@ import {
   chequeProblem, chequeEntries, chequeActions, chequesDue, chequesSummary, chequeTotals, filterCheques, chequeLabel, chequeReminderText,
 } from '../src/domain/cheques.js';
 import { formatInvoiceNumber, matchesInvoiceNumber } from '../src/domain/numbering.js';
-import { sessionSummary } from '../src/domain/cash.js';
+import { sessionSummary, dropCancelled, closingText } from '../src/domain/cash.js';
 import { buildReport } from '../src/domain/reports.js';
 import { entryLabel, entryNote, isDiscountEntry, statementText } from '../src/domain/ledger.js';
 import { voucherModel } from '../src/domain/invoice.js';
@@ -814,4 +814,61 @@ test('customer credit payout: lowers what the shop owes him, leaves the drawer, 
   const d = await t.customers.create({ name: 'خالد' });
   await t.customers.addDebt(d.id, 4000);
   await assert.rejects(t.customers.payOut(d.id, 1000, t.cashMethod), (e) => /لا رصيد له/.test(e.errors.amount));
+});
+
+// ---------- الصندوق: الملغى والمصحَّح لا يُعدّ دخلًا ولا خرجًا ----------
+test('drawer: cancelled invoices and corrected payments do not inflate cash in and cash out', async () => {
+  const t = await setup();
+  const { product: sugar } = await t.products.save({ name: 'سكر', sell_price: 800, cost_price: 500 });
+  await t.products.save({ ...sugar }, { qty: 50000 });
+  const supplier = await t.inventory.saveSupplier({ name: 'أبو خالد' });
+  const customer = await t.customers.create({ name: 'أم أحمد' });
+  await t.cash.open(100000);
+  // بيع نقدًا 1600، وبيع بالخطأ 800 أُلغي
+  await sellCash(t, sugar, 2000);
+  const mistake = await sellCash(t, sugar, 1000);
+  await t.sales.voidInvoice(mistake.invoice.id);
+  // شراء سُجّل نقدًا بالخطأ 6000 ثم أُلغي وأُعيد على الحساب، ثم دُفع للتاجر 2500 مرتين بالخطأ فصُحّحت واحدة
+  const wrong = await t.inventory.savePurchase({ lines: [purchaseLine(sugar, { qty: 10000, unitCost: 600 })], supplierId: supplier.id, paid: 'cash' });
+  await t.inventory.voidPurchase(wrong.invoice.id, 'سُجّل نقدًا بالخطأ');
+  await t.inventory.savePurchase({ lines: [purchaseLine(sugar, { qty: 10000, unitCost: 600 })], supplierId: supplier.id, paid: 'credit' });
+  await t.inventory.paySupplier(supplier.id, 2500);
+  const twice = await t.inventory.paySupplier(supplier.id, 2500);
+  const undo = await t.inventory.voidSupplierEntry(twice);
+  // دفعة زبون 700 صُحّحت، ثم تراجع عن التصحيح: الدفعة قائمة
+  await t.customers.addDebt(customer.id, 1500, 'خضار');
+  await t.customers.recordPayment(customer.id, 700, t.cashMethod);
+  const paid = (await t.customers.get(customer.id)).entries.find((e) => e.type === 'payment');
+  const fixed = await t.customers.voidEntry(paid);
+  await t.customers.voidEntry(fixed);
+  const s = await t.cash.summary();
+  assert.equal(s.cashIn, 1600 + 700);
+  assert.equal(s.cashOut, 2500);
+  assert.equal(s.cancelled, 800 + 6000 + 2500 + 700);
+  assert.equal(s.expectedCash, 100000 + 2300 - 2500);
+  assert.ok(undo);
+  assert.match(closingText({ shopName: 'محل', session: { opened_at: s.since, closed_at: t.clock(), counted_cash: s.expectedCash }, summary: s }), /أُلغي أو صُحّح/);
+
+  // ما أُلغي بعد إغلاق فترته خرج من درج الفترة الجديدة فعلًا: يبقى خرجًا
+  const old = await sellCash(t, sugar, 1000);
+  await t.cash.close((await t.cash.summary()).expectedCash);
+  await t.cash.open(5000);
+  await t.sales.voidInvoice(old.invoice.id);
+  const s2 = await t.cash.summary();
+  assert.equal(s2.cashIn, 0);
+  assert.equal(s2.cashOut, 800);
+  assert.equal(s2.cancelled, 0);
+  assert.equal(s2.expectedCash, 4200);
+});
+
+test('drawer: dropCancelled pairs a reversal only with its own payment', () => {
+  const P = (direction, amount, x = {}) => ({ method_kind: 'cash', direction, amount, created_at: '2026-12-21T10:00:00.000Z', ...x });
+  // مرتجع بيع (فاتورة مستقلة) ودفعة لزبون آخر بالمبلغ نفسه: لا يُسقطان
+  const a = dropCancelled([P('in', 500, { invoice_id: 'i1' }), P('out', 500, { invoice_id: 'r1' }), P('in', 500, { customer_id: 'c1' }), P('out', 500, { customer_id: 'c2', note: 'تصحيح دفعة' })]);
+  assert.equal(a.cancelled, 0);
+  assert.equal(a.live.length, 4);
+  // تعديل فاتورة: الأصلية وعكسها يسقطان، والجديدة تبقى
+  const b = dropCancelled([P('in', 500, { invoice_id: 'i1' }), P('out', 500, { invoice_id: 'i1', note: 'إلغاء A-5' }), P('in', 650, { invoice_id: 'i2' })]);
+  assert.equal(b.cancelled, 500);
+  assert.deepEqual(b.live.map((p) => p.amount), [650]);
 });
