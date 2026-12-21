@@ -18,7 +18,7 @@ import { readTable, readBiff, readHtmlTable, decodeText } from '../src/domain/fi
 import { trialBalance, balances } from '../src/domain/accounting.js';
 import { ledgerView } from '../src/domain/ledger.js';
 import {
-  ITEM_FIELDS, PARTY_FIELDS, MIGRATE_NOTE, cleanNumber, parseNumber, cleanCode, cleanPhone, guessMapping, findHeaderRow, analyzeTable,
+  ITEM_FIELDS, PARTY_FIELDS, MIGRATE_NOTE, cleanNumber, parseNumber, cleanCode, cleanPhone, guessMapping, findHeaderRow, analyzeTable, bestTable,
   isTotalRow, unitOf, rowsToItems, rowsToParties, planItems, planParties,
 } from '../src/domain/migrate.js';
 
@@ -444,4 +444,43 @@ test('a large file is saved in batches and reports progress', async () => {
   assert.deepEqual([(await t.products.list()).length, (await t.products.categories()).length], [450, 3]);
   assert.deepEqual(await t.migrate.undo('items'), { removed: 450, kept: 0 });
   assert.equal((await books(t)).inventory, 0);
+});
+
+// ---------- استيراد أصناف من ملف Excel عادي (الوجه الثاني للمعالج نفسه) ----------
+test('excel import: the app template and a messy shop file are both understood', () => {
+  // نموذج التطبيق وملف «تصدير الأصناف»
+  const tpl = analyzeTable([['الاسم', 'الباركود', 'سعر البيع', 'سعر التكلفة', 'الكمية', 'التصنيف'], ['سكر 1 كغم', '6291003000017', '5', '4', '20', 'تموين']], 'items');
+  assert.deepEqual([tpl.headerRow, tpl.mapping.name, tpl.mapping.barcode, tpl.mapping.sell_price, tpl.mapping.cost_price, tpl.mapping.qty, tpl.mapping.category], [0, 0, 1, 2, 3, 4, 5]);
+  // ملف محل: عنوان فوق الجدول، أعمدة بترتيب آخر، أرقام عربية وفواصل آلاف، وسطر مجموع
+  const rows = [['محل البركة'], ['قائمة الأصناف'], ['م', 'الصنف', 'القسم', 'الكمية', 'سعر الشراء', 'سعر البيع', 'باركود'],
+    ['1', 'حليب نيدو', 'ألبان', '١٢', '20', '25.5', '6291003000017'], ['2', 'خبز', '', '', '', '3', ''], ['3', 'ثلاجة', 'أجهزة', '2', '1,200.00', '1,500', ''], ['', 'المجموع', '', '14', '', '', '']];
+  const a = analyzeTable(rows, 'items');
+  assert.equal(a.headerRow, 2);
+  const { items } = rowsToItems(rows.slice(a.dataStart), a.mapping, { headers: a.headers });
+  assert.deepEqual(items.map((i) => [i.name, i.barcode, i.sell_price, i.cost_price, i.qty, i.category]), [
+    ['حليب نيدو', '6291003000017', 2550, 2000, 12000, 'ألبان'], ['خبز', null, 300, 0, 0, null], ['ثلاجة', null, 150000, 120000, 2000, 'أجهزة']]);
+});
+
+test('excel import: a workbook with several sheets — the one holding the products is picked', () => {
+  const cover = { name: 'تعليمات', rows: [['املأ ورقة الأصناف ثم احفظ الملف'], ['لا تغيّر العناوين']] };
+  const debts = { name: 'ديون', rows: [['اسم الزبون', 'الرصيد'], ['أحمد', '100'], ['سعيد', '50'], ['منى', '20'], ['علي', '10']] };
+  const items = { name: 'الأصناف', rows: [['الصنف', 'سعر البيع', 'الكمية'], ['سكر', '5', '3'], ['رز', '7', '1']] };
+  assert.equal(bestTable([cover, debts, items], 'items'), 2);
+  assert.equal(bestTable([cover, debts, items], 'customer'), 1);
+  assert.equal(bestTable([cover], 'items'), 0);
+});
+
+test('excel import: opening stock carries its own note, re-import never duplicates, undo removes it', async () => {
+  const t = await setup();
+  const items = [{ name: 'سكر', barcode: null, sell_price: 500, cost_price: 400, qty: 3000, category: 'تموين', unit: 'piece', pack: null, low_stock: null },
+    { name: 'رز', barcode: '6221000000018', sell_price: 700, cost_price: 0, qty: 0, category: null, unit: 'kg', pack: null, low_stock: null }];
+  assert.deepEqual(await t.migrate.importItems(items, { hasQty: true, note: 'استيراد من Excel' }), { added: 2, updated: 0, same: 0, keptQty: 0 });
+  assert.deepEqual((await t.db.movements.toArray()).map((m) => [m.type, m.qty, m.note]), [['opening', 3000, 'استيراد من Excel']]);
+  // الملف نفسه بسعر جديد: يتحدّث ولا يتكرر
+  items[0] = { ...items[0], sell_price: 550 };
+  assert.deepEqual(await t.migrate.importItems(items, { hasQty: true, note: 'استيراد من Excel' }), { added: 0, updated: 1, same: 1, keptQty: 0 });
+  assert.deepEqual((await t.products.list()).map((p) => [p.name, p.sell_price]).sort(), [['رز', 700], ['سكر', 550]]);
+  assert.deepEqual(await t.migrate.undo('items'), { removed: 2, kept: 0 });
+  assert.equal((await t.products.list()).length, 0);
+  assert.ok((await t.db.movements.toArray()).some((m) => m.note === 'استيراد من Excel — تراجع' && m.qty === -3000));
 });

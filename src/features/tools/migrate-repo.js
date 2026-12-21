@@ -53,9 +53,10 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     /**
      * ينقل الأصناف. الجديد: صنف + رصيد افتتاحي بتكلفته + كرتونته إن وُجدت. الموجود (نفس الباركود أو الاسم): يتحدّث سعره،
      * وكميته تصير كما في الملف ما دام لم يُبَع ولم يُشترَ منه شيء في التطبيق.
+     * note: ملاحظة حركة الرصيد الافتتاحي («نقل من الأصيل»، أو «استيراد من Excel» لملف المحل نفسه).
      * يرجع { added, updated, same, keptQty }.
      */
-    async importItems(items, { update = true, hasQty = false, onProgress = null } = {}) {
+    async importItems(items, { update = true, hasQty = false, onProgress = null, note = MIGRATE_NOTE } = {}) {
       const plan = await repo.previewItems(items, { update, hasQty });
       const currency = getCurrency();
       // التصنيفات أولًا: الموجود بالاسم يُستعمل، والجديد يُضاف مرة واحدة
@@ -74,7 +75,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
           name: it.name, barcode: it.barcode, sell_price: it.sell_price, cost_price: it.cost_price, currency,
           category_id: it.category ? cats.get(it.category) || null : null, unit: it.unit || 'piece', low_stock: it.low_stock ?? null,
         });
-        if (it.qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: it.qty, unit_cost: it.cost_price, note: MIGRATE_NOTE });
+        if (it.qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: it.qty, unit_cost: it.cost_price, note });
         if (it.pack) await w.put('product_units', { product_id: p.id, name: it.pack.name, factor: it.pack.factor, barcode: null, sell_price: null });
         if (p.barcode && isShareableBarcode(p.barcode)) shared.push({ barcode: p.barcode, name: p.name });
         created.push(p.id);
@@ -95,14 +96,14 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
           }
         }
         // الكمية كما في الملف: تصحيح للرصيد الافتتاحي نفسه (بالزيادة أو النقص)، لا جرد ولا خسارة
-        if (c.qtyDiff) await w.append('movements', { product_id: p.id, type: 'opening', qty: c.qtyDiff, unit_cost: p.cost_price || c.item.cost_price, note: MIGRATE_NOTE });
+        if (c.qtyDiff) await w.append('movements', { product_id: p.id, type: 'opening', qty: c.qtyDiff, unit_cost: p.cost_price || c.item.cost_price, note });
       });
       // الكتالوج المشترك: باركود حقيقي + اسم (كما تفعل بطاقة الصنف)، آخر 500
       if (shared.length) {
         const q = (await db.meta.get('catalogQueue'))?.value || [];
         await db.meta.put({ key: 'catalogQueue', value: [...q, ...shared].slice(-500) });
       }
-      if (created.length) await db.meta.put({ key: lastKey('items'), value: { at: clock(), ids: created } });
+      if (created.length) await db.meta.put({ key: lastKey('items'), value: { at: clock(), ids: created, note } });
       return { added: plan.add.length, updated: plan.change.length, same: plan.same, keptQty: plan.keptQty };
     },
 
@@ -165,7 +166,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
               if (!p || p.deleted) continue;
               if (touched.has(id)) { kept++; continue; }
               const s = await db.stock.get(id);
-              if (s && s.qty) await w.append('movements', { product_id: id, type: 'opening', qty: -s.qty, unit_cost: s.avgCost || p.cost_price, note: `${MIGRATE_NOTE} — تراجع` });
+              if (s && s.qty) await w.append('movements', { product_id: id, type: 'opening', qty: -s.qty, unit_cost: s.avgCost || p.cost_price, note: `${v.note || MIGRATE_NOTE} — تراجع` });
               await w.put('products', { ...p, deleted: true });
               removed++;
             }

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { inflateRaw, unzip, readXlsx, parseCsv, readTable } from '../src/domain/files.js';
-import { guessMapping, hasHeaderRow, rowsToProducts, bulkPrice, eanModules, labelPages, makeBackup, validateBackup } from '../src/domain/tools.js';
+import { inflateRaw, unzip, readXlsx, readXlsxSheets, readTables, parseCsv, readTable } from '../src/domain/files.js';
+import { bulkPrice, eanModules, labelPages, makeBackup, validateBackup } from '../src/domain/tools.js';
 import { pdfFromJpegs } from '../src/domain/invoice.js';
 
 // يبني zip مضغوطًا (كما يحفظه Excel) من ملفات نصية
@@ -50,25 +50,24 @@ test('xlsx: compressed (Excel-style) and our own stored files, shared and inline
   assert.deepEqual(readTable(new Uint8Array(ours), 'a.xlsx'), [['الاسم', 'السعر'], ['سكر', '5']]);
 });
 
+test('xlsx: every sheet in workbook order with its name; an empty first sheet is skipped', () => {
+  const sheet = (cells) => `<worksheet><sheetData>${cells.map((r, i) => `<row r="${i + 1}">${r.map((c) => `<c t="inlineStr"><is><t>${c}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const buf = new Uint8Array(zipDeflated({
+    // ترتيب الملفات غير ترتيب الأوراق: sheet2 هي الأولى في Excel
+    'xl/workbook.xml': '<workbook><sheets><sheet name="غلاف" sheetId="5" r:id="rId2"/><sheet name="الأصناف" sheetId="1" r:id="rId1"/><sheet name="ملاحظات" sheetId="2" r:id="rId3"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="x" Target="/xl/worksheets/sheet2.xml"/><Relationship Id="rId3" Type="x" Target="worksheets/sheet3.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': sheet([['الاسم', 'السعر'], ['سكر', '5']]), 'xl/worksheets/sheet2.xml': sheet([]), 'xl/worksheets/sheet3.xml': sheet([['انتبه']]),
+  }));
+  assert.deepEqual(readXlsxSheets(buf).map((s) => [s.name, s.rows.length]), [['غلاف', 0], ['الأصناف', 2], ['ملاحظات', 1]]);
+  assert.deepEqual(readTables(buf, 'a.xlsx').map((s) => s.name), ['الأصناف', 'ملاحظات']);
+  assert.deepEqual(readTable(buf, 'a.xlsx'), [['الاسم', 'السعر'], ['سكر', '5']]);
+  assert.deepEqual(readTables(new TextEncoder().encode('a,b\n1,2'), 'x.csv'), [{ name: '', rows: [['a', 'b'], ['1', '2']] }]);
+});
+
 test('csv: quotes, delimiters, BOM', () => {
   assert.deepEqual(parseCsv('﻿name;price\n"سكر; ناعم";5,5\r\n\r\n"قال ""نعم""";3'), [['name', 'price'], ['سكر; ناعم', '5,5'], ['قال "نعم"', '3']]);
   assert.deepEqual(readTable(new TextEncoder().encode('a,b\n1,2'), 'x.csv'), [['a', 'b'], ['1', '2']]);
   assert.throws(() => readTable(new Uint8Array([0xd0, 0xcf, 1, 2, 3]), 'old.xls'), /xlsx/);
-});
-
-test('import: column guessing and row conversion', () => {
-  const rows = [['الباركود', 'اسم الصنف', 'سعر الشراء', 'سعر البيع', 'الكمية', 'القسم'],
-    ['6291003000017', 'حليب نيدو', '20', '25.5', '12', 'ألبان'], ['', 'خبز', '', '٣', '', ''], ['x', '', '1', '2', '', ''], ['6291003000017', 'مكرر', '1', '2', '', ''], ['', 'بلا سعر', '', 'abc', '', '']];
-  assert.ok(hasHeaderRow(rows));
-  assert.ok(!hasHeaderRow(rows.slice(1)));
-  const map = guessMapping(rows[0]);
-  assert.deepEqual(map, { barcode: 0, cost_price: 2, qty: 4, category: 5, name: 1, sell_price: 3 });
-  const { items, skipped } = rowsToProducts(rows.slice(1), map);
-  assert.deepEqual(items, [
-    { name: 'حليب نيدو', barcode: '6291003000017', sell_price: 2550, cost_price: 2000, qty: 12000, category: 'ألبان' },
-    { name: 'خبز', barcode: null, sell_price: 300, cost_price: 0, qty: 0, category: null }]);
-  assert.equal(skipped.length, 3);
-  assert.deepEqual(guessMapping(['Item', 'Price']), { barcode: -1, cost_price: -1, qty: -1, category: -1, name: 0, sell_price: 1 });
 });
 
 test('bulk price: percent, amount, rounding, only changed rows', () => {

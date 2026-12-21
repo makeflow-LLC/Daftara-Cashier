@@ -183,6 +183,21 @@ export function analyzeTable(rows, kind, headerRow = null) {
   return { headerRow: at, dataStart: at + (two ? 2 : 1), headers, mapping: guessMapping(headers, fields), width };
 }
 
+/**
+ * ملف بعدة أوراق: أي ورقة فيها الجدول المطلوب؟ التي عُرف فيها عمود الاسم ولها أكثر أسطر؛ وإلا فأكبر ورقة.
+ * tables: [{ name, rows }]. يرجع رقم الورقة (من 0).
+ */
+export function bestTable(tables, kind) {
+  let best = 0, bestScore = -1;
+  tables.forEach((t, i) => {
+    const info = analyzeTable(t.rows, kind);
+    const hits = Object.values(info.mapping).filter((c) => c >= 0).length;
+    const score = (info.mapping.name >= 0 ? 1e9 : 0) + Math.min(hits, 9) * 1e7 + Math.max(0, t.rows.length - info.dataStart);
+    if (score > bestScore) { best = i; bestScore = score; }
+  });
+  return best;
+}
+
 const TOTAL_ROW = /^(ال)?(مجموع|مجاميع|اجمالي|اجماليات)( |:|$)|^(grand )?total( |:|$)/;
 /** سطر مجموع في آخر التقرير؟ */
 export const isTotalRow = (name) => TOTAL_ROW.test(normalizeArabic(name));

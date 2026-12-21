@@ -1,65 +1,6 @@
-// أدوات الأصناف (نقي): مطابقة أعمدة الاستيراد، تحديث الأسعار الجماعي، ترميز باركود EAN للملصقات، وملف النسخة الاحتياطية.
-import { parseMoney } from './currency.js';
-import { parseQty } from './units.js';
+// أدوات الأصناف (نقي): تحديث الأسعار الجماعي، ترميز باركود EAN للملصقات، وملف النسخة الاحتياطية.
 import { divRound, percentOf } from './money.js';
-import { normalizeBarcode, isAcceptableBarcode, isValidEan, normalizeArabic } from './product.js';
-
-// ---------- الاستيراد ----------
-export const IMPORT_FIELDS = [
-  { key: 'name', label: 'اسم الصنف', required: true, hints: ['اسم', 'الصنف', 'المنتج', 'البيان', 'name', 'product', 'item', 'description'] },
-  { key: 'sell_price', label: 'سعر البيع', required: true, hints: ['بيع', 'سعر', 'price', 'sell', 'sale'] },
-  { key: 'barcode', label: 'الباركود', hints: ['باركود', 'كود', 'barcode', 'code', 'sku', 'ean'] },
-  { key: 'cost_price', label: 'سعر التكلفة', hints: ['تكلفه', 'شراء', 'جمله', 'cost', 'purchase', 'buy'] },
-  { key: 'qty', label: 'الكمية', hints: ['كميه', 'عدد', 'مخزون', 'رصيد', 'qty', 'quantity', 'stock'] },
-  { key: 'category', label: 'التصنيف', hints: ['تصنيف', 'صنف رئيسي', 'قسم', 'فئه', 'category', 'group'] },
-];
-
-/** يخمّن عمود كل حقل من عناوين الصف الأول. يرجع { name: 0, sell_price: 2, ... } (‎-1 = غير موجود). */
-export function guessMapping(headers) {
-  const norm = headers.map((h) => normalizeArabic(h));
-  const used = new Set();
-  const map = {};
-  // التكلفة قبل سعر البيع حتى لا يأخذ «سعر الشراء» مكان «سعر البيع»
-  const order = ['barcode', 'cost_price', 'qty', 'category', 'name', 'sell_price'];
-  for (const key of order) {
-    const f = IMPORT_FIELDS.find((x) => x.key === key);
-    let found = -1;
-    for (const hint of f.hints) {
-      found = norm.findIndex((h, i) => !used.has(i) && h.includes(normalizeArabic(hint)));
-      if (found >= 0) break;
-    }
-    map[key] = found;
-    if (found >= 0) used.add(found);
-  }
-  return map;
-}
-
-/** هل الصف الأول عناوين؟ (لا أرقام فيه في خانة السعر) */
-export function hasHeaderRow(rows) {
-  return rows.length > 0 && rows[0].every((c) => parseMoney(c) === null || c === '');
-}
-
-/** يحوّل الصفوف إلى أصناف جاهزة للحفظ. يرجع { items, skipped: [{ row, reason }] }. */
-export function rowsToProducts(rows, mapping, { currency = 'ILS' } = {}) {
-  const items = [];
-  const skipped = [];
-  const seen = new Set();
-  const cell = (r, key) => (mapping[key] >= 0 ? String(r[mapping[key]] ?? '').trim() : '');
-  rows.forEach((r, i) => {
-    const name = cell(r, 'name');
-    if (!name) { skipped.push({ row: i + 1, reason: 'بلا اسم' }); return; }
-    const sell = parseMoney(cell(r, 'sell_price'), currency);
-    if (sell === null || sell < 0) { skipped.push({ row: i + 1, reason: `«${name}»: سعر البيع غير صحيح` }); return; }
-    let barcode = normalizeBarcode(cell(r, 'barcode')).replace(/\.0+$/, '') || null;
-    if (barcode && !isAcceptableBarcode(barcode)) barcode = null;
-    if (barcode && seen.has(barcode)) { skipped.push({ row: i + 1, reason: `«${name}»: باركود مكرر في الملف` }); return; }
-    if (barcode) seen.add(barcode);
-    const cost = parseMoney(cell(r, 'cost_price'), currency);
-    const qty = parseQty(cell(r, 'qty'));
-    items.push({ name, barcode, sell_price: sell, cost_price: cost !== null && cost >= 0 ? cost : 0, qty: qty !== null && qty > 0 ? qty : 0, category: cell(r, 'category') || null });
-  });
-  return { items, skipped };
-}
+import { isValidEan } from './product.js';
 
 // ---------- تحديث الأسعار ----------
 /**
