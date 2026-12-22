@@ -218,18 +218,20 @@ export function renderSubscribe(el) {
     if (isPlay) withAi = false;
     plan = withAi ? `${period}_ai` : period;
     const price = PLAN_PRICE[plan];
-    // المساعد إضافة بسيطة على السعر نفسه: 30 + 20، أو 300 + 200 — رقم واحد وجملة تشعر بالربح
+    // المساعد يُعرض دائمًا بسعره الشهري (20 ₪): «+200» بجانب السنوي كانت تُقرأ كأنها كل شهر فتُخيف.
+    // مع السنوي يُذكر مجموع السنة في السطر الصغير (وزر الدفع يحمل المبلغ كاملًا).
     const aiCard = isPlay ? null : h('button', { class: `plan plan-ai ${withAi ? 'on' : ''}`, type: 'button', 'aria-pressed': String(withAi), onclick: () => { withAi = !withAi; feedback.tap(); paint(); } },
       h('span', { class: 'plan-check' }, withAi ? '✓' : ''),
       h('span', { class: 'row-main' },
-        h('span', { class: 'plan-title' }, '🤖 أضف المساعد الذكي'),
-        h('span', { class: 'plan-per' }, period === 'yearly' ? 'اسأل واطلب بكلامك بلا حد — وشهران منه مجانًا' : 'اسأل واطلب بكلامك بلا حد — بأقل من شيكل في اليوم')),
-      h('span', { class: 'plan-price num' }, period === 'yearly' ? '+200 ₪' : '+20 ₪'));
+        h('span', { class: 'plan-title' }, '🤖 موظفك ومحاسبك الذكي'),
+        h('span', { class: 'plan-per' }, 'بلا حدود، على مدار الساعة — بأقل من شيكل في اليوم'),
+        period === 'yearly' ? h('span', { class: 'plan-per plan-ai-year' }, 'مع السنوي 200 ₪ للسنة — شهران مجانًا') : null),
+      h('span', { class: 'lic-ai-price' }, h('b', { class: 'num' }, '+20 ₪'), h('small', null, 'بالشهر')));
     // مشترك الآن: عرض واحد واضح لإضافة المساعد، والتجديد مطويّ حتى يطلبه
     const upgrade = !isPlay && canUpgrade() && (payOn || manual) ? h('div', { class: 'card lic-ai-up' },
       h('div', { class: 'lic-ai-head' },
         h('span', { class: 'lic-ai-ic' }, '🤖'),
-        h('span', { class: 'row-main' }, h('strong', null, 'أضف المساعد الذكي لاشتراكك'), h('span', { class: 'muted' }, 'اسأل واطلب بكلامك بلا حد')),
+        h('span', { class: 'row-main' }, h('strong', null, 'أضف موظفك ومحاسبك الذكي'), h('span', { class: 'muted' }, 'بلا حدود وعلى مدار الساعة: اسأله عن محلك واطلب منه بكلامك')),
         h('span', { class: 'lic-ai-price' }, h('b', { class: 'num' }, '20 ₪'), h('small', null, 'بالشهر'))),
       payOn && !manual ? h('button', { class: 'btn btn-primary btn-block btn-lg', type: 'button', onclick: payAi }, 'أضفه الآن')
         : h('button', { class: 'btn btn-wa btn-block', type: 'button', onclick: () => openLink(`https://wa.me/${SUPPORT_PHONE}?text=${encodeURIComponent(subscribeMessage({ shopName: app.shop?.name || '', device: lic.device, plan: 'ai', shopId: app.config.syncEnabled ? app.ctx.shopId : null, until: lic.state.until }))}`) }, icon('chat', 20), h('span', null, 'اطلبه عبر واتساب'))) : null;
