@@ -3,10 +3,7 @@
 # يثبّت الـ APK، يقيس زمن الفتح، يمر بالإعداد الأول، ويفتح شاشة البيع من الزر العائم.
 set -euo pipefail
 PKG=com.makeflow.daftara.cashier
-LISTENER=
 on_exit() {
-  # يبقى حيًّا بعد السكربت فينتظره مشغّل المحاكي بلا نهاية
-  [ -n "$LISTENER" ] && kill "$LISTENER" 2>/dev/null || true
   adb exec-out screencap -p > screenshot.png || true
   echo "--- on screen:"; grep -o 'text="[^"]*"' ui.xml 2>/dev/null | sort -u | head -40 || true
   echo "--- logcat:"; adb logcat -d | grep -iE "Capacitor|chromium|FATAL|AndroidRuntime" | tail -n 60 || true
@@ -229,21 +226,23 @@ expect 'Excel'
 adb shell input keyevent 4
 sleep 2
 
-# 9ب) أجهزة الكاشير: شاشة ثانية وهمية، وطابعة شبكة هي منفذ 9100 على خادم البناء (adb reverse: يعمل بلا إنترنت)
+# 9ب) أجهزة الكاشير: شاشة ثانية وهمية، وطابعة شبكة هي مستمع داخل المحاكي نفسه على المنفذ 9100 (بلا إنترنت ولا adb بينهما)
 adb shell settings put global overlay_display_devices 1024x600/160
-python3 - >listener.log 2>&1 <<'PY' &
-import socket
-s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 9100)); s.listen(5)
-while True:
-    c, _ = s.accept(); data = b''
-    while True:
-        b = c.recv(65536)
-        if not b: break
-        data += b
-    c.close(); open('printed.bin', 'ab').write(data)
-PY
-LISTENER=$!
-adb reverse tcp:9100 tcp:9100
+PRINTED=/data/local/tmp/printed.bin
+adb shell "rm -f $PRINTED; nohup nc -4 -p 9100 -L sh -c 'cat >> $PRINTED' >/data/local/tmp/nc.log 2>&1 &" </dev/null
+sleep 1
+adb shell "echo probe | nc -w 2 127.0.0.1 9100" </dev/null || true
+sleep 1
+adb shell "cat $PRINTED" | grep -q probe && echo "OK: test printer is listening" || { echo "::error::the test printer did not start: $(adb shell cat /data/local/tmp/nc.log)"; exit 1; }
+adb shell "rm -f $PRINTED"
+# ينتظر وصول $1 بايت على الأقل إلى الطابعة ثم ينسخها إلى printed.bin
+printed() {
+  for _ in $(seq 1 15); do n=$(adb shell "stat -c %s $PRINTED 2>/dev/null" | tr -d '\r'); [ "${n:-0}" -ge "$1" ] && break; sleep 1; done
+  sleep 1
+  rm -f printed.bin; adb exec-out "cat $PRINTED 2>/dev/null" > printed.bin || true
+  adb shell "rm -f $PRINTED"
+  dump; echo "printer got $(stat -c %s printed.bin) bytes; app says: $(grep -oE 'text="(أُرسل أمر|لم نصل|اختر الطابعة)[^"]*"' ui.xml | head -1)"
+}
 tap 'المزيد'
 tap 'الإعدادات'
 tap 'أجهزة الكاشير'
@@ -268,17 +267,15 @@ hide_kb
 tap 'استعمل هذا العنوان'
 expect 'الطابعة: 127.0.0.1'
 tap 'اطبع ورقة تجربة'
-for _ in $(seq 1 15); do [ -s printed.bin ] && break; sleep 1; done
-sleep 2
+printed 1000
 python3 - <<'PY'
 b = open('printed.bin', 'rb').read()
 assert b[:6] == b'\x1b@\x1dv0\x00' and b.endswith(b'\x1dVB\x00'), (len(b), b[:12])
 print('OK: network printer received a full page,', len(b), 'bytes')
 PY
-: > printed.bin
 tap 'افتح الدرج مع البيع النقدي'
 tap 'جرّب الدرج'
-sleep 3
+printed 10
 python3 - <<'PY'
 b = open('printed.bin', 'rb').read()
 assert b == bytes.fromhex('1b700019fa1b700119fa'), b[:40]
