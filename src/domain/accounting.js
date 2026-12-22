@@ -12,8 +12,9 @@ import { divRound } from './money.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
 import { isVoidEntry, isDiscountEntry, isPayoutEntry, isOffsetEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
-import { dateTimeText } from './invoice.js';
+import { dateTimeText, replacedIds } from './invoice.js';
 import { closingLabel } from './closing.js';
+import { isLinkMovement } from './link.js';
 
 export const DRAWER = 'drawer';
 
@@ -176,7 +177,13 @@ export const liveVoucher = (v) => !v.deleted && v.status !== 'void' && !v.ref_ta
 export function drawerExtraFlows({ vouchers = [], cheques = [] }, chart) {
   const out = [];
   for (const v of vouchers) {
-    if (!liveVoucher(v) || v.type === 'journal') continue;
+    if (!liveVoucher(v)) continue;
+    if (v.type === 'journal') {
+      // قيد يدوي على حساب الدرج: مدينه نقد دخل، ودائنه نقد خرج
+      const delta = (Array.isArray(v.lines) ? v.lines : []).reduce((a, l) => a + (l.account === DRAWER ? (l.debit || 0) - (l.credit || 0) : 0), 0);
+      if (delta) out.push({ at: v.created_at, delta, source: 'journal' });
+      continue;
+    }
     const from = chart.money(v.account, null);
     const to = v.type === 'transfer' ? chart.money(v.to_account, null) : null;
     if (v.type === 'receipt' && from === DRAWER) out.push({ at: v.created_at, delta: v.amount, source: 'voucher' });
@@ -213,12 +220,16 @@ export function simulateDrawer({ flows, sessions = [], now }) {
   for (const f of flows) ev.push({ at: f.at, order: 3, flow: f.delta });
   for (const s of sessions) {
     if (s.deleted || !s.opened_at) continue;
-    ev.push({ at: s.opened_at, order: 2, open: s });
+    // فتح تلا إغلاقًا من جهاز ساعته متقدمة: مكانه بعد ذلك الإغلاق
+    const after = s.expected?.after ? sessions.find((c) => c.id === s.expected.after) : null;
+    ev.push({ at: after && after.closed_at > s.opened_at ? after.closed_at : s.opened_at, order: 2, open: s });
     if (s.closed_at) ev.push({ at: s.closed_at, order: 1, close: s });
   }
   ev.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order));
   const steps = [];
-  let bal = 0, open = 0, last = null;
+  // درج واحد للمحل: الإغلاق ينهي كل ما فُتح قبله (domain/cash.js openSessions). وإغلاق ثانٍ لفترة أُغلقت من جهاز آخر
+  // عدّ النقد نفسه مرة ثانية: لا زيادة ولا عجز منه
+  let bal = 0, open = 0, last = null, lastClose = null;
   const newDay = (at) => {
     if (open === 0 && last !== null && bal !== 0 && dayKey(at) !== dayKey(last)) {
       steps.push({ at: nextDayStart(last), kind: 'day', before: bal });
@@ -232,9 +243,10 @@ export function simulateDrawer({ flows, sessions = [], now }) {
       if (opening !== bal) steps.push({ at: e.at, kind: 'open', before: bal, opening, session: e.open.id });
       bal = opening; open += 1;
     } else if (e.close) {
-      const c = e.close.counted && Number.isSafeInteger(e.close.counted.cash) ? e.close.counted.cash : bal;
+      const again = lastClose && e.close.opened_at < lastClose.closed_at && e.close.expected?.after !== lastClose.id;
+      const c = !again && e.close.counted && Number.isSafeInteger(e.close.counted.cash) ? e.close.counted.cash : bal;
       if (bal !== 0 || c !== 0) steps.push({ at: e.at, kind: 'close', before: bal, counted: c, session: e.close.id });
-      bal = 0; open = Math.max(0, open - 1);
+      bal = 0; open = 0; lastClose = e.close;
     } else bal += e.flow;
     last = e.at;
   }
@@ -258,6 +270,7 @@ function chequeMemo(c, entry, name, supplierSide = false) {
  * data: { invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques,
  *         boxes, stockValue (قيمة المخزون الآن بالتكلفة، أو null), now (ISO),
  *         closings: إقفالات السنة المالية من shopClosings() — [{ id, date, end }],
+ *         backdated: Set معرّفات فواتير البيع التي أُدخلت بتاريخ قديم (سجل العمليات invoice_backdated)،
  *         customerNames / supplierNames: Map(id → اسم) لبيان القيد (اختياري) }
  * يرجع القيود مرتبة بالتاريخ: [{ id, date, kind, memo, number, ref: { type, id } | null, lines: [{ account, debit, credit }] }]
  * كل قيد متوازن دائمًا: ما لا يجد مقابله (سجل لم يصل من جهاز آخر بعد) يذهب إلى «فروقات تحتاج مراجعة».
@@ -265,7 +278,7 @@ function chequeMemo(c, entry, name, supplierSide = false) {
 export function buildJournal(data, chart) {
   const {
     invoices = [], payments = [], customerEntries = [], supplierEntries = [], movements = [], expenses = [],
-    sessions = [], vouchers = [], cheques = [], boxes = [], stockValue = null, now = null, closings = [],
+    sessions = [], vouchers = [], cheques = [], boxes = [], stockValue = null, now = null, closings = [], backdated = new Set(),
     customerNames = new Map(), supplierNames = new Map(),
   } = data;
   const cn = (id) => customerNames.get(id) || 'زبون';
@@ -313,6 +326,9 @@ export function buildJournal(data, chart) {
   const cust = group(customerEntries);
   const supp = group(supplierEntries);
   const money = (e, p, fee = 0) => { const acc = paymentAccount(chart, p); const v = p.amount - fee; if (p.direction === 'in') e.dr(acc, v); else e.cr(acc, v); };
+  // فاتورة قديمة أُدخلت بتاريخها: نقدها أخذه صاحب المحل يومها ولم يدخل درج التطبيق، وبضاعتها خرجت قبل جرد أول المدة
+  const oldMoney = (e, p, fee = 0) => { if (p.method_kind !== 'cash') return money(e, p, fee); const v = p.amount - fee; if (p.direction === 'in') e.dr('owner', v); else e.cr('owner', v); };
+  const replaced = replacedIds(invoices);
   const last = (rows, fallback) => rows.reduce((m, r) => (r.created_at > m ? r.created_at : m), '') || fallback;
 
   // ----- الفواتير -----
@@ -325,21 +341,24 @@ export function buildJournal(data, chart) {
       const normal = pays.filter((p) => p.direction === 'in');
       const back = pays.filter((p) => p.direction !== 'in');
       const e = entry(`inv:${inv.id}`, inv.created_at, 'sale', `فاتورة بيع ${inv.number}`, { number: inv.number, ref });
+      const [put, stock] = backdated.has(inv.id) ? [oldMoney, 'capital'] : [money, 'inventory'];
       const tax = inv.tax || 0; // الضريبة ليست إيرادًا: تُحصَّل للدولة
       e.cr('sales', inv.total - tax).cr('vat', tax);
       const feeOf = new Map();
-      for (const p of normal) { money(e, p, p.fee || 0); e.dr('fees', p.fee || 0); if (p.fee) feeOf.set(p.method_id, (feeOf.get(p.method_id) || 0) + p.fee); }
+      for (const p of normal) { put(e, p, p.fee || 0); e.dr('fees', p.fee || 0); if (p.fee) feeOf.set(p.method_id, (feeOf.get(p.method_id) || 0) + p.fee); }
       for (const x of ce) if (!isVoidEntry(x)) e.dr('ar', x.amount);
-      e.dr('cogs', inv.cost_total || 0).cr('inventory', inv.cost_total || 0);
+      e.dr('cogs', inv.cost_total || 0).cr(stock, inv.cost_total || 0);
       e.done();
       const undo = ce.filter(isVoidEntry);
       if (inv.status === 'void' || back.length || undo.length) {
-        const v = entry(`inv:${inv.id}:void`, last([...back, ...undo], inv.updated_at || inv.created_at), 'void', `إلغاء فاتورة ${inv.number}`, { number: inv.number, ref });
-        if (inv.status === 'void') { v.dr('sales', inv.total - tax).dr('vat', tax); v.dr('inventory', inv.cost_total || 0).cr('cogs', inv.cost_total || 0); }
+        // المعدَّلة حلّت مكانها فاتورة بتاريخها هي: إلغاؤها بالتاريخ نفسه، وإلا تضاعفت مبيعات ذلك الشهر وضريبته ونقصت من شهر التعديل
+        const at = replaced.has(inv.id) ? inv.created_at : last([...back, ...undo], inv.updated_at || inv.created_at);
+        const v = entry(`inv:${inv.id}:void`, at, 'void', `${replaced.has(inv.id) ? 'تعديل' : 'إلغاء'} فاتورة ${inv.number}`, { number: inv.number, ref });
+        if (inv.status === 'void') { v.dr('sales', inv.total - tax).dr('vat', tax); v.dr(stock, inv.cost_total || 0).cr('cogs', inv.cost_total || 0); }
         for (const p of back) {
           const fee = Math.min(feeOf.get(p.method_id) || 0, p.amount);
           if (fee) feeOf.set(p.method_id, feeOf.get(p.method_id) - fee);
-          money(v, p, fee); v.cr('fees', fee);
+          put(v, p, fee); v.cr('fees', fee);
         }
         for (const x of undo) v.dr('ar', x.amount);
         v.done();
@@ -353,15 +372,26 @@ export function buildJournal(data, chart) {
       e.dr('inventory', inv.cost_total || 0).cr('cogs', inv.cost_total || 0);
       e.done();
     } else if (inv.type === 'purchase' || inv.type === 'purchase_return') {
-      if (inv.status === 'void') continue;
       const buy = inv.type === 'purchase';
+      const isVoid = inv.status === 'void';
+      if (isVoid && !buy) continue;
+      // شراء أُلغي: قيده يبقى في شهره، وإلغاؤه قيد بتاريخه — دفاتر الشهر السابق لا تتغير
+      const undoPays = isVoid ? pays.filter((p) => p.direction === 'in') : [];
+      const undo = isVoid ? se.filter(isVoidEntry) : [];
       const e = entry(`inv:${inv.id}`, inv.created_at, inv.type, `${buy ? 'فاتورة شراء' : 'مرتجع شراء'} ${inv.number}`, { number: inv.number, ref });
       // ضريبة المشتريات تُسترد: تنقص ما على المحل للدولة، والبضاعة تدخل بتكلفتها قبل الضريبة
       const tax = inv.tax || 0;
       if (buy) e.dr('inventory', inv.total - tax).dr('vat', tax); else e.cr('inventory', inv.total - tax).cr('vat', tax);
-      for (const p of pays) money(e, p);
-      for (const x of se) e.cr('ap', x.amount);
+      for (const p of pays) if (!undoPays.includes(p)) money(e, p);
+      for (const x of se) if (!undo.includes(x)) e.cr('ap', x.amount);
       e.done();
+      if (isVoid) {
+        const v = entry(`inv:${inv.id}:void`, last([...undoPays, ...undo], inv.updated_at || inv.created_at), 'void', `إلغاء فاتورة شراء ${inv.number}`, { number: inv.number, ref });
+        v.cr('inventory', inv.total - tax).cr('vat', tax);
+        for (const p of undoPays) money(v, p);
+        for (const x of undo) v.cr('ap', x.amount);
+        v.done();
+      }
     }
   }
 
@@ -411,7 +441,7 @@ export function buildJournal(data, chart) {
   // ----- المخزون خارج الفواتير: رصيد افتتاحي، جرد وتعديل، تالف — قيد واحد لكل يوم ونوع -----
   const stockDays = new Map();
   for (const m of movements) {
-    if (m.ref_type === 'invoice' || !['opening', 'adjustment', 'damage'].includes(m.type)) continue;
+    if (m.ref_type === 'invoice' || isLinkMovement(m) || !['opening', 'adjustment', 'damage'].includes(m.type)) continue;
     // كمية كُتبت في بطاقة الصنف (لا جرد): بضاعة دخلت بلا فاتورة = بضاعة أول المدة، لا ربح
     const type = m.type === 'adjustment' && m.qty > 0 && m.ref_type !== 'stock_count' ? 'opening' : m.type;
     const key = `${dayKey(m.created_at)}:${type}`;
@@ -495,8 +525,8 @@ export function buildJournal(data, chart) {
 
   // ----- الدرج: بداية اليوم، الإغلاق، ونهاية يوم بلا إغلاق -----
   const flows = [];
-  for (const p of payments) if (p.method_kind === 'cash') flows.push({ at: p.created_at, delta: p.direction === 'in' ? p.amount : -p.amount });
-  for (const x of expenses) if (!x.deleted && x.method_id && chart.cashMethods.has(x.method_id)) flows.push({ at: x.created_at, delta: -x.amount });
+  for (const p of payments) if (p.method_kind === 'cash' && !backdated.has(p.invoice_id)) flows.push({ at: p.created_at, delta: p.direction === 'in' ? p.amount : -p.amount });
+  for (const x of expenses) if (!x.deleted && x.method_id && chart.money(x.method_id) === DRAWER) flows.push({ at: x.created_at, delta: -x.amount });
   flows.push(...drawerExtraFlows({ vouchers, cheques }, chart));
   const sim = simulateDrawer({ flows, sessions, now });
   sim.steps.forEach((s, i) => {

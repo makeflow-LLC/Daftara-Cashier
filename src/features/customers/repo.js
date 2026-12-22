@@ -3,7 +3,7 @@ import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
-import { uuid } from '../../core/ids.js';
+import { uuid, derivedUuid } from '../../core/ids.js';
 
 export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   function invalid(errors) { return Object.assign(new Error('invalid'), { errors }); }
@@ -41,13 +41,18 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   }
   async function writeVoid(w, entry, session) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة — صحّحها بمرتجع من الفاتورة' });
+    // قيد أُلغي من قبل (شاشة قديمة أو ضغطتان) لا يُلغى ثانية: وإلا خرجت دفعته من الدرج مرتين وخالف الرصيدُ الكشف
+    const all = await db.customer_entries.where('customer_id').equals(entry.customer_id).toArray();
+    if (cancelledIds(all).has(entry.id)) throw invalid({ amount: 'هذه الحركة ملغاة من قبل' });
+    // معرّف مشتق (والرقم: كم مرة أُلغي ثم تُراجع عنه): جهازان ألغيا القيد نفسه يكتبان قيدًا عكسيًا واحدًا
+    const voidId = derivedUuid(`void:${entry.id}:${all.filter((e) => e.note === `${VOID_PREFIX}${entry.id}`).length}`);
     let paymentId = null;
     if (entry.payment_id) {
       // الدفعة دخلت الدرج: نُخرجها منه (أو العكس عند التراجع)
       const orig = await db.payments.get(entry.payment_id);
       if (orig) {
-        paymentId = uuid();
-        await w.append('payments', {
+        paymentId = derivedUuid(`pay:${voidId}`);
+        await w.appendOnce('payments', {
           id: paymentId, customer_id: entry.customer_id, direction: orig.direction === 'in' ? 'out' : 'in',
           method_id: orig.method_id, method_kind: orig.method_kind, amount: orig.amount,
           cash_session_id: orig.method_kind === 'cash' && session ? session.id : null, note: 'تصحيح دفعة',
@@ -55,10 +60,16 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       }
     }
     return w.append('customer_entries', {
-      customer_id: entry.customer_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}`,
+      id: voidId, customer_id: entry.customer_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}`,
       ...(entry.plan_id ? { plan_id: entry.plan_id } : {}),
     });
   }
+
+  /** خصم سُجّل مع هذه الدفعة (قيده قبلها بجزء من الثانية) ولم يُلغَ، أو null. */
+  const discountOf = (all, pay) => {
+    const gone = cancelledIds(all);
+    return all.find((x) => isDiscountEntry(x) && !gone.has(x.id) && x.created_at === discountAt(pay.created_at)) || null;
+  };
 
   function limitOf(v) {
     if (v === undefined) return {};
@@ -205,17 +216,34 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
 
     /**
      * حذف قيد (دين أو دفعة): لا يُمحى شيء، بل يُضاف قيد عكسي، والدفعة النقدية تُصحَّح في الدرج أيضًا.
-     * يرجع القيد العكسي (لـ «تراجع»: voidEntry عليه يعيد الأصلي).
+     * خصم سُجّل مع الدفعة نفسها (دفع 2700 وخصمت 10) يُلغى معها: الخصم كان لإقفال الدين بها.
+     * يرجع القيد العكسي (لـ «تراجع»: voidEntry عليه يعيد الأصلي، وخصمه معه).
      */
     async voidEntry(entry) {
       const session = await openSession();
-      return store.write((w) => writeVoid(w, entry, session));
+      return store.write(async (w) => {
+        const all = await db.customer_entries.where('customer_id').equals(entry.customer_id).toArray();
+        let mate = null;
+        if (entry.type === 'payment' && editableEntry(entry)) mate = discountOf(all, entry);
+        else if (isVoidEntry(entry) && entry.type === 'payment') {
+          // تراجع: إلغاء الخصم الذي كُتب مع إلغاء الدفعة يُلغى معه
+          const gone = cancelledIds(all);
+          const pay = all.find((x) => x.id === entry.note.slice(VOID_PREFIX.length));
+          const disc = pay && all.find((x) => isDiscountEntry(x) && x.created_at === discountAt(pay.created_at));
+          mate = (disc && all.find((x) => x.note === `${VOID_PREFIX}${disc.id}` && !gone.has(x.id) && Math.abs(Date.parse(x.created_at) - Date.parse(entry.created_at)) < 1000)) || null;
+        }
+        const done = await writeVoid(w, entry, session);
+        if (mate) await writeVoid(w, mate, session);
+        return done;
+      });
     },
 
     /** تعديل مبلغ قيد أو ملاحظته = إلغاؤه + قيد جديد مكانه (في نفس تاريخه بالكشف)، في معاملة واحدة. */
     async editEntry(entry, amount, note = null) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب المبلغ' });
       const session = await openSession();
+      // صرف رصيد معدَّل: لا يُصرف أكثر مما له (كما في payOut) — رصيده قبل هذا الصرف
+      if (isPayoutEntry(entry) && amount > entry.amount - (await repo.balance(entry.customer_id))) throw invalid({ amount: 'المبلغ أكبر من رصيده عندك' });
       return store.write(async (w) => {
         await writeVoid(w, entry, session);
         if (entry.type === 'payment') {
@@ -225,6 +253,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
             kind: orig && orig.method_kind === 'transfer' ? 'transfer' : 'cash', session, entryAt: entry.created_at,
             number: orig ? orig.number : null, // السند المعدَّل يحتفظ برقمه
             note: note === null ? cleanNote(entry.note) : cleanNote(note),
+            planId: entry.plan_id || null, // دفعة قسط تبقى على خطتها
           });
         }
         if (isPayoutEntry(entry)) {
@@ -241,6 +270,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
         return w.append('customer_entries', {
           customer_id: entry.customer_id, type: entry.type, amount: sign * amount,
           note: note === null ? entry.note : (String(note).trim() || (isDiscountEntry(entry) ? DISCOUNT_NOTE : null)), created_at: entry.created_at,
+          ...(entry.plan_id ? { plan_id: entry.plan_id } : {}),
         });
       });
     },

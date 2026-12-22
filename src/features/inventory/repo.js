@@ -1,12 +1,14 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isOffsetEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
 import { signedQty, knownCost, stockValue } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
+import { formatQty } from '../../domain/units.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
-import { uuid } from '../../core/ids.js';
+import { uuid, derivedUuid } from '../../core/ids.js';
+import { currentLines } from '../../core/links.js';
 
 export function createInventoryRepo({ db, store, getContext, clock }) {
   function invalid(errors) { return Object.assign(new Error(Object.values(errors)[0]), { errors }); }
@@ -45,33 +47,37 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
   }
   async function writeSupplierVoid(w, entry, cashSessionId) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة شراء — لا تُعدَّل من هنا' });
+    // قيد أُلغي من قبل لا يُلغى ثانية: وإلا رجعت دفعته إلى الدرج مرتين
+    const all = await db.supplier_entries.where('supplier_id').equals(entry.supplier_id).toArray();
+    if (cancelledIds(all).has(entry.id)) throw invalid({ amount: 'هذه الحركة ملغاة من قبل' });
+    const voidId = derivedUuid(`void:${entry.id}:${all.filter((e) => e.note === `${VOID_PREFIX}${entry.id}`).length}`);
     let paymentId = null;
     if (entry.payment_id) {
       // الدفعة خرجت من الدرج: نعيدها إليه (أو العكس عند التراجع)
       const orig = await db.payments.get(entry.payment_id);
       if (orig) {
-        paymentId = uuid();
-        await w.append('payments', {
+        paymentId = derivedUuid(`pay:${voidId}`);
+        await w.appendOnce('payments', {
           id: paymentId, supplier_id: entry.supplier_id, direction: orig.direction === 'out' ? 'in' : 'out',
           method_id: orig.method_id, method_kind: orig.method_kind, amount: orig.amount,
           cash_session_id: orig.method_kind === 'cash' ? cashSessionId : null, note: 'تصحيح دفعة لتاجر',
         });
       }
     }
-    return w.append('supplier_entries', { supplier_id: entry.supplier_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}` });
+    return w.append('supplier_entries', { id: voidId, supplier_id: entry.supplier_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}` });
   }
 
   /** فاتورة الشراء وكل ما كُتب معها، وسبب يمنع إلغاءها (أو null). */
   async function voidData(invoiceId) {
     const invoice = await db.invoices.get(invoiceId);
     if (!invoice || invoice.deleted) return { problem: 'الفاتورة غير موجودة', invoice: null, lines: [], supplier: null };
-    const [lines, payments, entries, returns] = await Promise.all([
+    const [saved, payments, entries, returns] = await Promise.all([
       db.invoice_lines.where('invoice_id').equals(invoiceId).toArray(),
       db.payments.where('invoice_id').equals(invoiceId).toArray(),
       invoice.supplier_id ? db.supplier_entries.where('supplier_id').equals(invoice.supplier_id).toArray() : [],
       db.invoices.where('type').equals('purchase_return').toArray(),
     ]);
-    lines.sort((a, b) => (a.position || 0) - (b.position || 0));
+    const lines = await currentLines(db, saved.sort((a, b) => (a.position || 0) - (b.position || 0)), { branchId: invoice.branch_id });
     const stock = new Map();
     for (const l of lines) {
       if (!l.product_id || stock.has(l.product_id)) continue;
@@ -122,10 +128,12 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     async purchaseReturnable(invoiceId) {
       const invoice = await db.invoices.get(invoiceId);
       if (!invoice || invoice.deleted) throw invalid({ invoice: 'الفاتورة غير موجودة' });
-      const lines = (await db.invoice_lines.where('invoice_id').equals(invoiceId).toArray()).sort((a, b) => (a.position || 0) - (b.position || 0));
+      const saved = (await db.invoice_lines.where('invoice_id').equals(invoiceId).toArray()).sort((a, b) => (a.position || 0) - (b.position || 0));
+      const lines = await currentLines(db, saved, { branchId: invoice.branch_id });
       const returns = (await db.invoices.where('type').equals('purchase_return').toArray()).filter((r) => r.original_invoice_id === invoiceId && !r.deleted && r.status !== 'void');
-      const prev = [];
+      let prev = [];
       for (const r of returns) prev.push(...(await db.invoice_lines.where('invoice_id').equals(r.id).toArray()));
+      prev = await currentLines(db, prev, { branchId: invoice.branch_id });
       const stock = new Map();
       for (const l of lines) {
         const s = invoice.branch_id ? await db.wh_stock.get([invoice.branch_id, l.product_id]) : await db.stock.get(l.product_id);
@@ -151,7 +159,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
           const done = new Map(picks.map((p) => [p.line.id, p.qty]));
           const r = buildPurchaseReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
             newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, deviceId: ctx.deviceId,
-            stockOf: (pid) => stock.get(pid) || 0, prior, completes: rows.every((x) => (done.get(x.line.id) || 0) === x.returnable),
+            stockOf: (pid) => stock.get(pid) || 0, prior, rows, completes: rows.every((x) => (done.get(x.line.id) || 0) === x.returnable),
           });
           await w.put('invoices', r.invoice);
           for (const l of r.lines) await w.append('invoice_lines', l);
@@ -182,11 +190,13 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       if (d.problem) throw invalid({ invoice: d.problem });
       const cashSessionId = await openSessionId();
       return store.write(async (w) => {
+        if ((await db.invoices.get(invoiceId))?.status === 'void') throw invalid({ invoice: 'هذه الفاتورة ملغاة من قبل' });
         const now = clock();
-        const v = buildPurchaseVoid(d, { newId: uuid, now, cashSessionId });
-        for (const m of v.movements) await w.append('movements', m);
-        for (const p of v.payments) await w.append('payments', p);
-        for (const e of v.supplierEntries) await w.append('supplier_entries', e);
+        // معرّفات مشتقة: جهازان ألغياها قبل أن يتزامنا لا يُخرجان البضاعة مرتين
+        const v = buildPurchaseVoid(d, { newId: (id) => derivedUuid(`void:${id}`), now, cashSessionId });
+        for (const m of v.movements) await w.appendOnce('movements', m);
+        for (const p of v.payments) await w.appendOnce('payments', p);
+        for (const e of v.supplierEntries) await w.appendOnce('supplier_entries', e);
         // تكلفة الصنف تعود إلى متوسطه بعد خروج بضاعة الفاتورة
         for (const pid of new Set(v.movements.map((m) => m.product_id))) {
           const [p, s] = await Promise.all([db.products.get(pid), d.invoice.branch_id ? db.wh_stock.get([d.invoice.branch_id, pid]) : db.stock.get(pid)]);
@@ -292,11 +302,30 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         return { customer, supplier };
       });
     },
+    /**
+     * المقاصّة كاملة من قيد أحد طرفيها: { customer: [...], supplier } أو null (أُلغيت، أو لم يُعرف طرفها الآخر).
+     * القيود كُتبت معًا على جهاز واحد: وقتها متتالٍ ومجموع الطرفين متساوٍ.
+     */
+    async offsetOf(entry, side) {
+      const near = (e) => Math.abs(Date.parse(e.created_at) - Date.parse(entry.created_at)) < 1000 && (e.device_id || null) === (entry.device_id || null);
+      const pick = async (table) => { const all = await db.table(table).filter((e) => isOffsetEntry(e) || isVoidEntry(e)).toArray(); const gone = cancelledIds(all); return all.filter((e) => isOffsetEntry(e) && !gone.has(e.id)); };
+      const [customers, suppliers] = [await pick('customer_entries'), (await pick('supplier_entries')).filter(near)];
+      const linked = new Map((await db.suppliers.toArray()).map((s) => [s.id, s.customer_id]));
+      for (const sup of suppliers) {
+        if (side === 'supplier' ? sup.id !== entry.id : linked.get(sup.supplier_id) !== entry.customer_id) continue;
+        const mine = customers.filter((e) => near(e) && e.customer_id === linked.get(sup.supplier_id));
+        if (mine.length && sum(mine, (e) => e.amount) === sup.amount && (side === 'supplier' || mine.some((e) => e.id === entry.id))) return { customer: mine, supplier: sup };
+      }
+      return null;
+    },
     /** تراجع عن مقاصّة: قيد عكسي لكل قيد منها، فتظهر «ملغاة» في الكشفين. */
     async undoOffset(r) {
       return store.write(async (w) => {
-        for (const e of r.customer) await w.append('customer_entries', { customer_id: e.customer_id, type: e.type, amount: -e.amount, note: `${VOID_PREFIX}${e.id}`, ...(e.plan_id ? { plan_id: e.plan_id } : {}) });
-        await w.append('supplier_entries', { supplier_id: r.supplier.supplier_id, type: r.supplier.type, amount: -r.supplier.amount, note: `${VOID_PREFIX}${r.supplier.id}` });
+        if (cancelledIds(await db.supplier_entries.where('supplier_id').equals(r.supplier.supplier_id).toArray()).has(r.supplier.id)) throw invalid({ amount: 'هذه المقاصّة ملغاة من قبل' });
+        // الرقم في المعرّف: كم مرة أُلغي من قبل ثم تُراجع عن إلغائه (كما في إلغاء القيد)
+        const voidId = async (table, id) => derivedUuid(`void:${id}:${await db.table(table).filter((x) => x.note === `${VOID_PREFIX}${id}`).count()}`);
+        for (const e of r.customer) await w.appendOnce('customer_entries', { id: await voidId('customer_entries', e.id), customer_id: e.customer_id, type: e.type, amount: -e.amount, note: `${VOID_PREFIX}${e.id}`, ...(e.plan_id ? { plan_id: e.plan_id } : {}) });
+        await w.appendOnce('supplier_entries', { id: await voidId('supplier_entries', r.supplier.id), supplier_id: r.supplier.supplier_id, type: r.supplier.type, amount: -r.supplier.amount, note: `${VOID_PREFIX}${r.supplier.id}` });
       });
     },
     removeSupplier(id) { return store.remove('suppliers', id); },
@@ -380,6 +409,8 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       if (!Number.isSafeInteger(qty) || qty <= 0) throw invalid({ qty: 'اكتب الكمية التالفة' });
       const s = await db.stock.get(productId);
       const p = await db.products.get(productId);
+      // «9» بدل «5»: التالف لا يزيد على الموجود. محل لا يتابع كمية الصنف (صفر أو أقل) يسجّل ما تلف كما هو
+      if (s && s.qty > 0 && qty > s.qty) throw invalid({ qty: `الموجود ${formatQty(s.qty)} فقط — صحّح الكمية بالجرد إن كان أكثر` });
       return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), unit_cost: knownCost(s ? s.avgCost : 0, p ? p.cost_price : 0) || null, note });
     },
 
@@ -466,7 +497,8 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const fresh = [];
       for (const c of counted) {
         const s = await db.stock.get(c.product_id);
-        fresh.push({ ...c, recorded: s ? s.qty : 0, unit_cost: s ? s.avgCost : c.unit_cost });
+        // متوسط صفر (بِيع قبل أن يُسجَّل له مخزون): تكلفة البطاقة، فلا تُقيَّد الزيادة بلا قيمة
+        fresh.push({ ...c, recorded: s ? s.qty : 0, unit_cost: s ? knownCost(s.avgCost, c.unit_cost) : c.unit_cost });
       }
       const sm = countSummary(fresh);
       return store.write(async (w) => {

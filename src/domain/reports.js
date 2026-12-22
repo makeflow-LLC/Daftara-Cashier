@@ -1,6 +1,6 @@
 // التقارير (نقي): من الفواتير وسطورها ودفعاتها لفترة → المبيعات والربح، الأكثر والأقل مبيعًا،
 // حسب طريقة الدفع والتصنيف، وحسب اليوم. وأوراق التصدير (Excel) ونموذج الطباعة (PDF).
-import { sum } from './money.js';
+import { sum, allocate } from './money.js';
 import { lineAmount, formatQty, packToBase } from './units.js';
 import { formatMoney } from './currency.js';
 import { stockValue } from './stock.js';
@@ -94,22 +94,29 @@ export function buildReport({ invoices, lines, payments, products = [], categori
   // حسب الصنف والتصنيف
   const catName = new Map(categories.map((c) => [c.id, c.name]));
   const items = new Map();
+  // خصم الفاتورة (ومنه النقاط المصروفة) يُوزَّع على سطورها: وإلا زاد «حسب الصنف» عن صافي المبيعات والربح
+  const discounted = new Map(sales.filter((i) => i.discount > 0).map((i) => [i.id, { discount: i.discount, lines: [] }]));
+  for (const l of lines) discounted.get(l.invoice_id)?.lines.push(l);
+  const lineDisc = new Map();
+  for (const d of discounted.values()) allocate(d.discount, d.lines.map((l) => Math.max(0, l.total))).forEach((x, k) => lineDisc.set(d.lines[k], x));
   for (const l of lines) {
     const s = sign.get(l.invoice_id);
     if (!s) continue;
+    const off = lineDisc.get(l) || 0;
     const key = l.product_id || `name:${l.name}`;
     const p = prod.get(l.product_id);
     const it = items.get(key) || { product_id: l.product_id, name: p ? p.name : l.name, unit: p ? p.unit : 'piece', category_id: p ? p.category_id : null, qty: 0, amount: 0, profit: 0 };
     it.qty += s * packToBase(l.qty, l.unit_factor || 1000);
-    it.amount += s * l.total;
-    it.profit += s * (l.total - lineTax(l) - lineAmount(l.unit_cost || 0, l.qty) - missingCost(l, prod));
+    it.amount += s * (l.total - off);
+    it.profit += s * (l.total - off - lineTax(l) - lineAmount(l.unit_cost || 0, l.qty) - missingCost(l, prod));
     items.set(key, it);
   }
   const sold = [...items.values()].filter((x) => x.qty > 0);
   const best = [...sold].sort((a, b) => b.amount - a.amount || b.qty - a.qty);
   const least = [...sold].sort((a, b) => a.qty - b.qty || a.amount - b.amount);
   const cats = new Map();
-  for (const it of sold) {
+  // التصنيف من كل الأصناف: ما رُجع أكثر مما بيع في الفترة ينقص تصنيفه (القوائم «الأكثر/الأقل» للمبيع فقط)
+  for (const it of items.values()) {
     const name = catName.get(it.category_id) || 'بلا تصنيف';
     const c = cats.get(name) || { name, amount: 0, profit: 0 };
     c.amount += it.amount; c.profit += it.profit;

@@ -32,7 +32,7 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
     .filter((r) => r.progress.status === 'active' && r.progress.next && r.progress.next.days <= within)
     .sort((a, b) => a.progress.next.days - b.progress.next.days);
   for (const r of cap(plans)) {
-    out.push({ kind: 'installment', key: `plan:${r.plan.id}`, icon: 'calendar', title: `قسط ${r.customer?.name || r.plan.number}: ${m(r.progress.overdue)}`, sub: planLine(r.progress, currency), tone: r.progress.lateCount ? 'danger' : 'warn', days: r.progress.next.days, route: `/installments?id=${r.plan.id}` });
+    out.push({ kind: 'installment', key: `plan:${r.plan.id}`, icon: 'calendar', title: `قسط ${r.customer?.name || r.plan.number}: ${m(r.progress.overdue || r.progress.next.left)}`, sub: planLine(r.progress, currency), tone: r.progress.lateCount ? 'danger' : 'warn', days: r.progress.next.days, route: `/installments?id=${r.plan.id}` });
   }
   for (const x of cap(ordersDue(src.orders || [], day))) {
     const o = x.order;

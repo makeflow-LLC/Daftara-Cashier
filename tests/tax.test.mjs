@@ -337,7 +337,7 @@ test('review: item profit with tax added on top is not reduced by the tax; net w
   await t.sales.checkout({ lines: [makeLine(product, { qty: 5000, avgCost: 600 })], discount: { type: 'amount', value: 500 }, payments: [{ kind: 'cash', method_id: t.cashMethod.id, amount: 5220 }], tax: { rate: 1600, inclusive: false } });
   const report = await reportOf(t);
   assert.equal(report.profit, 4500 - 3000);
-  assert.equal(report.best[0].profit, 5000 - 3000); // ربح الصنف قبل خصم الفاتورة كما كان دائمًا، وبلا طرح ضريبة ليست في السطر
+  assert.equal(report.best[0].profit, 4500 - 3000); // ربح الصنف بعد حصته من خصم الفاتورة (مجموع الأصناف = ربح التقرير)، وبلا طرح ضريبة ليست في السطر
   // شاملة: حصة السطر من الضريبة تُطرح
   const t2 = await setup();
   const { product: p2 } = await t2.products.save({ name: 'سكر', sell_price: 1160, cost_price: 600 });

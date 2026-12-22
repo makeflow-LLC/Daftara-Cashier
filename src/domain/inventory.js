@@ -1,8 +1,9 @@
 // منطق المخزون النقي: فاتورة الشراء، التنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)، الجرد، ورسالة طلب البضاعة.
-import { sum, divRound, assertInt, cappedReturn } from './money.js';
+import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
 import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
 import { signedQty, stockLevel, stockValue, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
+import { returnableLines, lineRefund } from './cart.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS, DEAD_STOCK_DAYS } from './features.js';
 import { netOfTax, taxShare, taxOn } from './tax.js';
 
@@ -59,14 +60,25 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     supplier_id: supplierId, branch_id: branchId || null, currency: env.currency || 'ILS', subtotal, discount: 0, total, tax: px.tax, cost_total: subtotal, fee_total: 0,
     paid: paid === 'cash' ? total : 0, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
   };
+  // مجموع السطور = صافي الفاتورة تمامًا: في الأسعار الشاملة يُوزَّع الصافي على السطور (تقريب تكلفة الوحدة ثم ضربها
+  // بالكمية يبتعد عنه)، فالمرتجع الجزئي يردّ حصته الصحيحة لا أكثر
+  const raw = lines.map((l) => lineAmount(l.unit_cost, l.qty));
+  const shares = sum(raw, (x) => x) === subtotal ? raw : allocate(subtotal, raw);
   const invoiceLines = lines.map((l, position) => ({
     id: env.newId(), invoice_id: invoiceId, position, product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit,
-    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: lineAmount(l.unit_cost, l.qty), unit_cost: l.unit_cost, created_at: env.now,
+    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: shares[position], unit_cost: l.unit_cost, created_at: env.now,
   }));
-  const movements = lines.map((l) => ({
-    id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
-  }));
+  // الصنف نفسه على سطرين: لكل حركة وقتها (بفارق ميلي ثانية) فيبقى ترتيبهما، ومعه متوسط التكلفة، واحدًا على كل الأجهزة
+  const nth = new Map();
+  const movements = lines.map((l) => {
+    const k = nth.get(l.product_id) || 0;
+    nth.set(l.product_id, k + 1);
+    return {
+      id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),
+      unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId,
+      created_at: k ? new Date(Date.parse(env.now) + k).toISOString() : env.now,
+    };
+  });
   const supplierEntries = [];
   const payments = [];
   if (supplierId) supplierEntries.push({ id: env.newId(), supplier_id: supplierId, type: 'purchase', amount: total, invoice_id: invoiceId, note: invoice.number, created_at: env.now });
@@ -81,15 +93,8 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
 // ---------- مرتجع المشتريات: بضاعة تعيدها للتاجر ----------
 /** ما اشتُري وما أُعيد من كل سطر: [{ line, bought, returned, returnable }]. previous: سطور مرتجعات الشراء السابقة. */
 export function purchaseReturnable(originalLines, previousReturnLines = []) {
-  const key = (l) => `${l.product_id}:${l.unit_id || ''}`;
-  const back = new Map();
-  for (const r of previousReturnLines) back.set(key(r), (back.get(key(r)) || 0) + r.qty);
-  return originalLines.map((l) => {
-    const k = key(l);
-    const already = Math.min(l.qty, back.get(k) || 0);
-    back.set(k, (back.get(k) || 0) - already);
-    return { line: l, bought: l.qty, returned: already, returnable: l.qty - already };
-  });
+  // المطابقة نفسها كمرتجع البيع: الصنف على سطرين بسعرين يُحسب كل مرتجع على سطره
+  return returnableLines(originalLines, previousReturnLines).map((r) => ({ line: r.line, bought: r.sold, returned: r.returned, returnable: r.returnable, refunded: r.refunded }));
 }
 
 /**
@@ -121,10 +126,10 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
   const lines = chosen.map((p, position) => {
     if (!originalLines.includes(p.line)) throw new Error('سطر غير موجود في الفاتورة');
     if (!Number.isSafeInteger(p.qty) || p.qty > p.line.qty) throw new Error('الكمية أكبر من المشتراة');
-    const total = p.qty === p.line.qty ? p.line.total : divRound(p.line.total * p.qty, p.line.qty);
+    const total = lineRefund(p.line.total, p.line, p.qty, (env.rows || []).find((r) => r.line === p.line));
     need.set(p.line.product_id, (need.get(p.line.product_id) || 0) + packToBase(p.qty, p.line.unit_factor));
     return {
-      id: env.newId(), invoice_id: invoiceId, position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,
+      id: env.newId(), invoice_id: invoiceId, position: p.line.position ?? position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,
       unit_factor: p.line.unit_factor, qty: p.qty, unit_price: p.line.unit_price, discount: 0, total, unit_cost: p.line.unit_cost, created_at: env.now,
     };
   });
@@ -191,18 +196,18 @@ export function purchaseVoidProblem(invoice, lines = [], returns = [], stockOf =
 
 /**
  * الحركات العكسية لإلغاء فاتورة شراء (نقي). data: { invoice, lines, payments, entries } كما حُفظت.
- * env: { newId, now, cashSessionId }. يرجع { movements, payments, supplierEntries, refund: ما يرجع للدرج, debt: ما نزل مما عليك للتاجر }.
+ * env: { newId(معرّف السجل الأصلي), now, cashSessionId }. يرجع { movements, payments, supplierEntries, refund: ما يرجع للدرج, debt: ما نزل مما عليك للتاجر }.
  */
 export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] }, env) {
   const note = `إلغاء ${invoice.number}`;
   const movements = lines.filter((l) => l.product_id).map((l) => ({
-    id: env.newId(), product_id: l.product_id, branch_id: invoice.branch_id || null, type: 'purchase_return',
+    id: env.newId(l.id), product_id: l.product_id, branch_id: invoice.branch_id || null, type: 'purchase_return',
     qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)), unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor),
     ref_type: PURCHASE_VOID, ref_id: invoice.id, note, created_at: env.now,
   }));
   const paidBack = new Map();
   const back = payments.filter((p) => p.invoice_id === invoice.id && p.direction === 'out' && p.amount > 0).map((p) => {
-    const id = env.newId();
+    const id = env.newId(p.id);
     paidBack.set(p.id, id);
     return {
       id, invoice_id: invoice.id, supplier_id: p.supplier_id ?? null, cash_session_id: p.method_kind === 'cash' ? env.cashSessionId ?? null : null,
@@ -210,7 +215,7 @@ export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] 
     };
   });
   const supplierEntries = entries.filter((e) => e.invoice_id === invoice.id && !String(e.note || '').startsWith('void:') && e.amount !== 0).map((e) => ({
-    id: env.newId(), supplier_id: e.supplier_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
+    id: env.newId(e.id), supplier_id: e.supplier_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
     payment_id: e.payment_id ? paidBack.get(e.payment_id) || null : null, note: `void:${e.id}`, created_at: env.now,
   }));
   return {

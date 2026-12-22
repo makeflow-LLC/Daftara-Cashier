@@ -2,7 +2,7 @@
 //   shop_id و created_at و updated_at، وقيد في outbox للرفع، وتحديث مخزون الصنف إن كانت حركة،
 //   وإشعار للواجهة (change) — كل ذلك في معاملة واحدة: إما كله أو لا شيء.
 import { TABLE, SYNCED, blank } from '../sync/tables.js';
-import { applyMovement } from '../domain/stock.js';
+import { applyMovement, foldProduct, PURCHASE_VOID } from '../domain/stock.js';
 import { uuid } from './ids.js';
 import { touchesLocked, lockedError } from '../domain/closing.js';
 
@@ -40,7 +40,8 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
           id,
           shop_id: table === 'shops' ? id : ctx.shopId,
           created_at: existing?.created_at || row.created_at || now,
-          updated_at: now,
+          // دائمًا أحدث من النسخة التي عُدّلت: جهاز ساعته متأخرة عمّن كتب السجل قبله لا يُتجاهل تعديله على الخادم
+          updated_at: existing?.updated_at && !(existing.updated_at < now) ? new Date(Date.parse(existing.updated_at) + 1).toISOString() : now,
         });
         checkLock(table, full, existing);
         await db.table(table).put(full);
@@ -79,19 +80,26 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
         changed.add(table);
         return full;
       },
+      /** إضافة سجل بمعرّف مشتق (derivedUuid): إن كان وصل من جهاز آخر من قبل فهو نفسه، ولا يُكتب ثانية. */
+      async appendOnce(table, row) {
+        return (await db.table(table).get(row.id)) || this.append(table, row);
+      },
     };
   }
 
   async function bumpStock(m) {
+    // إلغاء شراء: المتوسط يُحسب من حركات الصنف كلها (domain/stock.js foldProduct)، لا من آخر رقم
+    const whole = m.ref_type === PURCHASE_VOID
+      ? foldProduct((await db.movements.where('product_id').equals(m.product_id).toArray()).filter((x) => (x.branch_id || null) === (m.branch_id || null))) : null;
     // حركة في مخزن خارجي: لا تمسّ مخزون المحل (ما يُباع منه)، بل رصيد ذلك المخزن
     if (m.branch_id) {
       const key = [m.branch_id, m.product_id];
       const w = (await db.wh_stock.get(key)) || { branch_id: m.branch_id, product_id: m.product_id, qty: 0, avgCost: 0 };
-      await db.wh_stock.put({ ...w, ...applyMovement({ qty: w.qty, avgCost: w.avgCost }, m) });
+      await db.wh_stock.put({ ...w, ...(whole || applyMovement({ qty: w.qty, avgCost: w.avgCost }, m)) });
       return;
     }
     const s = (await db.stock.get(m.product_id)) || { product_id: m.product_id, qty: 0, avgCost: 0, last_sale_at: null };
-    const next = applyMovement({ qty: s.qty, avgCost: s.avgCost }, m);
+    const next = whole || applyMovement({ qty: s.qty, avgCost: s.avgCost }, m);
     await db.stock.put({
       ...s, ...next,
       last_sale_at: m.type === 'sale' && (!s.last_sale_at || m.created_at > s.last_sale_at) ? m.created_at : s.last_sale_at,

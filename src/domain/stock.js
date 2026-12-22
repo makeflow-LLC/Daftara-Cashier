@@ -98,7 +98,20 @@ export function foldByLocation(movements) {
 /** يطوي حركات صنف واحد (مرتبة زمنيًا) إلى {qty, avgCost}. */
 export function foldProduct(movements, initial = { qty: 0, avgCost: 0 }) {
   const sorted = [...movements].sort(byTime);
-  return sorted.reduce(applyMovement, initial);
+  let state = initial;
+  const voided = new Set();
+  sorted.forEach((m, i) => {
+    const next = applyMovement(state, m);
+    if (m.ref_type === PURCHASE_VOID && m.ref_id) {
+      // فاتورة شراء أُلغيت بعد بيع جزء من بضاعتها: طرح سعرها من المتوسط لا يعيده كما كان (ما بيع خرج به).
+      // الصحيح: المتوسط كأن الفاتورة لم تدخل أصلًا
+      voided.add(m.ref_id);
+      const clean = sorted.slice(0, i).filter((x) => !voided.has(x.ref_id)).reduce(applyMovement, initial);
+      if (clean.avgCost > 0) next.avgCost = clean.avgCost;
+    }
+    state = next;
+  });
+  return state;
 }
 
 /** ترتيب ثابت للحركات: بالوقت ثم بالمعرّف (حتى يتطابق الحساب على كل الأجهزة). */

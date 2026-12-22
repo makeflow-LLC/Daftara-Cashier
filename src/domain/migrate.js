@@ -317,7 +317,7 @@ export function rowsToItems(rows, mapping, { currency = 'ILS', codeAsBarcode = f
       name, barcode, code: code || null,
       sell_price: sell !== null && sell > 0 ? sell : 0,
       cost_price: cost !== null && cost > 0 ? cost : 0,
-      qty: qty !== null && qty > 0 ? qty : 0,
+      qty: qty !== null && qty > 0 ? qty : 0, ...(qty === null ? { qtyBlank: true } : {}),
       category: oneLine(cell(r, 'category'), 60) || group,
       unit: unitOf(cell(r, 'unit')),
       pack: factor !== null && factor > QTY_SCALE && factor <= 100000 * QTY_SCALE ? { name: oneLine(cell(r, 'pack_name'), 30) || 'كرتونة', factor } : null,
@@ -368,7 +368,8 @@ export function planItems(items, existing, { update = true, hasQty = false, pack
     if (it.cost_price > 0 && it.cost_price !== found.cost_price) set.cost_price = it.cost_price;
     if (it.barcode && !found.barcode && !byBarcode.has(it.barcode)) { set.barcode = it.barcode; byBarcode.set(it.barcode, found); }
     let qtyDiff = 0, kept = false;
-    if (hasQty && it.qty !== found.qty) { if (found.touched) kept = true; else qtyDiff = it.qty - found.qty; }
+    // خانة كمية فارغة في الملف لا تصفّر الموجود
+    if (hasQty && !it.qtyBlank && it.qty !== found.qty) { if (found.touched) kept = true; else qtyDiff = it.qty - found.qty; }
     if (kept) out.keptQty++;
     if (Object.keys(set).length || qtyDiff) out.change.push({ id: found.id, item: it, set, qtyDiff });
     else if (!kept) out.same++;
@@ -439,24 +440,32 @@ export function rowsToParties(rows, mapping, { kind = 'customer', currency = 'IL
  *   touched = له حركات غير «رصيد سابق» (بيع آجل، دفعة…): رصيده لا يُمسّ.
  * يرجع { add: [party], change: [{ id, party, diff, phone }], same, kept }.
  */
-export function planParties(list, existing, { update = true } = {}) {
+export function planParties(list, existing, { update = true, hasBalance = true } = {}) {
   const byRef = new Map();
   const byName = new Map();
   for (const e of existing) {
     if (e.ref) byRef.set(e.ref, e);
     const k = normalizeArabic(e.name);
-    if (!byName.has(k)) byName.set(k, e);
+    byName.set(k, [...(byName.get(k) || []), e]);
   }
   const claimed = new Set();
+  const refs = new Set(list.map((p) => p.ref).filter(Boolean));
   const out = { add: [], change: [], same: 0, kept: 0 };
   for (const p of list) {
-    let found = byRef.get(p.ref) || byName.get(normalizeArabic(p.name)) || null;
+    // اسمان متطابقان في الملف (شركتان باسم واحد): كل سطر يأخذ واحدًا منهما بترتيب إدخالهما، فلا تُضاف نسخة ثالثة
+    // في كل استيراد. ومن له رمز آخر في هذا الملف يبقى لصاحب رمزه.
+    let found = byRef.get(p.ref) || null;
     if (found && claimed.has(found.id)) found = null;
+    if (!found) {
+      const same = (byName.get(normalizeArabic(p.name)) || []).filter((e) => !claimed.has(e.id) && !(e.ref && e.ref !== p.ref && refs.has(e.ref)));
+      found = same.find((e) => hasBalance && e.balance === p.balance) || same[0] || null;
+    }
     if (!found) { out.add.push(p); continue; }
     claimed.add(found.id);
     if (!update) { out.same++; continue; }
     let diff = 0, kept = false;
-    if (p.balance !== found.balance) { if (found.touched) kept = true; else diff = p.balance - found.balance; }
+    // ملف بلا عمود رصيد (أسماء وجوالات فقط) لا يصفّر الأرصدة الموجودة
+    if (hasBalance && p.balance !== found.balance) { if (found.touched) kept = true; else diff = p.balance - found.balance; }
     if (kept) out.kept++;
     const phone = p.phone && !found.phone ? p.phone : null;
     if (diff || phone) out.change.push({ id: found.id, party: p, diff, phone });

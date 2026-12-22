@@ -2,7 +2,8 @@
 // وحركات المخزون وقيد دين الزبون — إما كلها أو لا شيء. رقم الفاتورة من عدّاد هذا الجهاز (A-0001…).
 import { buildSale, buildReturn, returnableLines, creditLeft, buildVoid, voidProblem } from '../../domain/cart.js';
 import { priorReturns } from '../../domain/tax.js';
-import { uuid } from '../../core/ids.js';
+import { uuid, derivedUuid } from '../../core/ids.js';
+import { currentLines } from '../../core/links.js';
 
 /** هل يُكمل هذا المرتجع كل ما بقي من الفاتورة؟ */
 export function completesReturn(rows, picks) {
@@ -44,9 +45,10 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       invoice.customer_id ? db.customer_entries.where('customer_id').equals(invoice.customer_id).toArray() : [],
       returnsOf(invoiceId),
     ]);
+    const old = await backdatedLog(invoiceId);
     return {
-      invoice, lines: lines.sort((a, b) => (a.position || 0) - (b.position || 0)), payments, entries: entries.filter((e) => e.invoice_id === invoiceId), returns,
-      backdated: !!(await backdatedLog(invoiceId)),
+      invoice, lines: await currentLines(db, lines.sort((a, b) => (a.position || 0) - (b.position || 0)), { enteredAt: old?.created_at }), payments, entries: entries.filter((e) => e.invoice_id === invoiceId), returns,
+      backdated: !!old,
     };
   }
   /** سطر «أُدخلت بتاريخ قديم» في سجل العمليات لهذه الفاتورة، أو null. */
@@ -64,10 +66,13 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
   }
   /** داخل معاملة: الحركات العكسية + الفاتورة تصير ملغاة + سطر في سجل العمليات (من ومتى). */
   async function writeVoid(w, d, { now, cashSessionId, action }) {
-    const v = buildVoid(d, { newId: uuid, now, cashSessionId, at: d.backdated ? d.invoice.created_at : null });
-    for (const p of v.payments) await w.append('payments', p);
-    for (const m of v.movements) await w.append('movements', m);
-    for (const e of v.customerEntries) await w.append('customer_entries', e);
+    // داخل المعاملة: نافذتان أو ضغطتان لا تلغيان الفاتورة مرتين (بضاعة ترجع مرتين ونقد يُرد مرتين)
+    if ((await db.invoices.get(d.invoice.id))?.status === 'void') throw new Error('هذه الفاتورة ملغاة من قبل');
+    // معرّف كل حركة عكسية مشتق من أصلها: جهازان ألغيا الفاتورة نفسها بلا إنترنت يكتبان الحركات نفسها لا ضعفها
+    const v = buildVoid(d, { newId: (id) => derivedUuid(`void:${id}`), now, cashSessionId, at: d.backdated ? d.invoice.created_at : null });
+    for (const p of v.payments) await w.appendOnce('payments', p);
+    for (const m of v.movements) await w.appendOnce('movements', m);
+    for (const e of v.customerEntries) await w.appendOnce('customer_entries', e);
     if (loyalty) await loyalty.onVoid(w, d.invoice);
     const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
     await w.append('audit_log', {
@@ -97,6 +102,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       if (at && !(at < new Date(new Date(clock()).setHours(0, 0, 0, 0)).toISOString())) throw new Error('تاريخ الفاتورة القديمة قبل اليوم');
       return store.write(async (w) => {
         const now = clock();
+        const red = old && loyalty ? await loyalty.redeemedOn(old.invoice) : null;
         if (old) await writeVoid(w, old, { now, cashSessionId, action: 'invoice_edit' });
         const seq = old ? old.invoice.seq : await nextSeq('sale');
         const r = buildSale(sale, {
@@ -109,6 +115,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
         if (sale.inTx) await sale.inTx(w, r);
         // نقاط الولاء: صرف sale.points (إن طُلب) وكسب هذه الفاتورة — نقاط لا تكفي تلغي البيع كله
         const points = loyalty ? await loyalty.onSale(w, r.invoice, { redeem: sale.points || 0 }) : null;
+        if (red) await loyalty.onEdit(w, old.invoice, r.invoice, red);
         if (at) {
           await w.append('audit_log', {
             user_id: w.ctx.userId ?? null, action: 'invoice_backdated', entity: 'invoice', entity_id: r.invoice.id,
@@ -177,13 +184,18 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
     },
     /** سطور الفاتورة مع ما رُجع منها سابقًا وما يمكن إرجاعه. */
     async returnable(invoiceId) {
-      const { invoice, lines } = await repo.invoice(invoiceId);
+      const { invoice, lines: saved } = await repo.invoice(invoiceId);
+      const lines = await currentLines(db, saved, { enteredAt: (await backdatedLog(invoiceId))?.created_at });
       const returns = await returnsOf(invoiceId);
-      const prev = [];
+      let prev = [];
       for (const r of returns) prev.push(...(await db.invoice_lines.where('invoice_id').equals(r.id).toArray()));
+      prev = await currentLines(db, prev);
       // creditLeft: ما بقي دينًا من هذه الفاتورة — المرتجع يُخصم منه أولًا (refund = 'auto')
       // prior: ما رُدّ في مرتجعاتها السابقة (لضريبة المرتجع التالي: تُحسب تراكميًا)
-      return { invoice, lines, rows: returnableLines(lines, prev), creditLeft: invoice.customer_id ? creditLeft(invoice, returns) : 0, prior: priorReturns(returns) };
+      // ولا يتجاوز دينه الحالي: من سدّد دين الفاتورة بسند قبض يُرد له نقدًا، لا رصيدًا دائنًا لم يطلبه
+      let left = invoice.customer_id ? creditLeft(invoice, returns) : 0;
+      if (left > 0) left = Math.min(left, Math.max(0, (await db.customer_entries.where('customer_id').equals(invoice.customer_id).toArray()).reduce((a, e) => a + e.amount, 0)));
+      return { invoice, lines, rows: returnableLines(lines, prev), creditLeft: left, prior: priorReturns(returns) };
     },
     /** picks: [{ line, qty }] ؛ refund: 'auto' (كما دُفعت: من الدين أولًا) | 'cash' | 'credit' */
     async processReturn(invoiceId, picks, refund) {
@@ -200,7 +212,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       return store.write(async (w) => {
         const seq = await nextSeq('sale_return');
         const r = buildReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
-          newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes,
+          newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes, rows,
         });
         await writeAll(w, r);
         if (loyalty) await loyalty.onReturn(w, invoice, before + r.invoice.total, completes, r.invoice.number);

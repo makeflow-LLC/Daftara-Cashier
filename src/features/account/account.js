@@ -88,9 +88,11 @@ export function renderAccount(el, params = {}) {
 // على جهاز فيه محل (جرّب التطبيق هنا قبل أن يدخل): نقول له بوضوح أن بيانات هذا الجهاز تُستبدل ببيانات حسابه.
 export async function openLogin(prefill = '') {
   const local = await app.account.localShop();
-  const ph = phoneInput(prefill);
+  // محل هذا الجهاز له حساب معروف: الدخول به يعيد الجلسة ولا يمسح شيئًا، ورقم آخر وحده يستبدل المحل
+  const mine = local ? await app.account.phone() : null;
+  const ph = phoneInput(prefill || mine || '');
   const pw = passInput('كلمة السر');
-  const go = button(local ? 'ادخل واستبدل بيانات هذا الجهاز' : 'ادخل', { type: 'submit', block: true, size: 'lg', icon: 'check' });
+  const go = button(local && !mine ? 'ادخل واستبدل بيانات هذا الجهاز' : 'ادخل', { type: 'submit', block: true, size: 'lg', icon: 'check' });
   openSheet((close) => h('form', {
     onsubmit: (e) => {
       e.preventDefault();
@@ -106,7 +108,8 @@ export async function openLogin(prefill = '') {
     },
   },
     h('p', { class: 'muted' }, 'اكتب الرقم وكلمة السر اللذين حميت بهما محلك. يلزم إنترنت لهذه الخطوة.'),
-    local ? h('div', { class: 'acc-card acc-warn' }, icon('alert', 26),
+    mine ? h('p', { class: 'muted' }, 'هذا حساب المحل الذي على الجهاز: يبقى كل ما عليه، ويُرفع ما لم يُرفع بعد. الدخول برقم حساب آخر يستبدله بمحل ذلك الحساب.')
+    : local ? h('div', { class: 'acc-card acc-warn' }, icon('alert', 26),
       h('div', null, h('strong', null, 'ينزل محلك مكان ما على هذا الجهاز'),
         h('span', null, local.products || local.sales
           ? `على هذا الجهاز الآن «${local.name}» وفيه ${local.products} صنف و${local.sales} فاتورة بيع. بعد الدخول يُحذف من هذا الجهاز ويظهر محل حسابك بكل بياناته.`
@@ -116,7 +119,7 @@ export async function openLogin(prefill = '') {
     go,
     h('button', { class: 'btn btn-text btn-block', type: 'button', onclick: () => { close(); openForgot(ph.value); } }, 'نسيت كلمة السر؟'),
   ), { title: 'عندي حساب' });
-  setTimeout(() => (prefill ? pw : ph).focus(), 200);
+  setTimeout(() => (ph.value ? pw : ph).focus(), 200);
 }
 
 // ---------- نسيت كلمة السر ----------

@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -2001,5 +2001,47 @@ grant execute on function public.cashier_admin_data() to authenticated;
 -- الزبون تاجر أيضًا: حساب التاجر المرتبط بزبون (تشتري منه كما تبيعه). null = تاجر فقط.
 -- لمن شغّل 0001 قبل إضافة العمود. بلا هذا العمود يعمل الربط على الجهاز نفسه ولا ينتقل لبقية الأجهزة حتى يُضاف. آمن لإعادة التشغيل.
 alter table public.cashier_suppliers add column if not exists customer_id uuid;
+
+-- ===== 0021_trial_second_device.sql =====
+-- جهاز ثانٍ ينضم إلى محل جديد لا يُنهي تجربته: كان جوال جرّب التطبيق قبل شهرين يدخل بحساب محل أُنشئ اليوم على
+-- الحاسوب، فتُحسب تجربة المحل من أول استعمال للجوال وتنتهي على كل الأجهزة. التقصير (حتى لا تتجدد التجربة بإعادة
+-- إنشاء المحل على الجهاز نفسه) يبقى للمحل الذي ليس فيه إلا هذا الجهاز.
+create or replace function public.cashier_license_checkin(p_shop uuid, p_device_key text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare fs timestamptz; prev uuid; l cashier_licenses%rowtype; payload text; ai_code text := '';
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  if p_device_key ~ '^[0-9A-Za-z-]{8,64}$' then
+    insert into cashier_device_trials (device_key, shop_id, last_shop_id) values (p_device_key, p_shop, p_shop) on conflict (device_key) do nothing;
+    select first_seen, coalesce(last_shop_id, shop_id) into fs, prev from cashier_device_trials where device_key = p_device_key;
+    update cashier_licenses set trial_ends_at = fs + interval '30 days', updated_at = now()
+    where shop_id = p_shop and (trial_ends_at is null
+      or (trial_ends_at > fs + interval '30 days' and (select count(*) from cashier_devices where shop_id = p_shop) <= 1));
+    if prev is distinct from p_shop then
+      if prev is not null and cashier_shop_empty(prev) then
+        update cashier_licenses set replaced_by = p_shop where shop_id = prev and replaced_by is null;
+      end if;
+      update cashier_device_trials set last_shop_id = p_shop where device_key = p_device_key;
+    end if;
+  end if;
+  -- المحل يُستعمل الآن: لم يعد «مستبدلًا» (رجع إليه الجهاز)
+  update cashier_licenses set replaced_by = null where shop_id = p_shop and replaced_by is not null;
+  select * into l from cashier_licenses where shop_id = p_shop;
+  if l.ai_until > now() and l.is_active is not false and p_device_key ~ '^[0-9A-Za-z-]{8,64}$'
+     and to_regprocedure('public.makeflow_sign(text,text)') is not null
+     and to_regprocedure('public.cashier_device_code(text)') is not null then
+    begin
+      execute 'select cashier_device_code($1)' into payload using p_device_key;
+      payload := payload || '|' || to_char(l.ai_until at time zone 'Asia/Hebron', 'YYYYMMDD') || '|'
+        || case when l.plan = 'yearly' then 'ya' else 'ma' end;
+      execute 'select ''DCS-'' || makeflow_b64url(convert_to($1, ''UTF8'')) || ''.'' || makeflow_sign(''cashier'', ''cashier-license-v1|'' || $1)'
+        into ai_code using payload;
+    exception when others then ai_code := '';
+    end;
+  end if;
+  return jsonb_build_object('is_active', l.is_active, 'plan', l.plan, 'expires_at', l.expires_at,
+                            'trial_ends_at', l.trial_ends_at, 'server_now', now(),
+                            'ai_until', l.ai_until, 'ai_code', coalesce(ai_code, ''));
+end $$;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

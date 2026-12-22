@@ -30,6 +30,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     const [rows, entries] = await Promise.all([db.table(table).toArray(), db.table(entriesTable).toArray()]);
     const by = new Map();
     for (const e of entries) { const x = by.get(e[fk]) || { balance: 0, touched: false }; x.balance += e.amount; if (e.type !== 'opening') x.touched = true; by.set(e[fk], x); }
+    rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     return rows.filter((r) => !r.deleted).map((r) => ({ id: r.id, name: r.name, phone: r.phone, ref: r.source === MIGRATE_SOURCE || r.source === EXCEL_SOURCE ? r.external_ref : null, balance: by.get(r.id)?.balance || 0, touched: by.get(r.id)?.touched || false }));
   }
   async function chunks(list, onProgress, total, done, fn) {
@@ -108,8 +109,8 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     },
 
     /** ماذا سيحدث لو نُقلت هذه الأسماء الآن؟ kind: 'customer' | 'supplier'. */
-    async previewParties(kind, list, { update = true } = {}) {
-      return planParties(list, await existingParties(kind), { update });
+    async previewParties(kind, list, { update = true, hasBalance = true } = {}) {
+      return planParties(list, await existingParties(kind), { update, hasBalance });
     },
 
     /**
@@ -118,9 +119,9 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
      * note و source: «نقل من الأصيل» افتراضًا، أو «استيراد من Excel» لملف المحل نفسه.
      * يرجع { added, updated, same, kept, owed }.
      */
-    async importParties(kind, list, { update = true, onProgress = null, note = MIGRATE_NOTE, source = MIGRATE_SOURCE } = {}) {
+    async importParties(kind, list, { update = true, hasBalance = true, onProgress = null, note = MIGRATE_NOTE, source = MIGRATE_SOURCE } = {}) {
       const [table, entriesTable, fk] = TABLES[kind];
-      const plan = await repo.previewParties(kind, list, { update });
+      const plan = await repo.previewParties(kind, list, { update, hasBalance });
       const total = plan.add.length + plan.change.length;
       const done = { n: 0 };
       const created = [];
