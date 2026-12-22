@@ -49,6 +49,7 @@ import { renderOffers } from './offers/offers.js';
 import { renderScaleSettings } from './settings/scale.js';
 import { renderWallet, renderWalletSettings } from './wallet/wallet.js';
 import { renderPrinterSettings } from './settings/printer.js';
+import { renderDevices, renderScannerTest, renderDisplaySettings, renderLabelPrinter } from './settings/devices.js';
 import { renderCatalog } from './settings/catalog.js';
 import { renderRaff, renderRaffProducts, renderRaffOrders } from './raff/raff.js';
 import {
@@ -180,7 +181,11 @@ export const MODULES = [
       { path: '/settings/staff', perm: 'owner', tab: 'settings', chrome: false, render: renderStaff },
       { path: '/settings/sms', perm: 'settings', tab: 'settings', chrome: false, render: renderSmsSettings },
       { path: '/settings/catalog', perm: 'settings', tab: 'settings', chrome: false, render: renderCatalog },
+      { path: '/settings/devices', perm: 'settings', tab: 'settings', chrome: false, render: renderDevices },
       { path: '/settings/printer', perm: 'settings', tab: 'settings', chrome: false, render: renderPrinterSettings },
+      { path: '/settings/scanner', perm: 'settings', tab: 'settings', chrome: false, render: renderScannerTest },
+      { path: '/settings/display', perm: 'settings', tab: 'settings', chrome: false, render: renderDisplaySettings },
+      { path: '/settings/labels', perm: 'settings', tab: 'settings', chrome: false, render: renderLabelPrinter },
       { path: '/settings/scale', perm: 'settings', tab: 'settings', chrome: false, render: renderScaleSettings },
       { path: '/settings/tax', perm: 'settings', tab: 'settings', chrome: false, render: renderTaxSettings },
       { path: '/settings/wallets', perm: 'settings', tab: 'settings', chrome: false, render: renderWalletSettings },

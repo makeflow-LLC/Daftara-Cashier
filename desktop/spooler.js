@@ -1,19 +1,16 @@
-// درج النقد على ويندوز: الدرج موصول بطابعة الفواتير (منفذ DK)، والطابعة تفتحه حين يصلها أمر ESC p.
-// نافذة الطباعة لا ترسل أوامر خام، فنرسلها إلى طابور الطابعة مباشرة (winspool, RAW) عبر PowerShell — بلا مكتبات أصلية.
+// الطباعة المباشرة على ويندوز: يرسل أوامر خام (فاتورة ESC/POS، ملصق، فتح الدرج) إلى طابور الطابعة مباشرة
+// (winspool, RAW) عبر PowerShell — بلا مكتبات أصلية وبلا نافذة طباعة. ومعها فصل الشاشتين (Extend) لشاشة الزبون.
 // العملية تبقى مفتوحة: أول أمر يأخذ ثواني (تجميع Add-Type) وما بعده فوري. تنتهي وحدها حين يُغلق البرنامج.
 'use strict';
 
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 
-// ESC p m t1 t2 — نبضة 50 ملث على السلكين (m=0 ثم m=1): الأدراج تختلف في أيهما تستعمل، والآخر بلا أثر
-const KICK = Object.freeze([0x1b, 0x70, 0x00, 0x19, 0xfa, 0x1b, 0x70, 0x01, 0x19, 0xfa]);
-
 // بلا علامة ' داخل كود C# (هو نص PowerShell بين علامتين). XPS_PASS: بديل RAW لتعريفات ويندوز الحديثة (v4).
 const CSHARP = `
 using System;
 using System.Runtime.InteropServices;
-public static class CashDrawer {
+public static class CashierDevices {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   public class DocInfo { public string Name; public string Output; public string Type; }
   [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -26,13 +23,16 @@ public static class CashDrawer {
   [DllImport("winspool.drv", SetLastError = true)] static extern bool EndPagePrinter(IntPtr h);
   [DllImport("winspool.drv", SetLastError = true)]
   static extern bool WritePrinter(IntPtr h, byte[] data, int count, out int written);
+  [DllImport("user32.dll")]
+  static extern int SetDisplayConfig(uint paths, IntPtr path, uint modes, IntPtr mode, uint flags);
+  public static int Extend() { return SetDisplayConfig(0, IntPtr.Zero, 0, IntPtr.Zero, 0x80 | 0x4); }
   public static int Send(string printer, byte[] data) {
     IntPtr h;
     if (!OpenPrinterW(printer, out h, IntPtr.Zero)) return Marshal.GetLastWin32Error();
     try {
       int job = 0, err = 0;
       foreach (string type in new string[] { "RAW", "XPS_PASS" }) {
-        DocInfo d = new DocInfo(); d.Name = "Cash drawer"; d.Type = type;
+        DocInfo d = new DocInfo(); d.Name = "Daftara Cashier"; d.Type = type;
         job = StartDocPrinterW(h, 1, d);
         if (job != 0) break;
         err = Marshal.GetLastWin32Error();
@@ -49,15 +49,17 @@ public static class CashDrawer {
   }
 }`;
 
-// اسم الطابعة يصل base64 في سطر من stdin ولا يدخل نص الأمر أبدًا
+// كل أمر سطر من stdin: «P اسم بيانات» (base64) أو «X» لفصل الشاشتين. لا شيء منها يدخل نص الأمر أبدًا
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition '${CSHARP}'
 [Console]::Out.WriteLine('READY')
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
-    $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))
-    [Console]::Out.WriteLine('R ' + [CashDrawer]::Send($name, [byte[]](${KICK.join(',')})))
+    $p = $line.Split(' ')
+    if ($p[0] -eq 'X') { $r = [CashierDevices]::Extend() }
+    else { $r = [CashierDevices]::Send([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1])), [Convert]::FromBase64String($p[2])) }
+    [Console]::Out.WriteLine('R ' + $r)
   } catch { [Console]::Out.WriteLine('R -1') }
 }`;
 
@@ -77,7 +79,7 @@ function start() {
   const die = () => {
     dead = true;
     if (helper === self) helper = null;
-    for (const w of waiting.splice(0)) w.reject(new Error('DRAWER_HELPER'));
+    for (const w of waiting.splice(0)) w.reject(new Error('SPOOL_HELPER'));
   };
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (s) => {
@@ -91,31 +93,31 @@ function start() {
   child.on('exit', die);
   self.next = (ms) => new Promise((resolve, reject) => {
     if (lines.length) { resolve(lines.shift()); return; }
-    if (dead) { reject(new Error('DRAWER_HELPER')); return; }
+    if (dead) { reject(new Error('SPOOL_HELPER')); return; }
     const t = setTimeout(() => { child.kill(); die(); }, ms);
     waiting.push({ resolve: (l) => { clearTimeout(t); resolve(l); }, reject: (e) => { clearTimeout(t); reject(e); } });
   });
-  self.ready = self.next(30000).then((l) => { if (l !== 'READY') { child.kill(); throw new Error('DRAWER_HELPER'); } });
+  self.ready = self.next(30000).then((l) => { if (l !== 'READY') { child.kill(); throw new Error('SPOOL_HELPER'); } });
   self.ready.catch(() => {}); // يصل الخطأ إلى من يطلب الفتح
   return self;
 }
 
-/** يجهّز العملية مسبقًا (عند فتح شاشة البيع) حتى يفتح الدرج فورًا مع أول بيع. */
-function warmDrawer() {
+/** يجهّز العملية مسبقًا (عند فتح شاشة البيع) حتى تصل أول فاتورة ويفتح الدرج فورًا. */
+function warm() {
   if (process.platform === 'win32' && !helper) helper = start();
 }
 
 let queue = Promise.resolve();
 
-/** يرسل أمر الفتح إلى طابعة ويندوز بهذا الاسم. يرجع 0، أو رقم خطأ ويندوز، أو -1. واحدًا بعد آخر. */
-function openDrawer(printerName) {
+/** أمر واحد بعد آخر. يرجع 0، أو رقم خطأ ويندوز، أو -1. */
+function command(line) {
   const run = async () => {
-    if (process.platform !== 'win32') throw new Error('DRAWER_HELPER');
-    warmDrawer();
+    if (process.platform !== 'win32') throw new Error('SPOOL_HELPER');
+    warm();
     const p = helper;
     await p.ready;
-    p.child.stdin.write(Buffer.from(printerName, 'utf8').toString('base64') + '\n');
-    const m = /^R (-?\d+)$/.exec(await p.next(10000));
+    p.child.stdin.write(line + '\n');
+    const m = /^R (-?\d+)$/.exec(await p.next(20000));
     return m ? Number(m[1]) : -1;
   };
   const r = queue.then(run);
@@ -123,4 +125,12 @@ function openDrawer(printerName) {
   return r;
 }
 
-module.exports = { KICK, SCRIPT, ARGS, warmDrawer, openDrawer };
+const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+const line = (printerName, data) => `P ${b64(printerName)} ${data.toString('base64')}`;
+
+/** يرسل بايتات خامًا إلى طابعة ويندوز بهذا الاسم. data: Buffer. */
+const sendRaw = (printerName, data) => command(line(printerName, data));
+/** يجعل الشاشة الثانية شاشة مستقلة بدل نسخة من الأولى (Win+P ← Extend). */
+const extendScreens = () => command('X');
+
+module.exports = { SCRIPT, ARGS, line, warm, sendRaw, extendScreens };

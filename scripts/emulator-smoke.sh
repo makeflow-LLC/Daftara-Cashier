@@ -17,6 +17,7 @@ dump() {
 
 # يضغط على أول عنصر نصّه (أو وصفه) يحتوي $1، كما يراه UiAutomator داخل الـ WebView
 tap() {
+  local covered=
   for try in $(seq 1 15); do
     dump
     xy=$(python3 - "$1" <<'PY'
@@ -24,6 +25,8 @@ import re, sys
 xml = open('ui.xml', encoding='utf-8', errors='ignore').read()
 want = sys.argv[1]
 exact, partial = [], []
+tabs = ('الرئيسية', 'الأصناف', 'بيع جديد', 'الديون', 'المزيد')
+bar = None
 for node in re.findall(r'<node [^>]*>', xml):
     t = re.search(r' text="([^"]*)"', node); d = re.search(r'content-desc="([^"]*)"', node)
     labels = ((t.group(1) if t else ''), (d.group(1) if d else ''))
@@ -32,16 +35,20 @@ for node in re.findall(r'<node [^>]*>', xml):
     x1, y1, x2, y2 = map(int, b.groups())
     if x2 <= x1 or y2 <= y1: continue
     hit = ((x1 + x2) // 2, (y1 + y2) // 2)
+    if 'المزيد' in labels and y1 > 1700: bar = y1 - 20  # الشريط أعلى من أزراره بقليل
     if want in labels: exact.append(hit)
     elif any(want in l for l in labels): partial.append(hit)
 for x, y in exact[:1] or partial[:1]:
-    print(x, y)
+    print(x, y, 'covered' if bar and y >= bar and want not in tabs else '')
 PY
 )
-    if [ -n "$xy" ]; then echo "tap '$1' at $xy"; adb shell input tap $xy; return 0; fi
+    # تحت الشريط السفلي: الضغطة تقع على الشريط. نمرّر الصفحة، وإن بقي مكانه فهو فوق الشريط (نافذة) ونضغطه
+    case "$xy" in *covered) if [ "$xy" != "$covered" ]; then covered=$xy; adb shell input swipe 540 1400 540 1000 300; sleep 2; continue; fi;; esac
+    if [ -n "$xy" ]; then echo "tap '$1' at $xy"; adb shell input tap ${xy% *}; return 0; fi
     sleep 2
     # لم يظهر بعد بضع محاولات: لعله أسفل الشاشة، نمرّر قليلًا
-    [ "$try" -ge 4 ] && adb shell input swipe 540 1400 540 900 300
+    # ثم ننتظر توقف التمرير: موضع العنصر أثناء الحركة قديم فتقع الضغطة على غيره
+    [ "$try" -ge 4 ] && { adb shell input swipe 540 1400 540 900 300; sleep 2; }
   done
   echo "::error::'$1' not found on screen"; return 1
 }
@@ -224,6 +231,73 @@ expect 'صافي المبيعات'
 expect 'Excel'
 adb shell input keyevent 4
 sleep 2
+
+# 9ب) أجهزة الكاشير: شاشة ثانية وهمية، وطابعة شبكة هي مستمع داخل المحاكي نفسه على المنفذ 9100 (بلا إنترنت ولا adb بينهما)
+adb shell settings put global overlay_display_devices 1024x600/160
+PRINTED=/data/local/tmp/printed.bin
+adb shell "rm -f $PRINTED; nohup nc -4 -p 9100 -L sh -c 'cat >> $PRINTED' >/data/local/tmp/nc.log 2>&1 &" </dev/null
+sleep 1
+adb shell "echo probe | nc -w 2 127.0.0.1 9100" </dev/null || true
+sleep 1
+adb shell "cat $PRINTED" | grep -q probe && echo "OK: test printer is listening" || { echo "::error::the test printer did not start: $(adb shell cat /data/local/tmp/nc.log)"; exit 1; }
+adb shell "rm -f $PRINTED"
+# ينتظر وصول $1 بايت على الأقل إلى الطابعة ثم ينسخها إلى printed.bin
+printed() {
+  for _ in $(seq 1 15); do n=$(adb shell "stat -c %s $PRINTED 2>/dev/null || echo 0" | tr -d '\r'); [ "${n:-0}" -ge "$1" ] && break; sleep 1; done
+  sleep 1
+  rm -f printed.bin; adb exec-out "cat $PRINTED 2>/dev/null" > printed.bin || true
+  adb shell "rm -f $PRINTED"
+  dump; echo "printer got $(stat -c %s printed.bin) bytes; app says: $(grep -oE 'text="(أُرسل أمر|لم نصل|اختر الطابعة)[^"]*"' ui.xml | head -1)"
+}
+tap 'المزيد'
+tap 'الإعدادات'
+tap 'أجهزة الكاشير'
+expect 'طابعة الملصقات'
+tap 'شاشة الزبون'
+expect 'شغّل شاشة الزبون'
+tap 'شغّل شاشة الزبون'
+expect 'شاشة الزبون تعمل'
+sleep 3
+adb shell dumpsys window windows | grep -E "Window #|ty=" | grep -A1 "$PKG" || true
+adb shell dumpsys window windows | grep -q 'ty=.*PRESENTATION' && echo "OK: customer display is on the second screen" || { echo "::error::no presentation window"; exit 1; }
+D2=$(adb shell dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -oE 'Display [0-9]+' | sed -n 2p | grep -oE '[0-9]+' || true)
+[ -n "$D2" ] && adb exec-out screencap -p -d "$D2" > customer-display.png || true
+adb shell input keyevent 4
+expect 'طابعة الملصقات'
+tap 'طابعة الفواتير'
+tap 'شبكة (LAN / Wi-Fi)'
+expect 'استعمل هذا العنوان'
+tap_edit
+adb shell input text '127.0.0.1'
+hide_kb
+tap 'استعمل هذا العنوان'
+expect 'الطابعة: 127.0.0.1'
+tap 'اطبع ورقة تجربة'
+printed 1000
+python3 - <<'PY'
+b = open('printed.bin', 'rb').read()
+assert b[:6] == b'\x1b@\x1dv0\x00' and b.endswith(b'\x1dVB\x00'), (len(b), b[:12])
+print('OK: network printer received a full page,', len(b), 'bytes')
+PY
+tap 'افتح الدرج مع البيع النقدي'
+tap 'جرّب الدرج'
+printed 10
+python3 - <<'PY'
+b = open('printed.bin', 'rb').read()
+assert b == bytes.fromhex('1b700019fa1b700119fa'), b[:40]
+print('OK: drawer opens from Android')
+PY
+adb shell settings delete global overlay_display_devices
+sleep 2
+expect 'كيف وصّلت الطابعة'
+adb shell input keyevent 4
+sleep 1
+adb shell input keyevent 4
+sleep 1
+adb shell input keyevent 4
+sleep 1
+tap 'الرئيسية'
+expect 'مبيعات اليوم'
 
 # 10) البيانات باقية بعد إغلاق التطبيق وفتحه
 adb shell am force-stop $PKG

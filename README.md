@@ -94,9 +94,18 @@ Nothing else needs to change.
   WhatsApp text; invoice history filter (number, party, product, type, date); `pdfFromJpeg` (no library).
 - `src/features/invoices/` — canvas renderer (device shapes the Arabic), share (image / PDF / text),
   history screen. The receipt sheet has an optional one-tap «أرسل واتساب».
-- Android: `ThermalPrinterPlugin` sends ESC/POS raster bytes to an already-paired Bluetooth receipt printer (SPP,
-  `BLUETOOTH_CONNECT` only — no scanning, no location). The page draws the receipt as an image and encodes it
-  (`src/domain/printer.js`), so Arabic prints on any printer. Desktop/web print the same image via the system dialog.
+- POS devices («أجهزة الكاشير», per device, never synced). `src/core/devices.js` sends ready bytes to a *target*:
+  `win` (Windows spooler, RAW), `net` (port 9100, private IPv4 only), `com` (serial), `bt` and `usb` (Android), or
+  `dialog` (system print dialog). The page draws the receipt as an image and encodes it (`src/domain/printer.js`), so
+  Arabic prints on any ESC/POS printer. Bytes and parsers are pure in `src/domain/devices.js`.
+  - Drawer: `ESC p` through the receipt printer (or another target); in the same connection as the receipt on Bluetooth/USB.
+  - Customer display: `display.html` on the second screen (Electron window, Android `Presentation`, browser popup) fed by
+    `domain/display.js`, a whitelist: items and amounts only — never a customer name, debt or profit. Pole displays: COM.
+  - Wired scale (`liveScale`, Windows app): auto-detects baud rate and poll command, types the settled weight in the sale.
+  - Labels: `src/core/labels.js` draws the label and sends TSPL or ZPL. Scanner: a keyboard; `/settings/scanner` checks it.
+  - Desktop side: `desktop/spooler.js` (one persistent PowerShell helper), `devices.js` (network, serial), `screens.js`.
+    Android side: `ThermalPrinterPlugin` (paired Bluetooth only: no scanning, no location), `CustomerDisplayPlugin`.
+  - CI prints through a real Windows printer and, on the emulator, to a network printer and a simulated second display.
 - Shop catalog: `shop.html?s=<shop id>` (web build) reads `cashier_shop_catalog` (`0006_shop_catalog.sql`, callable
   without sign-in, returns data only when the owner enabled the catalog; never cost, stock or customers).
   Each product is ordered in its own unit (`src/domain/catalog.js`: pieces by 1, kilos by quarters, ounces by halves…)
@@ -185,6 +194,8 @@ Al-Aseel itself exports (any index or report → right-click → «تصدير إ
   itself with `setHelpButton`); home, first-run setup, the lock screen and the scanner add it by hand.
 - Screenshots live in `guide/*.webp` (540px, ~20 KB each, shipped with the app). `npm run guide:shots` rebuilds them
   from the real app with a demo shop (needs Playwright + Chromium: `npm i --no-save playwright`).
+- `guide/hw-*.webp` are drawings (`npm run guide:art`, `scripts/guide-art.mjs`). A topic's `pics: [[step, image]]` puts an
+  image under that step. `site/devices/index.html` is generated from the same topics: `npm run guide:site` (tested).
 - Public guide for customers: `site/guide/index.html` (static, plain wording, linked from the download page), live at
   `https://makeflow.tech/apps/cashier/guide/`. Its screenshots are the web app's copies in `../app/guide/`, so nothing is duplicated.
 - A new route must be listed in a topic's `routes`: `tests/guide.test.mjs` fails otherwise, and also checks that
@@ -276,7 +287,7 @@ cashier keeps it up to date; everything goes straight to Raff's own API (`/api/p
 
 - `src/domain/scale.js` — pure: scale label parsing (EAN-13, prefixes like `20-29`, 4/5/6-digit item code, weight in grams
   or price in agorot), quantity from weight or price (price labels: rounded up, the 1–2 agorot difference becomes a line
-  discount so the line equals the label). Settings → «ميزان الباركود» (`shop.settings.scale`, off by default).
+  discount so the line equals the label). Settings → «الميزان» (`shop.settings.scale`, off by default).
   Products carry `scale_code` (PLU, normalized without leading zeros; migration `0005`). `repo.resolveScan()`:
   an exact product/pack barcode always wins, then the scale label. Each label is its own cart line.
 - Quick buttons (products with `is_quick`, usually no barcode): a «زر جديد» tile on the sale screen opens the product

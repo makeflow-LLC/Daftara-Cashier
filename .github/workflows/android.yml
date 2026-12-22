@@ -142,6 +142,7 @@ jobs:
   smoke-test:
     needs: [meta, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -164,7 +165,9 @@ jobs:
         with:
           retention-days: 7
           name: emulator-screenshot
-          path: screenshot.png
+          path: |
+            screenshot.png
+            customer-display.png
 
   # نسخة تجريبية للجوال: رابط ثابت لآخر بناء ناجح
   #   https://github.com/<repo>/releases/download/preview/daftara-cashier.apk
@@ -356,8 +359,10 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/?v=${{ github.run_number }}")
           admin=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/admin/?v=${{ github.run_number }}")
           web=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/app/?v=${{ github.run_number }}")
-          echo "download page: $code, code page: $admin, web app: $web"
-          [ "$code" = 200 ] && [ "$admin" = 200 ] && [ "$web" = 200 ] || { echo "::error::makeflow.tech/apps/cashier/ is not live ($code / $admin / $web)"; exit 1; }
+          devs=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/devices/?v=${{ github.run_number }}")
+          pic=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/app/guide/hw-setup.webp?v=${{ github.run_number }}")
+          echo "download page: $code, code page: $admin, web app: $web, devices guide: $devs, its images: $pic"
+          [ "$code" = 200 ] && [ "$admin" = 200 ] && [ "$web" = 200 ] && [ "$devs" = 200 ] && [ "$pic" = 200 ] || { echo "::error::makeflow.tech/apps/cashier/ is not live ($code / $admin / $web / $devs / $pic)"; exit 1; }
           ai=$(curl -s "https://makeflow.tech/apps/cashier/ai/?v=${{ github.run_number }}" || true)
           echo "ask daftara proxy: $ai"
           cfgpub=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/ai/config.php")

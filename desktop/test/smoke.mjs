@@ -68,7 +68,7 @@ try {
   if (!cart.includes('Sugar')) fail('USB barcode scan did not add the product');
   else console.log('USB scan added the product to the cart');
 
-  if (process.platform === 'win32') await drawer(win);
+  if (process.platform === 'win32') await hardware(win);
 
   await win.screenshot({ path: 'desktop-screenshot.png' });
   if (errors.length) fail('page errors: ' + errors.join(' | '));
@@ -78,8 +78,8 @@ try {
   await app.close();
 }
 
-// درج النقد: طابعة ويندوز حقيقية على الشبكة المحلية (منفذ 9100 كطابعات الفواتير)، فنقرأ ما يصل الطابعة بالضبط
-async function drawer(win) {
+// أجهزة الكاشير على ويندوز حقيقي: طابعة معرّفة في ويندوز تصل إلى منفذ 9100 محلي (كطابعات الفواتير)، فنقرأ ما يصلها بالضبط
+async function hardware(win) {
   let got = Buffer.alloc(0);
   const server = net.createServer((c) => { c.on('data', (d) => { got = Buffer.concat([got, d]); }); c.on('error', () => {}); });
   await new Promise((r) => server.listen(9100, '127.0.0.1', r));
@@ -88,43 +88,70 @@ async function drawer(win) {
   const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'; " + cmd], { encoding: 'utf8' });
   ps(`Add-PrinterDriver -Name 'Generic / Text Only'; Add-PrinterPort -Name 'drawer-test' -PrinterHostAddress '127.0.0.1' -PortNumber 9100; Add-Printer -Name ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(name).toString('base64')}'))) -DriverName 'Generic / Text Only' -PortName 'drawer-test'`);
   const kick = Buffer.from([0x1b, 0x70, 0, 0x19, 0xfa, 0x1b, 0x70, 1, 0x19, 0xfa]);
-  const arrived = async () => {
-    for (let i = 0; i < 80 && got.length < kick.length; i++) await new Promise((r) => setTimeout(r, 250));
-    await new Promise((r) => setTimeout(r, 500)); // لا يصل أمر ثانٍ زائد
+  const cut = Buffer.from([0x1d, 0x56, 0x42, 0]);
+  // ينتظر حتى يصل min بايت ثم يهدأ الوصول ثانية (لا يصل أمر ثانٍ زائد)
+  const arrived = async (min) => {
+    for (let i = 0; i < 80 && got.length < min; i++) await new Promise((r) => setTimeout(r, 250));
+    for (let n = -1; n !== got.length;) { n = got.length; await new Promise((r) => setTimeout(r, 1000)); }
     const b = got;
     got = Buffer.alloc(0);
     return b;
   };
-  const missing = await win.evaluate(() => window.cashierDesktop.openDrawer('no such printer'));
-  if (missing.ok || missing.code !== 'NO_PRINTER') fail('drawer: an unknown printer was accepted');
+  const isReceipt = (b) => b.subarray(0, 5).equals(Buffer.from([0x1b, 0x40, 0x1d, 0x76, 0x30])) && b.subarray(-4).equals(cut);
+  const send = (target, data) => win.evaluate(([t, d]) => window.cashierDesktop.send(t, d), [target, data.toString('base64')]);
+
+  const missing = await send({ kind: 'win', name: 'no such printer' }, kick);
+  if (missing.ok || missing.code !== 'NO_PRINTER') fail('an unknown printer was accepted');
   // الأمر مباشرة، ومعه سبب الفشل كاملًا إن فشل
   const t0 = Date.now();
-  const direct = await win.evaluate((n) => window.cashierDesktop.openDrawer(n), name);
+  const direct = await send({ kind: 'win', name }, kick);
   console.log('drawer: first open', JSON.stringify(direct), Date.now() - t0, 'ms');
-  if (!direct.ok || !(await arrived()).equals(kick)) {
-    const { ARGS } = createRequire(import.meta.url)('../drawer.js');
-    const r = spawnSync('powershell.exe', ARGS, { input: Buffer.from(name).toString('base64') + '\n', encoding: 'utf8', timeout: 30000 });
-    console.log('drawer helper:', r.status, r.stdout, r.stderr);
+  if (!direct.ok || !(await arrived(kick.length)).equals(kick)) {
+    const { ARGS, line } = createRequire(import.meta.url)('../spooler.js');
+    const r = spawnSync('powershell.exe', ARGS, { input: line(name, kick) + '\n', encoding: 'utf8', timeout: 30000 });
+    console.log('spooler helper:', r.status, r.stdout, r.stderr);
     console.log(ps("Get-Printer | Format-Table Name,PortName,PrinterStatus | Out-String -Width 200; Get-Printer | Get-PrintJob | Format-List | Out-String"));
-    fail('drawer: the command did not reach the printer');
+    fail('the command did not reach the printer');
     return;
   }
-  // من الإعدادات كما يفعل صاحب المحل
+  // صورة كبيرة بكل قيم البايت: تصل كما هي (لا ترجمة ولا قص)
+  const big = Buffer.from(Array.from({ length: 200000 }, (_, i) => (i * 7 + (i >> 8)) & 255));
+  const sentBig = await send({ kind: 'win', name }, big);
+  const gotBig = await arrived(big.length);
+  if (!sentBig.ok || !gotBig.equals(big)) fail(`raw printing changed the data: ${gotBig.length} of ${big.length} bytes`); else console.log('raw printing: 200000 bytes arrived unchanged');
+
+  // من الإعدادات كما يفعل صاحب المحل: الطابعة مباشرة بلا نافذة، ثم الدرج عليها
   await win.evaluate(() => { location.hash = '#/settings/printer'; });
-  await win.getByText('افتح الدرج مع البيع النقدي').click();
+  await win.getByText('معرّفة في ويندوز').click();
   await win.getByText(name, { exact: true }).click();
+  await win.getByText('80 ملم').click();
+  await win.getByText('اطبع ورقة تجربة').click();
+  let sent = await arrived(1000);
+  if (!isReceipt(sent) || sent[6] !== 72) fail(`test page: ${sent.length} bytes, starts ${sent.subarray(0, 12).toString('hex')}`); else console.log('test page printed without a dialog:', sent.length, 'bytes');
+  await win.getByText('افتح الدرج مع البيع النقدي').click();
   await win.getByText('جرّب الدرج', { exact: true }).click();
-  let sent = await arrived();
-  if (!sent.equals(kick)) { fail('drawer test button sent ' + (sent.toString('hex') || 'nothing')); return; }
+  sent = await arrived(kick.length);
+  if (!sent.equals(kick)) { fail('drawer test button sent ' + (sent.toString('hex').slice(0, 80) || 'nothing')); return; }
   console.log('drawer test button: the open command reached the printer');
-  // بيع نقدي من شاشة البيع: الصنف في السلة من اختبار القارئ
+  await win.getByText('اطبع كل فاتورة بيع تلقائيًا').click();
+  // بيع نقدي من شاشة البيع: الصنف في السلة من اختبار القارئ. الدرج أولًا ثم الفاتورة
   await win.evaluate(() => { location.hash = '#/sale'; });
   await win.waitForSelector('input[type=search]', { state: 'visible' });
   await win.waitForTimeout(800);
   await win.keyboard.press('F10');
   await win.locator('.pay-method.pay-cash').click();
-  sent = await arrived();
-  if (!sent.equals(kick)) fail('cash sale sent to the drawer: ' + (sent.toString('hex') || 'nothing')); else console.log('cash sale opened the drawer');
+  sent = await arrived(kick.length + 1000);
+  if (!sent.subarray(0, kick.length).equals(kick) || !isReceipt(sent.subarray(kick.length))) fail(`cash sale sent ${sent.length} bytes, starts ${sent.subarray(0, 24).toString('hex')}`); else console.log('cash sale opened the drawer and printed the receipt');
+
+  // المنافذ وشاشة الزبون: خادم البناء بلا ميزان ولا شاشة ثانية، فنتأكد أن الطلبات تُجاب ولا تُسقط البرنامج
+  const ports = await win.evaluate(() => window.cashierDesktop.ports());
+  if (!ports.ok) fail('serial ports: ' + ports.code); else console.log('serial ports:', JSON.stringify(ports.value));
+  const none = await send({ kind: 'com', path: 'COM99' }, kick);
+  if (none.ok) fail('COM99 does not exist but accepted data');
+  const screens = await win.evaluate(async () => ({ ...(await window.cashierDesktop.displayInfo()), shown: await window.cashierDesktop.displayShow(), extend: await window.cashierDesktop.displayExtend() }));
+  console.log('screens:', JSON.stringify(screens));
+  if (screens.count === 1 && screens.shown) fail('customer display opened on the only screen');
+  await win.evaluate(() => window.cashierDesktop.displayHide());
 }
 
 async function packaged() {
@@ -137,6 +164,10 @@ async function packaged() {
   const dbg = run(['--remote-debugging-port=9333']);
   const code = await new Promise((r) => { dbg.on('exit', (c) => r(c)); setTimeout(() => r('still running'), 15000); });
   if (code === 'still running') { dbg.kill(); fail('installed app accepted --remote-debugging-port'); } else console.log('debug switch refused, exit code', code);
+  // مكتبة المنافذ (الميزان) تُحمَّل داخل النسخة المثبّتة: ملفها خارج app.asar
+  const check = run(['--check-devices']);
+  const devices = await new Promise((r) => { check.on('exit', (c) => r(c)); setTimeout(() => r('still running'), 20000); });
+  if (devices !== 0) { check.kill(); fail('installed app cannot load the serial port library: ' + devices); } else console.log('serial port library loads in the installed app');
   // تشغيل عادي: يفتح قاعدة بياناته خلال 40 ثانية ويبقى يعمل
   const p = run([]);
   let exited = null;

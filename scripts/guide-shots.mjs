@@ -26,6 +26,24 @@ const manualDraft = async () => {
   const { app } = await import('/src/core/app.js');
   await app.sales.saveCurrent({ lines: [], discount: null });
 };
+// برنامج ويندوز بأجهزة موصولة: طابعة 80 ملم ودرج، شاشتان، ميزان يقرأ 1.35 كغ، وطابعة ملصقات
+const posDesk = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { devices } = await import('/src/core/devices.js');
+  const ok = async () => ({ ok: true });
+  app.info.os = 'win32';
+  window.cashierDesktop = {
+    printers: async () => [{ name: 'XP-80C', label: 'XP-80C' }, { name: 'XP-365B', label: 'XP-365B (ملصقات)' }], send: ok, warm: ok,
+    ports: async () => ({ ok: true, value: [{ path: 'COM3', label: 'USB Serial Port (COM3)' }] }), scanNet: async () => ({ ok: true, value: [] }),
+    scaleStart: async (o, onText) => { window.stubScale = setInterval(() => onText('ST,GS,+  1.350kg\r\n'), 200); return { ok: true }; }, scaleStop: async () => { clearInterval(window.stubScale); },
+    displayInfo: async () => ({ count: 2 }), displayShow: async () => true, displayHide: ok, displayExtend: ok, kiosk: async () => ({ startup: true, full: true }), setKiosk: async (p) => p,
+  };
+  await app.meta.set('printer', { target: { kind: 'win', name: 'XP-80C' }, paper: 80, auto: true, drawer: true });
+  await app.meta.set('scanner:ok', true);
+  await devices.save('display', { on: true });
+  await devices.save('scale', { on: true, path: 'COM3', baud: 9600 });
+  await devices.save('labels', { target: { kind: 'win', name: 'XP-365B' }, size: '40x30' });
+};
 const proTools = async () => { const { app } = await import('/src/core/app.js'); await app.meta.set('acc:advanced', true); };
 const taxOn = async () => { const { app } = await import('/src/core/app.js'); await app.updateShopSettings({ tax: { enabled: true, rate: 1600, inclusive: true, number: '562481357' } }); };
 const directOn = async () => {
@@ -97,8 +115,7 @@ const SHOTS = [
   { name: 'reports', path: '/reports' }, { name: 'daily', path: '/reports/daily', wait: 1500 },
   { name: 'staff', path: '/settings/staff' }, { name: 'chat', path: '/chat' }, { name: 'subscribe', path: '/subscribe', before: payOn },
   { name: 'settings', path: '/settings' }, { name: 'shop', path: '/settings/shop' }, { name: 'features', path: '/settings/features' },
-  { name: 'currencies', path: '/settings/currencies' }, { name: 'payments', path: '/settings/payments' }, { name: 'printer', path: '/settings/printer' },
-  { name: 'scale', path: '/settings/scale' }, { name: 'appearance', path: '/settings/appearance' }, { name: 'about', path: '/settings/about' },
+  { name: 'currencies', path: '/settings/currencies' }, { name: 'payments', path: '/settings/payments' },   { name: 'appearance', path: '/settings/appearance' }, { name: 'about', path: '/settings/about' },
   { name: 'help-sheet', path: '/customers', steps: [{ click: '.topbar .help-btn' }] },
   { name: 'accounting', path: '/accounting', before: proTools },
   { name: 'boxes', path: '/accounting/boxes' }, { name: 'box-transfer', path: '/accounting/boxes', steps: [{ click: '.big-btn.pay' }] },
@@ -116,6 +133,11 @@ const SHOTS = [
   { name: 'order', path: '/orders', before: ordersOn, steps: [{ text: 'أم علي' }] },
   { name: 'closing-new', path: '/accounting/closing', before: closingData, steps: [{ text: 'أقفل سنة مالية' }] },
   { name: 'closing', path: '/accounting/closing', before: closingOn },
+  // أجهزة الكاشير: آخر الصور، لأن posDesk يحوّل الصفحة إلى برنامج ويندوز بأجهزة وهمية
+  { name: 'devices', path: '/settings/devices', before: posDesk }, { name: 'printer', path: '/settings/printer', before: posDesk },
+  { name: 'scanner', path: '/settings/scanner', before: posDesk, steps: [{ type: '6291003000010' }, { press: 'Enter' }] },
+  { name: 'display', path: '/settings/display', before: posDesk, wait: 1200 }, { name: 'scale', path: '/settings/scale', before: posDesk, wait: 1000 },
+  { name: 'label-printer', path: '/settings/labels', before: posDesk },
 ];
 const only = process.argv.slice(2);
 const PORT = 8097;

@@ -6,22 +6,24 @@ import { SHOT_CAPTIONS, faqFor } from '../../domain/guide.js';
 import { FAQ } from '../../domain/faq.js';
 import { navigate } from '../../core/router.js';
 
-/** صور الموضوع في إطار جوال. الصورة الناقصة تختفي وحدها. الضغط يكبّرها. */
-function shots(topic) {
-  if (!topic.shots.length) return null;
-  const row = h('div', { class: `g-shots ${topic.shots.length > 1 ? 'many' : ''}`.trim() });
-  for (const name of topic.shots) {
-    const cap = SHOT_CAPTIONS[name] || topic.title;
-    const fig = h('figure', { class: 'g-shot' });
-    const img = h('img', { src: `guide/${name}.webp`, alt: `صورة: ${cap}`, loading: 'lazy', decoding: 'async' });
-    img.addEventListener('error', () => { fig.remove(); if (!row.children.length) row.remove(); });
-    fig.append(
-      h('button', { class: 'g-shot-btn', type: 'button', 'aria-label': `كبّر صورة ${cap}`, onclick: () => fig.classList.toggle('zoom') }, img),
-      h('figcaption', null, cap));
-    row.append(fig);
-  }
-  return row;
+/** صورة: لقطة في إطار جوال، أو رسم توضيحي عريض (hw-). الناقصة تختفي وحدها. الضغط يكبّرها. */
+function shot(name, topic) {
+  const cap = SHOT_CAPTIONS[name] || topic.title;
+  const fig = h('figure', { class: name.startsWith('hw-') ? 'g-shot g-art' : 'g-shot' });
+  const img = h('img', { src: `guide/${name}.webp`, alt: `صورة: ${cap}`, loading: 'lazy', decoding: 'async' });
+  img.addEventListener('error', () => { const row = fig.parentElement; fig.remove(); if (row?.classList.contains('g-shots') && !row.children.length) row.remove(); });
+  fig.append(
+    h('button', { class: 'g-shot-btn', type: 'button', 'aria-label': `كبّر صورة ${cap}`, onclick: () => fig.classList.toggle('zoom') }, img),
+    h('figcaption', null, cap));
+  return fig;
 }
+
+/** صور الموضوع أعلى الصفحة. */
+const shots = (topic) => topic.shots.length ? h('div', { class: `g-shots ${topic.shots.length > 1 ? 'many' : ''}`.trim() }, ...topic.shots.map((n) => shot(n, topic))) : null;
+
+/** خطوة، وتحتها صورتها إن وُجدت (topic.pics). */
+const step = (topic, s, i) => h('li', null, h('span', { class: 'g-n num' }, String(i + 1)),
+  h('div', { class: 'g-step' }, s, ...(topic.pics || []).filter(([n]) => n === i + 1).map(([, name]) => shot(name, topic))));
 
 /** سؤال شائع يُفتح جوابه في مكانه. */
 export function faqItem(it, { open = false, onToggle = null } = {}) {
@@ -48,7 +50,7 @@ export function topicContent(topic) {
     h('div', { class: 'g-why' }, h('div', { class: 'g-label' }, icon('info', 18), 'لماذا هذه الصفحة؟'), h('p', null, topic.why)),
     shots(topic),
     h('h3', { class: 'g-h' }, icon('check', 18), 'كيف أستعملها؟'),
-    h('ol', { class: 'g-steps' }, ...topic.steps.map((s, i) => h('li', null, h('span', { class: 'g-n num' }, String(i + 1)), h('span', null, s)))),
+    h('ol', { class: 'g-steps' }, ...topic.steps.map((s, i) => step(topic, s, i))),
     topic.tips.length ? h('div', { class: 'g-tips' }, h('div', { class: 'g-label' }, icon('bulb', 18), 'نصائح'),
       h('ul', null, ...topic.tips.map((t) => h('li', null, t)))) : null,
     related.length ? h('div', null, h('h3', { class: 'g-h' }, icon('help', 18), 'أسئلة شائعة عن هذه الصفحة'),

@@ -54,6 +54,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <!-- طابعة على سلك USB (أجهزة الكاشير والأجهزة اللوحية): أندرويد يسأل عن الإذن أول مرة -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- إرسال الفاتورة إلى واتساب (العادي أو للأعمال) مباشرة -->
     <queries>
         <package android:name="com.whatsapp" />

@@ -16,6 +16,7 @@ import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { exportBackup, checkBackup, restoreBackup } from '../../core/backup.js';
 import { sendFile } from '../invoices/share.js';
+import { labelPrinter } from '../../core/labels.js';
 import { openExport, protectionCard } from './export.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
@@ -213,6 +214,8 @@ function drawLabelPage(labels) {
 export async function renderLabels(el) {
   const body = h('div');
   let onlyInternal = true;
+  let toPrinter = false; // طابعة ملصقات مضبوطة على هذا الجهاز
+  labelPrinter.ready().then((ok) => { toPrinter = ok; if (rows.length) load(); });
   let rows = [];
   el.append(header('ملصقات الباركود', { back: true }), h('div', { class: 'page product-form' }, body));
 
@@ -245,11 +248,21 @@ export async function renderLabels(el) {
           h('span', { class: 'stepper-val num' }, String(r.copies)),
           h('button', { type: 'button', 'aria-label': 'زيادة', onclick: () => { r.copies += 1; r.on = true; paint(none); } }, icon('plus', 18))))))
         : emptyState('scan', 'لا ملصقات هنا', onlyInternal ? 'لا أصناف بباركود داخلي بعد. ولّد باركودًا للأصناف بلا باركود، أو اختر «كل الأصناف».' : 'لا أصناف بباركود قابل للطباعة.'),
-      total ? h('div', { class: 'sticky-save' }, button(`ملف PDF — ${total} ملصق (${Math.ceil(total / 24)} صفحة)`, { block: true, size: 'lg', icon: 'receipt', onclick: () => make(chosen) })) : null);
+      toPrinter ? null : row({ icon: 'printer', title: 'عندك طابعة ملصقات؟', sub: 'اضبطها فتطبع مباشرة على الرول بدل ورق A4', onclick: () => navigate('/settings/labels') }),
+      total ? h('div', { class: 'sticky-save' },
+        toPrinter ? button(`اطبع ${total} ملصق`, { block: true, size: 'lg', icon: 'printer', onclick: () => send(chosen) }) : null,
+        button(`ملف PDF — ${total} ملصق (${Math.ceil(total / 24)} صفحة)`, { block: true, size: toPrinter ? '' : 'lg', kind: toPrinter ? 'outline' : 'primary', icon: 'receipt', onclick: () => make(chosen) })) : null);
+  }
+  const items = (chosen) => chosen.map((r) => ({ name: r.p.name, barcode: r.p.barcode, price: formatMoney(r.p.sell_price, r.p.currency || cur()), copies: r.copies }));
+  let sending = false;
+  async function send(chosen) {
+    if (sending) return;
+    sending = true;
+    try { await labelPrinter.print(items(chosen)); feedback.ok(); toast('أُرسلت الملصقات إلى الطابعة', { kind: 'ok' }); } catch (e) { feedback.error(); toast(e.message || 'تعذّرت الطباعة', { kind: 'error', ms: 5000 }); } finally { sending = false; }
   }
   async function make(chosen) {
     try {
-      const pages = labelPages(chosen.map((r) => ({ name: r.p.name, barcode: r.p.barcode, price: formatMoney(r.p.sell_price, r.p.currency || cur()), copies: r.copies })));
+      const pages = labelPages(items(chosen));
       const out = [];
       for (const pg of pages) {
         const canvas = drawLabelPage(pg);
