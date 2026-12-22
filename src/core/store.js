@@ -1,7 +1,7 @@
 // طبقة الكتابة الوحيدة: كل حفظ يمر من هنا، فيحصل تلقائيًا على
 //   shop_id و created_at و updated_at، وقيد في outbox للرفع، وتحديث مخزون الصنف إن كانت حركة،
 //   وإشعار للواجهة (change) — كل ذلك في معاملة واحدة: إما كله أو لا شيء.
-import { TABLE, SYNCED, blank } from '../sync/tables.js';
+import { TABLE, SYNCED, MERGED, blank } from '../sync/tables.js';
 import { applyMovement, foldProduct, PURCHASE_VOID } from '../domain/stock.js';
 import { uuid } from './ids.js';
 import { touchesLocked, lockedError } from '../domain/closing.js';
@@ -10,11 +10,14 @@ import { touchesLocked, lockedError } from '../domain/closing.js';
 export function createStore({ db, clock, getContext, emit = () => {}, guard = () => {}, lock = () => null }) {
   const TX_TABLES = [...SYNCED, 'outbox', 'stock', 'wh_stock', 'meta', 'files'];
 
-  async function enqueue(table, id) {
+  /**
+   * before: السجل قبل هذا التعديل. يبقى مع أول تعديل لم يُرفع (base) فتعرف المزامنة ما تغيّر هنا وما تغيّر على جهاز آخر.
+   */
+  async function enqueue(table, id, before = null) {
     const key = `${table}:${id}`;
     const old = await db.outbox.where('key').equals(key).first();
     if (old) await db.outbox.delete(old.seq);
-    await db.outbox.add({ key, table, id, rev: (old?.rev || 0) + 1, tries: 0 });
+    await db.outbox.add({ key, table, id, rev: (old?.rev || 0) + 1, tries: 0, ...(MERGED.has(table) ? { base: (old ? old.base : before) || null, full: !!old?.full } : {}) });
   }
 
   function writer(changed) {
@@ -45,7 +48,7 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
         });
         checkLock(table, full, existing);
         await db.table(table).put(full);
-        await enqueue(table, id);
+        await enqueue(table, id, existing);
         changed.add(table);
         return full;
       },

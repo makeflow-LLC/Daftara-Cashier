@@ -8,7 +8,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
-import { STATE_LABEL, closingText } from '../../domain/cash.js';
+import { STATE_LABEL, closingText, cashInParts } from '../../domain/cash.js';
 import { dateTimeText } from '../../domain/invoice.js';
 import { whatsappLink } from '../../domain/ledger.js';
 import { app } from '../../core/app.js';
@@ -43,7 +43,9 @@ export function renderCash(el) {
         h('div', { class: 'hero-mini-label' }, s.virtual ? ['محسوب منذ ', num(dateTimeText(s.since))] : ['منذ فتح الصندوق ', num(dateTimeText(s.since))]),
         s.doubleOpen ? h('div', { class: 'hero-mini-label' }, 'فُتح الصندوق من أكثر من جهاز — الحساب من آخر فتح') : null),
       h('div', { class: 'card' },
-        kv('نقد أول اليوم', money(s.opening)), kv('دخل نقدًا (بيع ودفعات زبائن)', money(s.cashIn)), kv('خرج نقدًا (مشتريات، دفعات للتجار، مرتجع)', money(s.cashOut)),
+        kv('نقد أول اليوم', money(s.opening)), kv('دخل نقدًا (بيع ودفعات زبائن)', money(s.cashIn)),
+        ...cashInParts(s).map(([label, v]) => kv(`— ${label}`, money(v), 'muted')),
+        kv('خرج نقدًا (مشتريات، دفعات للتجار، مرتجع)', money(s.cashOut)),
         s.cancelled ? kv('أُلغي أو صُحّح (غير محسوب في الدخل والخرج)', money(s.cancelled), 'muted') : null,
         s.expenses ? kv('مصاريف من الدرج', money(s.expenses)) : null,
         s.extraIn ? kv('سندات قبض وتحويلات إلى الدرج', money(s.extraIn)) : null,

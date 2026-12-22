@@ -493,14 +493,18 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     },
 
     // ---------- الجرد ----------
-    /** counted: [{ product_id, name, recorded, actual, unit_cost }] — ينشئ حركات تسوية بالفروق ويحفظ سجل الجرد. */
+    /**
+     * counted: [{ product_id, name, recorded, actual, unit_cost, at }] — ينشئ حركات تسوية بالفروق ويحفظ سجل الجرد.
+     * at: وقت العدّ. ما بيع أو دخل بعده ليس فرقًا: عُدّ 9 ثم بيع 3 ← الموجود 6 لا 9.
+     */
     async applyCount(counted) {
-      // الفرق يُحسب من المخزون وقت الاعتماد (قد يكون بِيع شيء أثناء الجرد)
+      // المسجّل وقت العدّ = الموجود الآن − حركاته بعد العدّ (ويشمل ما بيع قبله ووصل من جهاز آخر بعده)
       const fresh = [];
       for (const c of counted) {
         const s = await db.stock.get(c.product_id);
+        const after = c.at ? sum((await db.movements.where('product_id').equals(c.product_id).toArray()).filter((m) => !m.branch_id && m.created_at > c.at), (m) => m.qty) : 0;
         // متوسط صفر (بِيع قبل أن يُسجَّل له مخزون): تكلفة البطاقة، فلا تُقيَّد الزيادة بلا قيمة
-        fresh.push({ ...c, recorded: s ? s.qty : 0, ...costFields(knownFine(s, { cost_price: c.unit_cost, cost_milli: c.cost_milli })) });
+        fresh.push({ ...c, recorded: (s ? s.qty : 0) - after, ...costFields(knownFine(s, { cost_price: c.unit_cost, cost_milli: c.cost_milli })) });
       }
       const sm = countSummary(fresh);
       return store.write(async (w) => {

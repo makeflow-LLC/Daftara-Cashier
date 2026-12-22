@@ -4,10 +4,10 @@
 //   رفع: أقدم ما في outbox أولًا، مجمّعًا حسب الجدول (الآباء قبل الأبناء)، دفعات صغيرة.
 //        خطأ شبكة → نتوقف ونعيد لاحقًا. خطأ في سجل بعينه → نعزله (dead) ونكمل الباقي.
 //   سحب: سؤال واحد «ما آخر رقم لكل جدول؟» (cashier_shop_heads)، ثم نسحب الجداول التي تغيّرت فقط.
-//        آخر تعديل يفوز للأصناف والزبائن…، والإضافة فقط للحركات والدفعات.
-import { TABLES, TABLE, toRemote } from './tables.js';
+//        آخر تعديل يفوز للزبائن…، والأصناف تُدمج حقلًا حقلًا، والإضافة فقط للحركات والدفعات.
+import { TABLES, TABLE, MERGED, LATE_COLUMNS, toRemote } from './tables.js';
 import { HttpError } from './supabase.js';
-import { remoteWins, normalizeTimestamps, merge3, sameValue } from '../domain/merge.js';
+import { remoteWins, normalizeTimestamps, merge3, mergeRow, sameValue } from '../domain/merge.js';
 import { parseInvoiceNumber } from '../domain/numbering.js';
 import { foldByLocation } from '../domain/stock.js';
 
@@ -168,6 +168,58 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     return true;
   }
 
+  /**
+   * صنف عُدّل هنا ولم يُرفع: قبل رفعه نقرأ نسخة الخادم وندمج. بلا هذا يرفع الجهاز السجل كاملًا بسعره القديم
+   * (شراء غيّر التكلفة وحدها) فيمحو سعرًا جديدًا كتبه جهاز آخر. ما لا base له (صنف جديد) يُرفع كما هو.
+   */
+  const MERGE_BATCH = 100;
+  async function mergePending(t, entries) {
+    const ids = entries.filter((e) => e.base).map((e) => e.id);
+    let changed = false;
+    for (let i = 0; i < ids.length; i += MERGE_BATCH) {
+      const part = ids.slice(i, i + MERGE_BATCH);
+      const rows = await api.rest.select(t.remote, { select: '*', shop_id: `eq.${getContext().shopId}`, id: `in.(${part.join(',')})`, limit: part.length });
+      await db.transaction('rw', db.table(t.name), db.outbox, async () => {
+        for (const r of rows || []) if (await foldRow(t, normalizeTimestamps(r)) === 'changed') changed = true;
+      });
+    }
+    if (changed) emit({ tables: [t.name], source: 'remote' });
+  }
+
+  /**
+   * داخل معاملة: يدمج نسخة الخادم في سجل معدَّل هنا ولم يُرفع. يرجع null إن لا تعديل ينتظر أو لا base له،
+   * و'changed' إن تغيّر ما على الجهاز، وإلا 'same'.
+   */
+  async function foldRow(t, remote) {
+    const pending = await db.outbox.where('key').equals(`${t.name}:${remote.id}`).first();
+    const local = pending && pending.base ? await db.table(t.name).get(remote.id) : null;
+    if (!local) return null;
+    const theirs = { ...remote };
+    // سجل رُفع ناقصًا إلى خادم أقدم (resendStripped): الفارغ هناك في عمود جديد «لم يصل» لا «مُسح»
+    if (pending.full) for (const c of LATE_COLUMNS[t.name]) if (sameValue(theirs[c], t.columns[c])) delete theirs[c];
+    const cols = Object.keys(t.columns);
+    const out = mergeRow(pending.base, local, theirs, cols);
+    const changed = cols.some((c) => !sameValue(out[c], local[c]));
+    // عمود غائب عن الخادم كعمود فارغ: إن كانت له قيمة هنا فما زالت تنتظر الرفع
+    const there = (c) => (c in remote ? remote[c] : t.columns[c]);
+    if (cols.every((c) => c === 'updated_at' || c === 'created_at' || sameValue(out[c], there(c)))) {
+      // لم يبق ما يُرفع: نسخة الخادم فيها كل ما هنا
+      await db.table(t.name).put({ ...out, updated_at: remote.updated_at });
+      await db.outbox.delete(pending.seq);
+    } else {
+      const at = Math.max(Date.parse(local.updated_at) || 0, (Date.parse(remote.updated_at) || 0) + 1);
+      await db.table(t.name).put({ ...out, updated_at: new Date(at).toISOString() });
+      await db.outbox.update(pending.seq, { base: theirs });
+    }
+    return changed ? 'changed' : 'same';
+  }
+
+  /** سجل عُدّل ثانية ونحن نرفعه: ما رُفع الآن هو أصل التعديل الجديد. */
+  async function rebase(name, sent) {
+    const rows = new Map(sent.map(([e, r]) => [e.key, r]));
+    for (const e of await db.outbox.where('key').anyOf([...rows.keys()]).toArray()) await db.outbox.update(e.seq, { base: strip(name, rows.get(e.key)) });
+  }
+
   async function push() {
     let pushed = 0;
     skipTables = new Set();
@@ -233,7 +285,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
         // (وأحدث من وقته الحالي ولو كانت ساعة جهاز آخر متقدمة، وإلا رفضها الخادم كتعديل أقدم)
         const at = new Date(Math.max(Date.parse(now()), (Date.parse(row.updated_at) || 0) + 1)).toISOString();
         await db.table(t.name).put({ ...row, updated_at: at });
-        await db.outbox.add({ key: `${t.name}:${id}`, table: t.name, id, rev: 1, tries: 0 });
+        await db.outbox.add({ key: `${t.name}:${id}`, table: t.name, id, rev: 1, tries: 0, ...(MERGED.has(t.name) ? { base: row, full: true } : {}) });
         n++;
       }
     }
@@ -244,6 +296,11 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     const t = TABLE[name];
     if (!t) { await db.outbox.bulkDelete(entries.map((e) => e.seq)); return 0; }
     if (name === 'shops') for (const e of entries) await mergeShop(e.id);
+    if (MERGED.has(name)) {
+      await mergePending(t, entries);
+      entries = (await db.outbox.bulkGet(entries.map((e) => e.seq))).filter(Boolean); // ما دُمج ولم يبق فيه جديد خرج
+      if (!entries.length) return 0;
+    }
     const rows = await db.table(name).bulkGet(entries.map((e) => e.id));
     const live = [];
     const gone = [];
@@ -256,6 +313,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
       try {
         await api.rest.upsert(t.remote, live.map(([, r]) => strip(name, r)), opts);
         await db.outbox.bulkDelete(live.map(([e]) => e.seq));
+        if (MERGED.has(name)) await rebase(name, live);
         if (t.mode === 'lww') await rememberStripped(name, t, live);
         if (name === 'shops') await meta.set('base:shops', shopBase(live[live.length - 1][1]));
         return live.length;
@@ -279,6 +337,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
       try {
         await api.rest.upsert(t.remote, [strip(name, r)], opts);
         await db.outbox.delete(e.seq);
+        if (MERGED.has(name)) await rebase(name, [[e, r]]);
         ok++;
       } catch (one) {
         if (!(one instanceof HttpError) || one.transient || one.status === 401) throw one;
@@ -364,6 +423,9 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
         const local = locals[i];
         if (t.mode === 'append') {
           if (local) continue;
+        } else if (MERGED.has(t.name) && await foldRow(t, row)) {
+          n++; // معدَّل هنا ولم يُرفع: يُدمج ولا يُستبدل
+          continue;
         } else if (!remoteWins(local, row)) {
           continue;
         } else if (local) {

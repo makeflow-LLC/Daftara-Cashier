@@ -57,8 +57,10 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
       // والسندات والتحويلات بين الصناديق والشيكات التي صُرفت في الدرج
       const boxes = shopBoxes(getSettings());
       const extra = drawerExtras({ vouchers, cheques }, makeChart({ methods, boxes }), cur.since);
+      const invoiceIds = [...new Set(payments.filter((p) => p.method_kind === 'cash' && p.direction === 'in' && p.invoice_id).map((p) => p.invoice_id))];
+      const purchases = new Set((await db.invoices.bulkGet(invoiceIds)).filter((i) => i && i.type.startsWith('purchase')).map((i) => i.id));
       const names = new Map([...methods.map((m) => [m.id, m.name]), ...boxes.map((b) => [b.id, b.name])]);
-      return { ...cur, ...sessionSummary({ opening: cur.opening, payments, methodNames: names, expenses: drawerExpenses(expenses, cashIds, cur.since), extraIn: extra.in, extraOut: extra.out, baseCurrency: getCurrency(), reverses: await reversedBy(payments) }) };
+      return { ...cur, ...sessionSummary({ opening: cur.opening, payments, methodNames: names, expenses: drawerExpenses(expenses, cashIds, cur.since), extraIn: extra.in, extraOut: extra.out, baseCurrency: getCurrency(), reverses: await reversedBy(payments), purchases }) };
     },
     async open(openingCash) {
       if (!Number.isSafeInteger(openingCash) || openingCash < 0) throw new Error('اكتب المبلغ الموجود في الدرج');

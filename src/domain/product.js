@@ -198,6 +198,35 @@ export function packToPiece({ count, sell, cost = 0, qty = 0 }) {
   };
 }
 
+/**
+ * تعديل صنف مفتوح بسعر عبوته: سعر القطعة وسعر جملتها بعد الحفظ (نقي).
+ * الصنف كما فُتح: pack عبوته، piece سعر القطعة، wholesale سعر جملتها. وما في الخانات الآن: count، sell سعر العبوة،
+ * own سعر القطعة المنفردة (null = فارغة: يُحسب من العبوة)، whole سعر جملة العبوة.
+ * سعر القطعة الخاص لا يُعاد حسابه من سعر العبوة: كان حفظ أي تعديل (ملاحظة، تصنيف) يغيّر 4.00 إلى 3.33.
+ */
+export function editedPack({ pack, wholesale = null, count, sell, own = null, whole = null }) {
+  const shown = pack ? pack.wholesale_price || (wholesale ? Math.round((wholesale * pack.factor) / 1000) : null) : null;
+  const same = !!pack && pack.factor === count && (whole || null) === shown;
+  return {
+    sell: Number.isSafeInteger(own) ? own : packToPiece({ count, sell }).sell,
+    wholesale: same ? wholesale : whole ? Math.round((whole * 1000) / count) : null,
+  };
+}
+
+/** سعر القطعة إن كان خاصًا (لا سعر العبوة ÷ العدد)، وإلا null. */
+export function ownPiecePrice(sell, pack) {
+  if (!pack || !Number.isSafeInteger(pack.sell_price) || !Number.isSafeInteger(sell)) return null;
+  return packToPiece({ count: pack.factor, sell: pack.sell_price }).sell === sell ? null : sell;
+}
+
+/**
+ * هل بقيت الكمية في بطاقة الصنف كما فُتحت؟ عندها لا تُكتب: ما بيع والبطاقة مفتوحة (هنا أو على جهاز آخر) كان يرجع
+ * إلى المخزون. touched: كتب في خانتها. بطاقة الكرتونة تعرض السالب صفرًا.
+ */
+export function sameStock(qty, opened, touched) {
+  return qty === opened || (!touched && qty === Math.max(0, opened));
+}
+
 /** يضيف العبوة إلى قائمة عبوات الصنف أو يحدّثها إن وُجدت بنفس الاسم (لتُباع بسعرها). barcode: undefined = لا تغيير. */
 export function upsertPack(packs, { name, count, sell, barcode, makeId }) {
   const list = (packs || []).map((p) => ({ ...p }));
