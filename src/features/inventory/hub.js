@@ -188,7 +188,7 @@ export function renderInventory(el, params) {
         e.preventDefault();
         const qty = parseQty(q.value || '1');
         if (!qty || qty <= 0) { feedback.error(); return; }
-        await app.inventory.damage(p.id, qty, note.value.trim() || null);
+        try { await app.inventory.damage(p.id, qty, note.value.trim() || null); } catch (err) { feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error', ms: 5000 }); return; }
         feedback.ok(); close();
         toast(`سُجّل تالف: ${formatQty(qty)} من «${p.name}»`, { kind: 'ok' });
       },

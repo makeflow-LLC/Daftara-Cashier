@@ -6,7 +6,7 @@
 import { formatMoney } from './currency.js';
 import { addDays, daysBetween, dueText } from './dues.js';
 import { dateTimeText } from './invoice.js';
-import { effectiveEntries, balanceOf } from './ledger.js';
+import { effectiveEntries, settlingEntries, statement } from './ledger.js';
 import { sum } from './money.js';
 
 export const PERIODS = Object.freeze({ month: 'شهري', week: 'أسبوعي' });
@@ -89,19 +89,34 @@ export function planPaid(entries, planId) {
  * المدفوع من كل خطة لزبون واحد: plans خططه، entries كل قيوده. يرجع Map(id → paid).
  * الباقي على الخطط الجارية لا يتجاوز دين الزبون الفعلي: إن سدّد دينه بدفعات عامة (أو مرتجع أو خصم) تُعدّ خططه
  * مسدّدة بقدر ذلك — الأقدم خطةً أولًا. فلا تبقى خطة «متأخرة» على زبون لا دين عليه.
+ * وما سُدّد من الخطة لا يعود: دين جديد بعد التسديد ليس من أقساطها، فنمرّ على القيود بترتيبها ونحفظ أقل باقٍ وصلته.
  */
 export function plansPaid(plans, entries) {
   const out = new Map();
-  let room = Math.max(0, balanceOf(effectiveEntries(entries || [])));
-  const ordered = [...plans].sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
-  for (const p of ordered) {
-    const total = sum(p.schedule || [], (s) => s.amount) || p.total || 0;
-    const own = planPaid(entries, p.id);
-    if (p.status !== 'active') { out.set(p.id, own); continue; }
-    const left = Math.min(Math.max(0, total - own), room);
-    room -= left;
-    out.set(p.id, total - left);
+  const rows = statement(settlingEntries(effectiveEntries(entries || [])));
+  const totalOf = (p) => sum(p.schedule || [], (s) => s.amount) || p.total || 0;
+  // الأحدث خطةً أولًا: الباقي من الدين عليها، فتكون الدفعات قد سدّدت الأقدم
+  const live = plans.filter((p) => p.status === 'active').sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const left = new Map(live.map((p) => [p.id, totalOf(p)]));
+  const own = new Map(live.map((p) => [p.id, 0]));
+  const allocate = (balance, at = null) => {
+    let room = Math.max(0, balance);
+    for (const p of live) {
+      if (at !== null && !((p.created_at || '') < at)) continue; // الخطة لم تُنشأ بعد
+      const l = Math.min(left.get(p.id), Math.max(0, totalOf(p) - own.get(p.id)), room);
+      left.set(p.id, l);
+      room -= l;
+    }
+  };
+  let balance = 0;
+  for (const e of rows) {
+    balance = e.balance;
+    if (e.amount >= 0) continue;
+    if (e.plan_id && own.has(e.plan_id)) own.set(e.plan_id, own.get(e.plan_id) - e.amount);
+    if (live.length) allocate(balance, e.created_at);
   }
+  allocate(balance);
+  for (const p of plans) out.set(p.id, p.status === 'active' ? totalOf(p) - left.get(p.id) : planPaid(entries, p.id));
   return out;
 }
 

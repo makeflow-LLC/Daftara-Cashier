@@ -7,12 +7,18 @@
 //        آخر تعديل يفوز للأصناف والزبائن…، والإضافة فقط للحركات والدفعات.
 import { TABLES, TABLE, toRemote } from './tables.js';
 import { HttpError } from './supabase.js';
-import { remoteWins, normalizeTimestamps } from '../domain/merge.js';
+import { remoteWins, normalizeTimestamps, merge3, sameValue } from '../domain/merge.js';
+import { parseInvoiceNumber } from '../domain/numbering.js';
 import { foldByLocation } from '../domain/stock.js';
 
 const PUSH_BATCH = 200;
 const PULL_LIMIT = 500;
 const MAX_TRIES = 5;
+/** خطأ علاجه الدخول بحساب المحل: شاشة المزامنة تعرض زر الدخول (status.login). */
+const needLogin = (message) => Object.assign(new Error(message), { login: true });
+/** أعمدة المحل التي يعدّلها صاحبه (تُدمج بين الأجهزة) */
+const SHOP_COLS = ['name', 'shop_type', 'phone', 'address', 'logo_path', 'base_currency', 'settings'];
+const shopBase = (row) => ({ id: row.id, ...Object.fromEntries(SHOP_COLS.map((c) => [c, row[c]])) });
 
 /**
  * الخادم أقدم من التطبيق (لم يُشغَّل عليه setup.sql الجديد بعد): عمود أو جدول جديد غير موجود عنده.
@@ -81,6 +87,10 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
   async function ensureSession() {
     const s = await api.auth.getSession();
     if (s) return s;
+    // محل مسجّل على الخادم وجلسته ضاعت: مستخدم مجهول جديد ليس عضوًا فيه، فيُرفض كل ما يُرفع ويرجع السحب فارغًا.
+    // نتوقف ويبقى الطابور كما هو حتى يدخل صاحب المحل بحسابه
+    const reg = await meta.get('remote');
+    if (reg && reg.shopId === getContext().shopId) throw needLogin('انتهت جلسة الدخول على هذا الجهاز — ادخل بحساب المحل لتعود المزامنة. ما سجّلته محفوظ على الجهاز');
     return api.auth.signInAnonymously();
   }
 
@@ -123,12 +133,49 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     return out;
   };
 
+  /** هل السجل لهذا المحل؟ (رفض 403 لسجل من محل آخر عيبٌ فيه، ولسجل من محلنا مشكلة عضوية أو جلسة) */
+  async function ownRow(name, id) {
+    const row = TABLE[name] ? await db.table(name).get(id) : null;
+    return !!row && row.shop_id === getContext().shopId;
+  }
+
+  /**
+   * إعدادات المحل كتلة واحدة، فرفعها كما هي يمحو ما أضافه جهاز آخر (موظف، صندوق، عرض). قبل رفعها نقرأ نسخة
+   * الخادم وندمج: base آخر نسخة اتفقنا عليها (meta base:shops). بلا base (أول مرة) يبقى «آخر تعديل يفوز».
+   */
+  async function mergeShop(id) {
+    const base = await meta.get('base:shops');
+    if (!base || base.id !== id) return;
+    const got = await api.rest.select('cashier_shops', { select: '*', shop_id: `eq.${id}`, limit: 1 });
+    if (got && got[0]) await foldShop(normalizeTimestamps(got[0]));
+  }
+  /** يدمج نسخة الخادم في المحل المعدَّل على الجهاز ولم يُرفع بعد. يرجع false إن لم يلزم الدمج (لا base). */
+  async function foldShop(remote) {
+    const base = await meta.get('base:shops');
+    if (!base || base.id !== remote.id) return false;
+    const changed = await db.transaction('rw', db.shops, db.meta, async () => {
+      const local = await db.shops.get(remote.id);
+      if (!local) return false;
+      const out = { ...local };
+      for (const col of SHOP_COLS) if (col in remote) out[col] = merge3(base[col], local[col], remote[col]);
+      await db.meta.put({ key: 'base:shops', value: shopBase(remote) });
+      if (SHOP_COLS.every((c) => sameValue(out[c], local[c])) && Date.parse(local.updated_at) > Date.parse(remote.updated_at)) return false;
+      const at = Math.max(Date.parse(local.updated_at) || 0, (Date.parse(remote.updated_at) || 0) + 1);
+      await db.shops.put({ ...out, updated_at: new Date(at).toISOString() });
+      return true;
+    });
+    if (changed) emit({ tables: ['shops'], source: 'remote' });
+    return true;
+  }
+
   async function push() {
     let pushed = 0;
     skipTables = new Set();
     held = new Set();
-    // سجلات عزلتها نسخة أقدم لأن جلسة الدخول انتهت (HTTP 401 «JWT expired»): الخطأ في الجلسة لا فيها، فتعود إلى الطابور
-    for (const e of await db.outbox.filter((x) => !!x.dead && /HTTP 401\b/.test(String(x.error || ''))).toArray()) {
+    // سجلات عزلتها نسخة أقدم لأن جلسة الدخول انتهت (HTTP 401 «JWT expired») أو لأن الجهاز لم يكن عضوًا في المحل (403):
+    // الخطأ في الجلسة لا فيها، فتعود إلى الطابور
+    for (const e of await db.outbox.filter((x) => !!x.dead && /HTTP 40[13]\b/.test(String(x.error || ''))).toArray()) {
+      if (/HTTP 403\b/.test(e.error) && !(await ownRow(e.table, e.id))) continue;
       await db.outbox.update(e.seq, { dead: false, tries: 0, error: null });
     }
     for (let round = 0; round < 50; round++) {
@@ -196,6 +243,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
   async function pushGroup(name, entries) {
     const t = TABLE[name];
     if (!t) { await db.outbox.bulkDelete(entries.map((e) => e.seq)); return 0; }
+    if (name === 'shops') for (const e of entries) await mergeShop(e.id);
     const rows = await db.table(name).bulkGet(entries.map((e) => e.id));
     const live = [];
     const gone = [];
@@ -209,6 +257,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
         await api.rest.upsert(t.remote, live.map(([, r]) => strip(name, r)), opts);
         await db.outbox.bulkDelete(live.map(([e]) => e.seq));
         if (t.mode === 'lww') await rememberStripped(name, t, live);
+        if (name === 'shops') await meta.set('base:shops', shopBase(live[live.length - 1][1]));
         return live.length;
       } catch (err) {
         if (!(err instanceof HttpError) || err.transient || err.status === 401) throw err; // 401: الجلسة لا السجل
@@ -234,6 +283,9 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
       } catch (one) {
         if (!(one instanceof HttpError) || one.transient || one.status === 401) throw one;
         if (serverBehind(one)) { held.add(e.seq); continue; }
+        // 403 لسجل من محلنا: الجهاز ليس عضوًا فيه الآن (جلسة ضاعت) — نتوقف ولا نعزل سجلات سليمة
+        if (one.status === 403 && r.shop_id === getContext().shopId) throw one;
+        held.add(e.seq); // محاولة واحدة في كل مزامنة، لا خمس في جولات متتالية
         const tries = (e.tries || 0) + 1;
         await db.outbox.update(e.seq, { tries, dead: tries >= MAX_TRIES, error: String(one.message).slice(0, 300) });
       }
@@ -272,8 +324,37 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     return pulled;
   }
 
+  /**
+   * أرقام هذا الجهاز العائدة من الخادم (بعد استعادة نسخة أقدم، أو دخول من جديد): العدّاد لا يبقى خلفها،
+   * وإلا أخذت الفاتورة التالية رقمًا موجودًا.
+   */
+  async function raiseCounters(rows) {
+    const top = new Map();
+    for (const r of rows) {
+      const n = parseInvoiceNumber(r.number);
+      if (n && n.prefix === getContext().prefix) top.set(n.type, Math.max(top.get(n.type) || 0, n.seq));
+    }
+    if (!top.size) return;
+    await db.transaction('rw', db.meta, async () => {
+      for (const [type, seq] of top) if (((await db.meta.get(`seq:${type}`))?.value || 0) < seq) await db.meta.put({ key: `seq:${type}`, value: seq });
+    });
+  }
+
   async function apply(t, rawRows) {
-    const rows = rawRows.map(normalizeTimestamps);
+    let rows = rawRows.map(normalizeTimestamps);
+    await raiseCounters(rows);
+    if (t.name === 'shops') {
+      // محل معدَّل على الجهاز ولم يُرفع: يُدمج ولا يُستبدل
+      const left = [];
+      for (const r of rows) {
+        const pending = await db.outbox.where('key').equals(`shops:${r.id}`).first();
+        if (pending && await foldShop(r)) continue;
+        left.push(r);
+        if (!pending) await meta.set('base:shops', shopBase(r));
+      }
+      rows = left;
+      if (!rows.length) return;
+    }
     const touched = new Set();
     const changed = await db.transaction('rw', [db.table(t.name), db.outbox, db.stock, db.wh_stock, db.movements], async () => {
       let n = 0;
@@ -335,15 +416,24 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
       setStatus({ state: 'local', pending: await db.outbox.count(), error: null });
       return { skipped: 'local' };
     }
-    setStatus({ state: 'syncing', error: null });
+    setStatus({ state: 'syncing', error: null, login: false });
     try {
       await ensureSession();
       await ensureRemoteShop(ctx);
+      // أول تشغيل بعد التحديث: المحل المرفوع كما هو على الجهاز هو نقطة البداية للدمج
+      if (!(await meta.get('base:shops')) && !(await db.outbox.where('key').equals(`shops:${ctx.shopId}`).first())) {
+        const shop = await db.shops.get(ctx.shopId);
+        if (shop) await meta.set('base:shops', shopBase(shop));
+      }
       // الترخيص: الخادم يرفض كتابة محل بلا اشتراك سارٍ، فلا نرفع (يبقى الطابور كما هو حتى التجديد) ونسحب فقط
       const canPush = gate ? await gate({ api, ctx }) : true;
-      let pushed = canPush ? await push() : 0;
+      // رفض 403 لسجلاتنا: نكمل السحب (المحل قد يكون انتهى اشتراكه فقط)، ثم نقول إن الرفع توقف — والطابور باقٍ كما هو
+      let pushed = 0, refused = null;
+      const tryPush = async () => { try { pushed += await push(); } catch (e) { if (!(e instanceof HttpError) || e.status !== 403) throw e; refused = e; } };
+      if (canPush) await tryPush();
       const pulled = await pull(ctx);
-      if (canPush && await resendStripped()) pushed += await push();
+      if (canPush && !refused && await resendStripped()) await tryPush();
+      if (refused) throw needLogin('الخادم لا يقبل الرفع من هذا الجهاز الآن — ادخل بحساب المحل، أو تأكد من الاشتراك. ما سجّلته محفوظ على الجهاز');
       const pending = await db.outbox.count();
       const dead = await db.outbox.filter((e) => !!e.dead).count();
       const at = now();
@@ -352,7 +442,7 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
       return { pushed, pulled, pending, blocked: !canPush };
     } catch (err) {
       const offline = err instanceof HttpError && err.status === 0;
-      setStatus({ state: offline ? 'offline' : 'error', pending: await db.outbox.count(), dead: 0, error: String(err?.message || err).slice(0, 300) });
+      setStatus({ state: offline ? 'offline' : 'error', pending: await db.outbox.count(), dead: 0, login: !!err?.login, error: String(err?.message || err).slice(0, 300) });
       return { error: err };
     }
   }

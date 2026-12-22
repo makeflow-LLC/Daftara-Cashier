@@ -66,7 +66,8 @@ export async function loadDigest(day) {
   const saleIds = new Set(sales.map((i) => i.id));
   const offersSaved = sales.reduce((a, i) => a + (i.discount || 0), 0) + todayData.lines.filter((l) => saleIds.has(l.invoice_id)).reduce((a, l) => a + (l.discount || 0), 0);
   const entries = await app.db.customer_entries.where('created_at').between(r.from, r.to, true, false).toArray();
-  const newDebt = entries.filter((e) => e.type === 'sale_credit').reduce((a, e) => a + e.amount, 0);
+  // من فواتير اليوم القائمة لا من القيود: تعديل فاتورة آجلة قديمة أو إلغاؤها اليوم ليس من آجل اليوم
+  const newDebt = sales.reduce((a, i) => a + Math.max(0, i.total - (i.paid || 0)), 0);
   const collected = -entries.filter((e) => e.type === 'payment').reduce((a, e) => a + e.amount, 0);
   // ما ينتظرك غدًا (لتقرير اليوم فقط): ما حلّ موعده أو فات غدًا، وأهم نواقص المخزون
   const agenda = day === localDay() ? await tomorrowAgenda(day) : null;

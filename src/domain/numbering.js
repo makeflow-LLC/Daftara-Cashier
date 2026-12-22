@@ -52,3 +52,10 @@ export function matchesInvoiceNumber(number, query) {
   const qm = /^([A-Z]{1,3})-?([A-Z]?)(\d+)$/.exec(q);
   return !!qm && qm[1] === m[1] && qm[2] === m[2] && String(Number(qm[3])) === digits;
 }
+
+const TYPE_OF = Object.freeze(Object.fromEntries(Object.entries(INVOICE_TYPES).map(([type, code]) => [code, type])));
+/** 'A-R0003' → { prefix: 'A', type: 'sale_return', seq: 3 }، أو null لما ليس رقمًا من أرقامنا. */
+export function parseInvoiceNumber(number) {
+  const m = /^([A-Z]{1,3})-([A-Z]?)(\d+)$/.exec(String(number || ''));
+  return m && TYPE_OF[m[2]] ? { prefix: m[1], type: TYPE_OF[m[2]], seq: Number(m[3]) } : null;
+}

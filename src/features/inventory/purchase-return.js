@@ -10,7 +10,8 @@ import { feedback } from '../../ui/feedback.js';
 import { formatQty, packToBase, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { matchesInvoiceNumber } from '../../domain/numbering.js';
 import { normalizeArabic } from '../../domain/product.js';
-import { divRound, cappedReturn } from '../../domain/money.js';
+import { cappedReturn } from '../../domain/money.js';
+import { lineRefund } from '../../domain/cart.js';
 import { purchaseReturnTax, purchaseBase } from '../../domain/inventory.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
@@ -40,7 +41,7 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
   const chips = h('div', { class: 'chips' });
   const note = h('p', { class: 'ret-note' });
   // ما يردّه التاجر: ثمن البضاعة وضريبتها (نفس حساب الحفظ)
-  const amount = () => { const raw = rows.reduce((t, r) => { const q = picks.get(r.line.id); return t + (q ? (q === r.line.qty ? r.line.total : divRound(r.line.total * q, r.line.qty)) : 0); }, 0); if (!raw) return 0; const net = cappedReturn(raw, purchaseBase(invoice, lines), prior.net, rows.every((r) => picks.get(r.line.id) === r.returnable)); return net + purchaseReturnTax(invoice, lines, net, prior); };
+  const amount = () => { const raw = rows.reduce((t, r) => { const q = picks.get(r.line.id); return t + (q ? lineRefund(r.line.total, r.line, q, r) : 0); }, 0); if (!raw) return 0; const net = cappedReturn(raw, purchaseBase(invoice, lines), prior.net, rows.every((r) => picks.get(r.line.id) === r.returnable)); return net + purchaseReturnTax(invoice, lines, net, prior); };
 
   function paintRows() {
     fill(body, h('div', { class: 'list' }, ...rows.map((r) => {

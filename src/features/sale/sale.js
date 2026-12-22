@@ -926,7 +926,7 @@ export function renderSale(el, params = {}) {
     const cu = inv.customer_id ? await app.db.customers.get(inv.customer_id) : null;
     const prior = (await app.db.payments.where('invoice_id').equals(id).toArray())
       .filter((p) => p.direction === 'in' && p.method_kind !== 'credit' && p.amount > 0)
-      .map((p) => ({ method_id: p.method_id, kind: p.method_kind, amount: p.amount }));
+      .map((p) => ({ method_id: p.method_id, kind: p.method_kind, amount: p.amount, ...(p.amount_currency ? { currency: p.currency, amount_currency: p.amount_currency, rate: p.rate } : {}) }));
     cart = {
       ...empty(), ...cartFromInvoice(inv, pv.lines),
       customer: cu && !cu.deleted ? { id: cu.id, name: cu.name, phone: cu.phone } : null,

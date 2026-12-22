@@ -30,6 +30,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     const [rows, entries] = await Promise.all([db.table(table).toArray(), db.table(entriesTable).toArray()]);
     const by = new Map();
     for (const e of entries) { const x = by.get(e[fk]) || { balance: 0, touched: false }; x.balance += e.amount; if (e.type !== 'opening') x.touched = true; by.set(e[fk], x); }
+    rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     return rows.filter((r) => !r.deleted).map((r) => ({ id: r.id, name: r.name, phone: r.phone, ref: r.source === MIGRATE_SOURCE || r.source === EXCEL_SOURCE ? r.external_ref : null, balance: by.get(r.id)?.balance || 0, touched: by.get(r.id)?.touched || false }));
   }
   async function chunks(list, onProgress, total, done, fn) {

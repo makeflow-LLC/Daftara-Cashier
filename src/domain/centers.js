@@ -64,13 +64,14 @@ export function centerReport(data, centers, { from = null, to = null } = {}) {
     if (i.type === 'sale' && i.fee_total) row(null).expenses += i.fee_total; // رسوم التحويل: على المحل كله
     const totals = ls.map((l) => l.total);
     const shares = allocate(i.discount || 0, totals);
-    const base = Math.max(1, (i.subtotal || 0) - (i.discount || 0));
     // الضريبة الشاملة جزء من السطر فتُطرح منه؛ المضافة فوق المجموع فلا تمسّ السطور
     const inclusive = (i.tax || 0) > 0 && (i.total || 0) <= (i.subtotal || 0) - (i.discount || 0);
+    const nets = totals.map((t, k) => t - shares[k]);
+    const taxes = inclusive && nets.some((n) => n > 0) ? allocate(i.tax, nets) : nets.map(() => 0); // مجموعها ضريبة الفاتورة تمامًا
     ls.forEach((l, k) => {
-      const net = totals[k] - shares[k];
+      const net = nets[k];
       const r = row(byCat.get(catOf.get(l.product_id)));
-      r.sales += sign * (net - (inclusive ? divRound(net * i.tax, base) : 0));
+      r.sales += sign * (net - taxes[k]);
       r.cost += sign * lineAmount(l.unit_cost || 0, l.qty);
     });
   }

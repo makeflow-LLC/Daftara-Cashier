@@ -29,10 +29,14 @@ export async function restoreBackup(db, data) {
     const keep = [];
     // وجلسة الدخول والطابعة: بدونهما ينقطع الجهاز عن المزامنة بعد الاستعادة حتى يدخل صاحبه بحسابه من جديد
     for (const k of DEVICE_META) { const r = await db.meta.get(k); if (r) keep.push(r); }
+    // المحل نفسه: عدّادات الجهاز لا ترجع إلى الوراء — أرقام ما بعد النسخة استُعملت وقد تعود من الخادم
+    const sameShop = (await db.meta.get('shopId'))?.value === data.meta.shopId && (await db.meta.get('devicePrefix'))?.value === data.meta.devicePrefix;
+    const seqs = sameShop ? (await db.meta.toArray()).filter((r) => String(r.key).startsWith('seq:') && Number.isInteger(r.value)) : [];
     for (const t of [...SYNCED, 'outbox', 'stock', 'wh_stock', 'held']) await db.table(t).clear();
     await db.meta.clear();
     for (const r of keep) await db.meta.put(r);
     for (const [k, v] of Object.entries(data.meta)) await db.meta.put({ key: k, value: v });
+    for (const r of seqs) if (!(data.meta[r.key] >= r.value)) await db.meta.put(r);
     for (const t of SYNCED) {
       const rows = data.tables[t] || [];
       if (!rows.length) continue;

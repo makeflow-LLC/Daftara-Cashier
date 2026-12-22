@@ -51,3 +51,43 @@ export function makeClock(now = () => Date.now()) {
     return new Date(t).toISOString();
   };
 }
+
+const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** نص ثابت لأي قيمة مهما كان ترتيب مفاتيحها (jsonb على الخادم يعيد ترتيبها). */
+function canon(v) {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+  if (plain(v)) return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+export const sameValue = (a, b) => canon(a) === canon(b);
+const byId = (v) => Array.isArray(v) && v.every((x) => plain(x) && x.id !== undefined && x.id !== null);
+
+/**
+ * دمج ثلاثي: base آخر نسخة اتفق عليها الجهاز والخادم، local ما على الجهاز، remote ما على الخادم.
+ * ما غيّره طرف واحد يؤخذ منه، والكائنات والقوائم ذات المعرّفات (موظفون، صناديق، عروض…) تُدمج عنصرًا عنصرًا.
+ * ما غيّره الطرفان معًا: نسخة هذا الجهاز (هي الأحدث رفعًا).
+ */
+export function merge3(base, local, remote) {
+  if (sameValue(local, remote) || sameValue(remote, base)) return local;
+  if (sameValue(local, base)) return remote;
+  if (plain(local) && plain(remote)) {
+    const b = plain(base) ? base : {};
+    const out = {};
+    for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+      const v = merge3(b[k], local[k], remote[k]);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  if (byId(local) && byId(remote) && (base === undefined || base === null || byId(base))) {
+    const idx = (list) => new Map((list || []).map((x) => [x.id, x]));
+    const [b, l, r] = [idx(base), idx(local), idx(remote)];
+    const out = [];
+    for (const id of new Set([...r.keys(), ...l.keys()])) {
+      const v = merge3(b.get(id), l.get(id), r.get(id));
+      if (v !== undefined) out.push(v);
+    }
+    return out;
+  }
+  return local;
+}

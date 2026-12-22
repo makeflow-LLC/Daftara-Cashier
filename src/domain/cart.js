@@ -270,27 +270,46 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
 }
 
 // ---------- المرتجع ----------
-/** ما بيع وما رُجع من كل سطر: Map(lineKey → {line, sold, returned, returnable}). */
+/**
+ * مبلغ إرجاع qty من سطر صافيه net، تراكميًا مع ما رُجع منه: ثلاث حبات بعشرة تُرجع حبة حبة تردّ عشرة لا 9.99.
+ * row: سطره من returnableLines (returned، refunded).
+ */
+export function lineRefund(net, line, qty, row = null) {
+  const returned = row ? row.returned : 0;
+  const due = returned + qty === line.qty ? net : divRound(net * (returned + qty), line.qty);
+  return Math.max(0, due - (row ? row.refunded || 0 : 0));
+}
+
+/** ما بيع وما رُجع من كل سطر: [{ line, sold, returned, returnable, refunded (ما رُدّ عنه) }]. */
 export function returnableLines(originalLines, previousReturnLines = []) {
   // سطر بلا صنف يُعرف باسمه وسعره
   const key = (l) => (l.product_id ? `${l.product_id}:${l.unit_id || ''}` : `custom:${l.name}:${l.unit_price}`);
   // الصنف نفسه قد يكون على سطرين (واحد بخصم وواحد بلا خصم، أو وزنان): سطر المرتجع يحمل موضع سطره الأصلي
   // (buildReturn)، فيُحسب عليه هو. ما لا يطابق موضعه (مرتجعات قديمة) يُحسب على أول سطر للصنف كما كان.
   const got = originalLines.map(() => 0);
-  const loose = new Map();
+  const money = originalLines.map(() => 0); // ما رُدّ عن السطر
+  const loose = new Map(), looseMoney = new Map();
+  const part = (total, n, of) => (n === of ? total : divRound((total || 0) * n, of));
   for (const r of previousReturnLines) {
     const i = originalLines.findIndex((l) => (l.position || 0) === (r.position || 0) && key(l) === key(r));
     const room = i < 0 ? 0 : Math.min(r.qty, originalLines[i].qty - got[i]);
-    if (room > 0) got[i] += room;
-    if (r.qty - room > 0) loose.set(key(r), (loose.get(key(r)) || 0) + r.qty - room);
+    if (room > 0) { got[i] += room; money[i] += part(r.total || 0, room, r.qty); }
+    if (r.qty - room > 0) {
+      loose.set(key(r), (loose.get(key(r)) || 0) + r.qty - room);
+      looseMoney.set(key(r), (looseMoney.get(key(r)) || 0) + part(r.total || 0, r.qty - room, r.qty));
+    }
   }
   const out = [];
   originalLines.forEach((l, i) => {
     const k = key(l);
     const extra = Math.min(l.qty - got[i], loose.get(k) || 0);
-    if (extra > 0) loose.set(k, loose.get(k) - extra);
+    if (extra > 0) {
+      const m = part(looseMoney.get(k), extra, loose.get(k));
+      money[i] += m; looseMoney.set(k, looseMoney.get(k) - m);
+      loose.set(k, loose.get(k) - extra);
+    }
     const already = got[i] + extra;
-    out.push({ line: l, sold: l.qty, returned: already, returnable: l.qty - already });
+    out.push({ line: l, sold: l.qty, returned: already, returnable: l.qty - already, refunded: money[i] });
   });
   return out;
 }
@@ -333,7 +352,7 @@ export function buildReturn(original, originalLines, picks, refund, env) {
     const i = originalLines.indexOf(p.line);
     if (i < 0) throw new Error('سطر غير موجود في الفاتورة');
     if (p.qty > p.line.qty) throw new Error('الكمية أكبر من المباع');
-    const total = p.qty === p.line.qty ? nets[i] : divRound(nets[i] * p.qty, p.line.qty);
+    const total = lineRefund(nets[i], p.line, p.qty, (env.rows || []).find((r) => r.line === p.line));
     return {
       // position = موضع السطر الأصلي: به يُعرف أي سطر رُجع حين يتكرر الصنف في الفاتورة (returnableLines)
       id: env.newId(), invoice_id: invoiceId, position: p.line.position ?? position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,

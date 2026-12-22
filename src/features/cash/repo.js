@@ -29,12 +29,18 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
     },
     async summary() {
       const cur = await repo.current();
-      const [payments, methods, expenses, vouchers, cheques] = await Promise.all([
+      const [found, methods, expenses, vouchers, cheques] = await Promise.all([
         db.payments.where('created_at').aboveOrEqual(cur.since).toArray(), db.payment_methods.toArray(), db.expenses.toArray(),
         db.vouchers.toArray(), db.cheques.toArray(),
       ]);
+      // فاتورة قديمة أُدخلت بتاريخ يقع بعد فتح صندوق مفتوح منذ أيام: نقدها لم يدخل الدرج
+      let payments = found;
+      if (cur.since < startOfDay().toISOString() && found.some((p) => p.invoice_id && p.method_kind === 'cash' && !p.cash_session_id)) {
+        const old = new Set((await db.audit_log.filter((a) => a.action === 'invoice_backdated').toArray()).map((a) => a.entity_id));
+        payments = found.filter((p) => !old.has(p.invoice_id));
+      }
       // المصاريف المدفوعة نقدًا منذ فتح الصندوق تخرج من الدرج
-      const cashIds = new Set(methods.filter((m) => m.kind === 'cash').map((m) => m.id));
+      const cashIds = new Set(['drawer', ...methods.filter((m) => m.kind === 'cash').map((m) => m.id)]);
       // والسندات والتحويلات بين الصناديق والشيكات التي صُرفت في الدرج
       const boxes = shopBoxes(getSettings());
       const extra = drawerExtras({ vouchers, cheques }, makeChart({ methods, boxes }), cur.since);

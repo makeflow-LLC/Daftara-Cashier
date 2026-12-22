@@ -440,4 +440,22 @@ select pg_temp.check((select count(*) from cashier_shops where id in (:S5, :S6))
 select pg_temp.expect_error($q$set role authenticated; select public.cashier_shop_empty('55555555-5555-5555-5555-555555555555')$q$, 'internal check not callable');
 reset role;
 
+-- ===== 0021: جهاز قديم ينضم إلى محل جديد لا يُنهي تجربته، والمحل الوحيد الجهاز تُحسب تجربته من أول استعمال للجهاز
+\set S7 '''77777777-7777-7777-7777-777777777777'''
+insert into cashier_device_trials (device_key, first_seen) values ('DEV-OLD-0007', now() - interval '40 days');
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c7', false);
+select public.cashier_create_shop(:S7, 'محل جديد', 'other');
+select public.cashier_register_device(:S7, '77777777-0000-0000-0000-000000000001', 'حاسوب', 'A');
+select public.cashier_register_device(:S7, '77777777-0000-0000-0000-000000000002', 'جوال قديم', 'B');
+select public.cashier_license_checkin(:S7, 'DEV-OLD-0007');
+select pg_temp.check(public.cashier_license_ok(:S7), 'an old second device does not end a new shop''s trial');
+reset role;
+delete from cashier_devices where id = '77777777-0000-0000-0000-000000000002';
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c7', false);
+select public.cashier_license_checkin(:S7, 'DEV-OLD-0007');
+select pg_temp.check(not public.cashier_license_ok(:S7), 'a shop with one old device still gets no new trial');
+reset role;
+
 \echo ALL SCHEMA TESTS PASSED

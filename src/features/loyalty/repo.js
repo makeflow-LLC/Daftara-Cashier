@@ -75,6 +75,14 @@ export function createLoyaltyRepo({ db, store, getRules = () => null }) {
       if (!invoice.customer_id) return;
       for (const e of voidEntries(await of(invoice.customer_id), invoice)) await w.appendOnce('loyalty_entries', { ...e, id: derivedUuid(`void:${invoice.id}:${e.type}`) });
     },
+    /**
+     * تعديل فاتورة صُرفت عليها نقاط والبرنامج مطفأ الآن: خصم النقاط باقٍ على الفاتورة الجديدة، فتبقى النقاط مصروفة عليها
+     * (وإلا رجعت للزبون وبقي الخصم). red: redeemedOn(الأصلية) قبل إلغائها.
+     */
+    async onEdit(w, old, invoice, red) {
+      if (getRules() || !(red.points > 0) || invoice.customer_id !== old.customer_id || (invoice.discount || 0) < red.value) return;
+      await w.append('loyalty_entries', { customer_id: invoice.customer_id, type: 'redeem', points: -red.points, amount: red.value, invoice_id: invoice.id, note: invoice.number, created_at: invoice.created_at });
+    },
     /** مرتجع من فاتورة: returned = مجموع مرتجعاتها مع هذا المرتجع. */
     async onReturn(w, original, returned, completes, number = null) {
       if (!original.customer_id) return;

@@ -353,7 +353,8 @@ export function renderSync(el) {
         row({ title: 'حرف هذا الجهاز في أرقام الفواتير', end: num(app.ctx.prefix) }),
       ),
       dead ? rejectedBox() : null,
-      s.error && s.state === 'error' && !dead ? h('p', { class: 'muted small', dir: 'ltr' }, s.error) : null,
+      s.error && s.state === 'error' && !dead ? h('p', { class: 'muted small', dir: 'auto' }, s.error) : null,
+      s.login ? button('ادخل بحساب المحل', { icon: 'user', block: true, onclick: async () => (await import('../account/account.js')).openLogin() }) : null,
       s.state !== 'disabled' ? button('زامن الآن', { kind: 'outline', icon: 'refresh', block: true, onclick: () => app.sync.run({ force: true }) }) : null,
     ));
   }

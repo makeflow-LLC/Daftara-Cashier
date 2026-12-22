@@ -113,7 +113,7 @@ test('closing a year: profit and drawings move to capital, books stay balanced, 
   const atEnd = balances(b.entries, end);
   for (const [key, v] of atEnd) if (['income', 'expense'].includes(b.chart.info(key).type)) assert.equal(v, 0, key);
   assert.equal(atEnd.get('owner') || 0, 0);
-  assert.equal(-(atEnd.get('capital') || 0), pre.figures.capitalAfter);
+  assert.equal(0 - (atEnd.get('capital') || 0), pre.figures.capitalAfter);
   // قائمة دخل السنة المقفلة كما كانت، والسنة الجديدة تبدأ من صفر
   assert.deepEqual(incomeStatement(b.entries, b.chart, { to: end }), incBefore);
   const incNew = incomeStatement(b.entries, b.chart, { from: end });

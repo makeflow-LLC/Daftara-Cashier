@@ -55,15 +55,15 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
     /** الدفاتر كلها: { entries, chart, at }. تُحسب مرة وتبقى حتى invalidate(). */
     async books() {
       if (cache) return cache;
-      const [invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, chart, stock, cs, ss] = await Promise.all([
+      const [invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, chart, stock, cs, ss, old] = await Promise.all([
         db.invoices.toArray(), db.payments.toArray(), db.customer_entries.toArray(), db.supplier_entries.toArray(), db.movements.toArray(),
         db.expenses.toArray(), db.cash_sessions.toArray(), db.vouchers.toArray(), db.cheques.toArray(), repo.chart(), stockNow(),
-        db.customers.toArray(), db.suppliers.toArray(),
+        db.customers.toArray(), db.suppliers.toArray(), db.audit_log.filter((a) => a.action === 'invoice_backdated').toArray(),
       ]);
       const now = clock(); // ساعة التطبيق (لا تسبقها سجلاته أبدًا)
       const entries = buildJournal({
         invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques,
-        boxes: repo.boxes(), stockValue: stock, now, closings: shopClosings(getSettings()), customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
+        boxes: repo.boxes(), stockValue: stock, now, closings: shopClosings(getSettings()), backdated: new Set(old.map((a) => a.entity_id)), customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
       }, chart);
       cache = { entries, chart, at: now };
       return cache;
@@ -79,7 +79,8 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
      */
     async moneyChoices() {
       const methods = (await db.payment_methods.orderBy('sort').toArray()).filter((m) => !m.deleted && m.active && m.kind !== 'credit');
-      const cash = methods.find((m) => m.kind === 'cash');
+      // طريقة «نقدًا» مطفأة من شاشة البيع: الدرج باقٍ وهي معرّفه في السجلات
+      const cash = methods.find((m) => m.kind === 'cash') || (await db.payment_methods.orderBy('sort').toArray()).find((m) => m.kind === 'cash');
       return [
         { id: cash ? cash.id : DRAWER, name: 'الدرج (نقدًا)', kind: 'cash', drawer: true, box: false },
         ...methods.filter((m) => m.kind === 'transfer').map((m) => ({ id: m.id, name: m.name, kind: 'transfer', drawer: false, box: false })),

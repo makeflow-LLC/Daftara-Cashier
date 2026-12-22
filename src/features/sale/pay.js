@@ -122,7 +122,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       let left = max;
       for (const p of [...prior].sort((a, b) => (a.kind === 'cash') - (b.kind === 'cash'))) {
         const a = Math.min(p.amount, left);
-        if (a > 0) { out.push({ method_id: p.method_id ?? null, kind: p.kind, amount: a, fee_bp: 0, currency: base }); left -= a; }
+        if (a > 0) { out.push({ method_id: p.method_id ?? null, kind: p.kind, amount: a, fee_bp: 0, currency: base, ...(p.amount_currency ? { currency: p.currency, amount_currency: p.amount_currency, rate: p.rate } : {}) }); left -= a; } // دولار الزبون يبقى دولارًا في الدرج
       }
       return out;
     }
@@ -131,7 +131,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         if (due <= 0) return priorRows(total);
         // الفرق بنفس طريقة ما دُفع سابقًا ← سطر واحد في الفاتورة (نقدًا 15 لا نقدًا 10 + نقدًا 5)
         const rows = priorRows(credit);
-        const same = rows.find((r) => r.kind === m.kind && (r.method_id ?? null) === (m.id ?? null));
+        const same = rows.find((r) => !r.amount_currency && r.kind === m.kind && (r.method_id ?? null) === (m.id ?? null));
         if (same) same.amount += due; else rows.push(pay(m, due));
         return rows;
       }

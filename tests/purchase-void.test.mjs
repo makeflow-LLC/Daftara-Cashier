@@ -104,10 +104,10 @@ test('void a credit purchase: goods out, cost back, the debt goes, books still m
   const r = await t.inventory.voidPurchase(wrong.invoice.id, 'السعر خطأ');
   assert.equal(r.invoice.status, 'void');
   assert.deepEqual([r.debt, r.refund], [10000, 0]);
-  // تخرج 10 بتكلفة 1000: قيمة الباقي = (17 × 900 − 10 × 1000) ÷ 7 ≈ 757 — الثلاث المبيعة حُسبت بـ 900 ولا يُعاد حساب ما مضى،
-  // فتبقى قيمة المخزون مطابقة للدفاتر تمامًا. والصنف يحمل هذه التكلفة
-  assert.deepEqual(await t.db.stock.get(rice.id).then((s) => [s.qty, s.avgCost]), [7000, 757]);
-  assert.equal((await t.products.get(rice.id)).cost_price, 757);
+  // المتوسط كأن الفاتورة الخطأ لم تدخل: 800 (الطرح من المتوسط كان يعطي 757، وقد يبقيه خاطئًا تمامًا إن بيع أكثر).
+  // الثلاث المبيعة حُسبت بـ 900 ولا يُعاد حسابها؛ الفرق 3.00 يظهر في «مطابقة قيمة البضاعة»
+  assert.deepEqual(await t.db.stock.get(rice.id).then((s) => [s.qty, s.avgCost]), [7000, 800]);
+  assert.equal((await t.products.get(rice.id)).cost_price, 800);
   // كشف التاجر: الفاتورة الملغاة ظاهرة بعلامة ولا تدخل الرصيد
   const s = await t.inventory.supplier(supplier.id);
   assert.equal(s.balance, 8000);
