@@ -1,6 +1,6 @@
 // المصاريف على الجهاز: إضافة وتعديل وحذف (مع تراجع)، وقراءة مصاريف فترة. ودفع راتب موظف = مصروف ببند «رواتب».
 // المصروف المدفوع نقدًا يخرج من الدرج (features/cash/repo.js يطرحه من المتوقع).
-import { expenseProblem, expensesInRange, SALARY, isPeriod } from '../../domain/expenses.js';
+import { expenseProblem, expensesInRange, SALARY, ADVANCE, isPeriod } from '../../domain/expenses.js';
 
 export function createExpenseRepo({ db, store, clock }) {
   function invalid(message) { return Object.assign(new Error(message), { errors: { amount: message } }); }
@@ -33,6 +33,8 @@ export function createExpenseRepo({ db, store, clock }) {
       };
       const err = expenseProblem(row);
       if (err) throw invalid(err);
+      if (row.category === ADVANCE && !row.employee_id) throw invalid('اختر الموظف الذي أخذ السلفة');
+      if (row.category === ADVANCE && !row.period) throw invalid('اختر الشهر الذي تُخصم من راتبه');
       if (row.category === SALARY && row.employee_id && !row.period) throw invalid('اختر شهر الراتب');
       if (row.category === 'commission' && row.employee_id && !row.period) throw invalid('اختر شهر العمولة');
       if (id) return store.patch('expenses', id, row);

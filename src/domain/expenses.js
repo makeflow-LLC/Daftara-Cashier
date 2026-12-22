@@ -7,6 +7,7 @@ import { sum } from './money.js';
 import { dueStatus, isDay } from './dues.js';
 
 export const SALARY = 'salary';
+export const ADVANCE = 'advance'; // سلفة موظف: تُخصم من راتب شهرها (period)
 
 export const EXPENSE_CATEGORIES = Object.freeze([
   { key: 'rent', name: 'إيجار', icon: 'store' },
@@ -20,7 +21,14 @@ export const EXPENSE_CATEGORIES = Object.freeze([
   { key: 'supplies', name: 'مستلزمات المحل', icon: 'basket' },
   { key: 'taxes', name: 'رسوم وضرائب', icon: 'clipboard' },
   { key: 'other', name: 'أخرى', icon: 'tag' },
+  { key: ADVANCE, name: 'سلف الموظفين', icon: 'users' }, // في الآخر: رقم الحساب في الدفاتر من ترتيب القائمة
 ]);
+
+/** البنود بترتيب الاختيار: السلف بعد الرواتب. advances: لصاحب المحل وحده. */
+export function pickCategories({ advances = true } = {}) {
+  const adv = EXPENSE_CATEGORIES.filter((c) => c.key === ADVANCE && advances);
+  return EXPENSE_CATEGORIES.filter((c) => c.key !== ADVANCE).flatMap((c) => (c.key === SALARY ? [c, ...adv] : [c]));
+}
 const BY_KEY = new Map(EXPENSE_CATEGORIES.map((c) => [c.key, c]));
 
 /** اسم البند للعرض: المعروف باسمه، والبند الذي كتبه صاحب المحل كما هو. */
@@ -128,13 +136,31 @@ export function payrollEmployees(settings) {
   return list.filter((e) => e && e.id && e.active !== false);
 }
 
-/** ما دُفع لموظف عن شهر (مجموع مصاريف الرواتب غير المحذوفة). */
-export function salaryPaid(expenses, employeeId, period) {
-  return sum(expenses.filter((e) => !e.deleted && e.category === SALARY && e.employee_id === employeeId && e.period === period), (e) => e.amount);
+/** سلف موظف التي تُخصم من راتب شهر. */
+export function advancesTaken(expenses, employeeId, period) {
+  return sum(expenses.filter((e) => !e.deleted && e.category === ADVANCE && e.employee_id === employeeId && e.period === period), (e) => e.amount);
 }
 
 /**
- * حالة راتب موظف عن شهر: { period, dueDate, paid, remaining, days, state }
+ * مصاريف تبدو سلفًا ولم تُربط بموظف (بندها أو ملاحظتها فيها «سلف»)، فلا تُخصم من راتب أحد.
+ * [{ expense, employee }] — employee: الموظف الوحيد الذي ذُكر اسمه فيها، وإلا null.
+ */
+export function looseAdvances(expenses, employees) {
+  return expenses.filter((e) => !e.deleted && !e.employee_id && (e.category === ADVANCE || /سلف/.test(`${categoryName(e.category)} ${e.note || ''}`)))
+    .map((expense) => {
+      const text = ` ${expense.category} ${expense.note || ''} `;
+      const named = employees.filter((x) => text.includes(x.name.trim()));
+      return { expense, employee: named.length === 1 ? named[0] : null };
+    });
+}
+
+/** ما أخذه موظف من راتب شهر: دفعات الراتب والسلف. */
+export function salaryPaid(expenses, employeeId, period) {
+  return sum(expenses.filter((e) => !e.deleted && (e.category === SALARY || e.category === ADVANCE) && e.employee_id === employeeId && e.period === period), (e) => e.amount);
+}
+
+/**
+ * حالة راتب موظف عن شهر: { period, dueDate, paid (ومنه advances سلفًا), remaining, days, state }
  * state: 'paid' دُفع كاملًا | 'overdue' تأخر | 'today' اليوم موعده | 'soon' خلال 3 أيام | 'later' لم يحن.
  *        'unknown' موعد سبق إضافة الموظف إلى التطبيق ولم يُسجَّل دفعه.
  */
@@ -145,7 +171,7 @@ export function salaryStatus(emp, expenses, today, period = periodOf(today), soo
   const st = dueStatus(dueDate, today, soonDays);
   // موعد سبق إضافة الموظف إلى التطبيق: لا نعدّه «متأخرًا» (قد يكون دُفع قبل استعمال التطبيق) — 'unknown'
   const before = st.state === 'overdue' && isDay(emp.since) && dueDate < emp.since;
-  return { employee: emp, period, dueDate, paid, remaining, days: st.days, state: remaining === 0 ? 'paid' : before ? 'unknown' : st.state };
+  return { employee: emp, period, dueDate, paid, advances: advancesTaken(expenses, emp.id, period), remaining, days: st.days, state: remaining === 0 ? 'paid' : before ? 'unknown' : st.state };
 }
 
 /**
