@@ -7,6 +7,7 @@ import { _electron as electron } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import net from 'node:net';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -77,20 +78,22 @@ try {
   await app.close();
 }
 
-// درج النقد: طابعة ويندوز حقيقية منفذها ملف، فنقرأ ما يصل الطابعة بالضبط
+// درج النقد: طابعة ويندوز حقيقية على الشبكة المحلية (منفذ 9100 كطابعات الفواتير)، فنقرأ ما يصل الطابعة بالضبط
 async function drawer(win) {
-  const out = path.join(os.tmpdir(), 'drawer-out.prn');
+  let got = Buffer.alloc(0);
+  const server = net.createServer((c) => { c.on('data', (d) => { got = Buffer.concat([got, d]); }); c.on('error', () => {}); });
+  await new Promise((r) => server.listen(9100, '127.0.0.1', r));
+  server.unref();
   const name = 'درج Test';
   const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'; " + cmd], { encoding: 'utf8' });
-  fs.rmSync(out, { force: true });
-  ps(`Add-PrinterDriver -Name 'Generic / Text Only'; Add-PrinterPort -Name '${out}'; Add-Printer -Name ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(name).toString('base64')}'))) -DriverName 'Generic / Text Only' -PortName '${out}'`);
+  ps(`Add-PrinterDriver -Name 'Generic / Text Only'; Add-PrinterPort -Name 'drawer-test' -PrinterHostAddress '127.0.0.1' -PortNumber 9100; Add-Printer -Name ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(name).toString('base64')}'))) -DriverName 'Generic / Text Only' -PortName 'drawer-test'`);
   const kick = Buffer.from([0x1b, 0x70, 0, 0x19, 0xfa, 0x1b, 0x70, 1, 0x19, 0xfa]);
   const arrived = async () => {
-    for (let i = 0; i < 40; i++) {
-      try { const b = fs.readFileSync(out); if (b.length) return b; } catch (e) { /* لم يُكتب بعد */ }
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    return Buffer.alloc(0);
+    for (let i = 0; i < 80 && got.length < kick.length; i++) await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 500)); // لا يصل أمر ثانٍ زائد
+    const b = got;
+    got = Buffer.alloc(0);
+    return b;
   };
   const missing = await win.evaluate(() => window.cashierDesktop.openDrawer('no such printer'));
   if (missing.ok || missing.code !== 'NO_PRINTER') fail('drawer: an unknown printer was accepted');
@@ -106,24 +109,22 @@ async function drawer(win) {
     fail('drawer: the command did not reach the printer');
     return;
   }
-  fs.rmSync(out, { force: true });
   // من الإعدادات كما يفعل صاحب المحل
   await win.evaluate(() => { location.hash = '#/settings/printer'; });
   await win.getByText('افتح الدرج مع البيع النقدي').click();
   await win.getByText(name, { exact: true }).click();
   await win.getByText('جرّب الدرج', { exact: true }).click();
-  let got = await arrived();
-  if (!got.equals(kick)) { fail('drawer test button sent ' + (got.toString('hex') || 'nothing')); return; }
+  let sent = await arrived();
+  if (!sent.equals(kick)) { fail('drawer test button sent ' + (sent.toString('hex') || 'nothing')); return; }
   console.log('drawer test button: the open command reached the printer');
   // بيع نقدي من شاشة البيع: الصنف في السلة من اختبار القارئ
-  fs.rmSync(out, { force: true });
   await win.evaluate(() => { location.hash = '#/sale'; });
   await win.waitForSelector('input[type=search]', { state: 'visible' });
   await win.waitForTimeout(800);
   await win.keyboard.press('F10');
   await win.locator('.pay-method.pay-cash').click();
-  got = await arrived();
-  if (!got.equals(kick)) fail('cash sale sent to the drawer: ' + (got.toString('hex') || 'nothing')); else console.log('cash sale opened the drawer');
+  sent = await arrived();
+  if (!sent.equals(kick)) fail('cash sale sent to the drawer: ' + (sent.toString('hex') || 'nothing')); else console.log('cash sale opened the drawer');
 }
 
 async function packaged() {
