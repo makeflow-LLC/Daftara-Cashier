@@ -44,7 +44,8 @@ export function createOrderRepo({ db, store, getContext, clock }) {
       let invoice = o.invoice_id ? await db.invoices.get(o.invoice_id) : null;
       // الفاتورة عُدّلت بعد التسليم: القائمة هي التي حلّت مكانها
       for (let i = 0; invoice && invoice.status === 'void' && i < 20; i++) {
-        const next = (await db.invoices.where('number').equals(invoice.number).toArray()).find((x) => x.original_invoice_id === invoice.id && !x.deleted);
+        const all = (await db.invoices.where('number').equals(invoice.number).toArray()).filter((x) => x.original_invoice_id === invoice.id && !x.deleted);
+        const next = all.find((x) => x.status !== 'void') || all[0]; // عُدّلت على جهازين: القائمة لا الملغاة
         if (!next) break;
         invoice = next;
       }

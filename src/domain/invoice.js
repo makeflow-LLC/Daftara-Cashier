@@ -109,6 +109,33 @@ export function replacedIds(invoices) {
 }
 
 /**
+ * فواتير عُدّلت على جهازين بلا إنترنت (نقي): كل جهاز ألغى الأصلية وكتب بدلًا منها، فصار للبيع الواحد بديلان قائمان
+ * (بضاعة تخرج مرتين ونقد يدخل مرتين). يرجع مجموعات البدائل القائمة لأصل واحد: [[invoice, invoice, …], …].
+ * الأصل يُتبع إلى أوله: بديل عُدّل ثانية يبقى من المجموعة نفسها.
+ */
+export function doubleEdits(invoices) {
+  const byId = new Map(invoices.map((i) => [i.id, i]));
+  const groups = new Map();
+  for (const i of invoices) {
+    if (i.type !== 'sale' || !i.original_invoice_id || i.deleted || i.status !== 'final') continue;
+    let root = i.original_invoice_id;
+    for (let n = 0; n < 50 && byId.get(root)?.original_invoice_id; n++) root = byId.get(root).original_invoice_id;
+    groups.set(root, [...(groups.get(root) || []), i]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+/**
+ * هل وصل كل ما كُتب مع الفاتورة؟ (جهاز آخر قد ينقطع بين رفع الفاتورة ورفع سطورها ودفعاتها). data كما في buildVoid.
+ */
+export function invoiceArrived({ invoice, lines, payments = [], entries = [] }) {
+  const add = (rows, pick) => rows.reduce((a, x) => a + (pick(x) || 0), 0);
+  const paid = payments.filter((p) => p.direction === 'in');
+  return lines.length > 0 && add(lines, (l) => l.total) === invoice.subtotal && add(paid, (p) => p.amount) === invoice.total
+    && add(paid.filter((p) => p.method_kind === 'credit'), (p) => p.amount) === add(entries.filter((e) => e.type === 'sale_credit' && e.amount > 0), (e) => e.amount);
+}
+
+/**
  * سند قبض: ورقة للزبون حين يدفع من دينه (بنفس شكل الفاتورة: شاشة، صورة، نص، طباعة).
  * data: { payment, customer, shop, methodName, balanceAfter, discount, note } — balanceAfter رصيد الزبون بعد الدفعة والخصم (موجب = عليه).
  */

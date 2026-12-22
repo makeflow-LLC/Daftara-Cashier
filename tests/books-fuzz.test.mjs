@@ -17,7 +17,7 @@ import { createAccountingRepo } from '../src/features/accounting/repo.js';
 import { makeLine, cartTotals } from '../src/domain/cart.js';
 import { purchaseLine } from '../src/domain/inventory.js';
 import { makeClock } from '../src/domain/merge.js';
-import { stockValue } from '../src/domain/stock.js';
+import { stockCost } from '../src/domain/stock.js';
 import { trialBalance, balanceSheet, balances, incomeStatement, taxReport, DRAWER } from '../src/domain/accounting.js';
 import { buildReport } from '../src/domain/reports.js';
 import { uuid } from '../src/core/ids.js';
@@ -183,7 +183,7 @@ async function run(seed, steps, taxMode) {
     assert.equal(g('ar'), (await customers.list()).reduce((a, c) => a + c.balance, 0), `receivables — ${where}`);
     assert.equal(z(-g('ap')), (await inventory.suppliers()).reduce((a, s) => a + s.balance, 0), `payables — ${where}`);
     assert.equal(g(DRAWER), (await cash.summary()).expectedCash, `drawer — ${where}`);
-    const stock = (await inventory.productsWithStock()).reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
+    const stock = (await inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
     assert.equal(g('inventory'), stock, `inventory — ${where}`);
     const live = (await acc.cheques()).filter((c) => c.status === 'pending');
     assert.equal(g('cheques_in'), live.filter((c) => c.direction === 'in').reduce((a, c) => a + c.amount, 0), `cheques in — ${where}`);

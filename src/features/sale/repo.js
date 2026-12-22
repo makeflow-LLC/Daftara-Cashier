@@ -4,6 +4,7 @@ import { buildSale, buildReturn, returnableLines, creditLeft, buildVoid, voidPro
 import { priorReturns } from '../../domain/tax.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
+import { doubleEdits, invoiceArrived } from '../../domain/invoice.js';
 
 /** هل يُكمل هذا المرتجع كل ما بقي من الفاتورة؟ */
 export function completesReturn(rows, picks) {
@@ -75,7 +76,9 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
     for (const e of v.customerEntries) await w.appendOnce('customer_entries', e);
     if (loyalty) await loyalty.onVoid(w, d.invoice);
     const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
-    await w.append('audit_log', {
+    await w.appendOnce('audit_log', {
+      // حسم التعديل المزدوج يكتبه كل جهاز وحده: سطر واحد في السجل
+      id: action === 'invoice_duplicate' ? derivedUuid(`dup:${d.invoice.id}`) : uuid(),
       user_id: w.ctx.userId ?? null, action, entity: 'invoice', entity_id: d.invoice.id,
       data: { number: d.invoice.number, total: d.invoice.total, refund: v.refund, credit: v.credit }, created_at: now,
     });
@@ -141,6 +144,29 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       const d = await voidable(invoiceId);
       const cashSessionId = await openSessionId();
       return store.write((w) => writeVoid(w, d, { now: clock(), cashSessionId, action: 'invoice_void' }));
+    },
+    /**
+     * بعد المزامنة: فاتورة عُدّلت على جهازين بلا إنترنت لها بديلان قائمان. يبقى آخر تعديل (كما في كل السجلات) ويُلغى
+     * الآخر بإلغائه المعتاد: بضاعته ونقده ودينه ونقاطه ترجع، ويبقى في «الملغاة». كل جهاز يحسمها وحده بالنتيجة نفسها:
+     * الترتيب من وقت سطورها (لا يتغير)، والحركات العكسية بمعرّفات مشتقة. لا يُحسم ما لم يصل كاملًا، ولا ما رُجع منه شيء.
+     * يرجع أرقام الفواتير التي حُسمت.
+     */
+    async settleDoubleEdits() {
+      const done = [];
+      for (const group of doubleEdits(await db.invoices.where('type').equals('sale').toArray())) {
+        const all = await Promise.all(group.map((i) => invoiceData(i.id)));
+        if (all.some((d) => d.returns.length || !invoiceArrived(d))) continue;
+        const key = (d) => `${d.lines.reduce((a, l) => (l.created_at > a ? l.created_at : a), '')}:${d.invoice.id}`;
+        all.sort((a, b) => (key(a) < key(b) ? 1 : -1));
+        const cashSessionId = await openSessionId();
+        try {
+          await store.write(async (w) => { for (const d of all.slice(1)) await writeVoid(w, d, { now: clock(), cashSessionId, action: 'invoice_duplicate' }); });
+          done.push(all[0].invoice.number);
+        } catch (err) {
+          console.warn('settleDoubleEdits', err); // سنة مقفلة أو اشتراك منتهٍ: تبقى كما هي وتُجرَّب لاحقًا
+        }
+      }
+      return done;
     },
     /** من ألغى الفاتورة أو عدّلها ومتى (من سجل العمليات): { action, user_id, created_at } أو null. */
     async voidInfo(invoiceId) {

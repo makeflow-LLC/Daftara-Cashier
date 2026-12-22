@@ -49,7 +49,7 @@ export async function renderCount(el) {
           const actual = parseQty(q.value || '');
           if (actual === null || actual < 0) { feedback.error(); toast('اكتب العدد الموجود', { kind: 'error' }); return; }
           const s = await app.db.stock.get(p.id);
-          const row = { product_id: p.id, name: p.name, unit: p.unit, recorded: s ? s.qty : 0, actual, unit_cost: s ? s.avgCost : 0 };
+          const row = { product_id: p.id, name: p.name, unit: p.unit, recorded: s ? s.qty : 0, actual, unit_cost: s ? s.avgCost : 0, cost_milli: s?.avgFine ?? null };
           if (i >= 0) items[i] = row; else items.unshift(row);
           feedback.ok(); close(); save();
         },

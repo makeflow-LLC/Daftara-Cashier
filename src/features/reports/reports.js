@@ -9,7 +9,7 @@ import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { buildReport, periodRange, reportSections, reportSheets } from '../../domain/reports.js';
 import { pdfFromJpeg } from '../../domain/invoice.js';
-import { stockValue } from '../../domain/stock.js';
+import { stockCost, stockValue } from '../../domain/stock.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { sendFile } from '../invoices/share.js';
@@ -43,7 +43,7 @@ export async function loadData(range) {
 async function snapshot() {
   const [ps, c, s] = await Promise.all([app.inventory.productsWithStock(), app.customers.totals(), app.inventory.supplierTotals()]);
   return {
-    stockCost: ps.reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0), stockSell: ps.reduce((a, p) => a + stockValue(p.qty, p.sell_price), 0),
+    stockCost: ps.reduce((a, p) => a + stockCost(p), 0), stockSell: ps.reduce((a, p) => a + stockValue(p.qty, p.sell_price), 0),
     customerDebts: c.total, supplierBalances: s.total,
   };
 }

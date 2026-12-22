@@ -2,7 +2,7 @@
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
 import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isOffsetEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
-import { signedQty, knownCost, stockValue } from '../../domain/stock.js';
+import { signedQty, avgFields, costFields, costValue, fineCost, knownCostFields, knownFine } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { formatQty } from '../../domain/units.js';
@@ -109,9 +109,10 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         for (const pid of new Set(r.movements.map((m) => m.product_id))) {
           // البضاعة دخلت المحل أو مخزنًا خارجيًا: متوسط التكلفة من مكان دخولها
           const [p, s] = await Promise.all([db.products.get(pid), purchase.branchId ? db.wh_stock.get([purchase.branchId, pid]) : db.stock.get(pid)]);
-          if (p && s && s.avgCost > 0 && s.avgCost !== p.cost_price) {
-            await w.append('price_history', { product_id: pid, old_sell: p.sell_price, new_sell: p.sell_price, old_cost: p.cost_price, new_cost: s.avgCost, reason: 'purchase' });
-            await w.put('products', { ...p, cost_price: s.avgCost });
+          const cost = p && s ? costFields(fineCost(s.avgCost, s.avgFine), 'cost_price') : null;
+          if (cost && (cost.cost_price > 0 || cost.cost_milli) && (cost.cost_price !== p.cost_price || cost.cost_milli !== (p.cost_milli ?? null))) {
+            if (cost.cost_price !== p.cost_price) await w.append('price_history', { product_id: pid, old_sell: p.sell_price, new_sell: p.sell_price, old_cost: p.cost_price, new_cost: cost.cost_price, reason: 'purchase' });
+            await w.put('products', { ...p, ...cost });
           }
         }
         await db.meta.delete('purchase:current');
@@ -200,9 +201,10 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         // تكلفة الصنف تعود إلى متوسطه بعد خروج بضاعة الفاتورة
         for (const pid of new Set(v.movements.map((m) => m.product_id))) {
           const [p, s] = await Promise.all([db.products.get(pid), d.invoice.branch_id ? db.wh_stock.get([d.invoice.branch_id, pid]) : db.stock.get(pid)]);
-          if (p && s && s.avgCost > 0 && s.avgCost !== p.cost_price) {
-            await w.append('price_history', { product_id: pid, old_sell: p.sell_price, new_sell: p.sell_price, old_cost: p.cost_price, new_cost: s.avgCost, reason: 'purchase_void' });
-            await w.put('products', { ...p, cost_price: s.avgCost });
+          const cost = p && s ? costFields(fineCost(s.avgCost, s.avgFine), 'cost_price') : null;
+          if (cost && (cost.cost_price > 0 || cost.cost_milli) && (cost.cost_price !== p.cost_price || cost.cost_milli !== (p.cost_milli ?? null))) {
+            if (cost.cost_price !== p.cost_price) await w.append('price_history', { product_id: pid, old_sell: p.sell_price, new_sell: p.sell_price, old_cost: p.cost_price, new_cost: cost.cost_price, reason: 'purchase_void' });
+            await w.put('products', { ...p, ...cost });
           }
         }
         const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
@@ -382,7 +384,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     async productsWithStock() {
       const [products, stock] = await Promise.all([db.products.toArray(), db.stock.toArray()]);
       const st = new Map(stock.map((s) => [s.product_id, s]));
-      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, avg_cost: knownCost(st.get(p.id)?.avgCost, p.cost_price), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
+      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
     },
     /** المباع من كل صنف منذ تاريخ (بالوحدة الأساسية وبالألف، بعد طرح المرتجع): Map(product_id → qty) */
     async soldSince(fromIso) {
@@ -411,7 +413,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const p = await db.products.get(productId);
       // «9» بدل «5»: التالف لا يزيد على الموجود. محل لا يتابع كمية الصنف (صفر أو أقل) يسجّل ما تلف كما هو
       if (s && s.qty > 0 && qty > s.qty) throw invalid({ qty: `الموجود ${formatQty(s.qty)} فقط — صحّح الكمية بالجرد إن كان أكثر` });
-      return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), unit_cost: knownCost(s ? s.avgCost : 0, p ? p.cost_price : 0) || null, note });
+      return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), ...knownCostFields(knownFine(s, p)), note });
     },
 
     // ---------- المخازن الخارجية ----------
@@ -421,7 +423,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const prod = new Map(products.filter((p) => !p.deleted).map((p) => [p.id, p]));
       return branches.filter((b) => !b.deleted && !b.is_main).map((b) => {
         const rows = stock.filter((s) => s.branch_id === b.id && s.qty > 0 && prod.has(s.product_id));
-        return { ...b, items: rows.length, value: rows.reduce((a, s) => a + stockValue(s.qty, knownCost(s.avgCost, prod.get(s.product_id).cost_price)), 0) };
+        return { ...b, items: rows.length, value: rows.reduce((a, s) => a + costValue(s.qty, knownFine(s, prod.get(s.product_id))), 0) };
       }).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     },
     async saveWarehouse({ id = null, name }) {
@@ -441,7 +443,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       if (!branchId) return repo.productsWithStock();
       const [products, stock] = await Promise.all([db.products.toArray(), db.wh_stock.where('branch_id').equals(branchId).toArray()]);
       const st = new Map(stock.map((s) => [s.product_id, s]));
-      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, avg_cost: knownCost(st.get(p.id)?.avgCost, p.cost_price) }));
+      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p) }));
     },
     /** كمية كل صنف في المخازن كلها: Map(product_id → [{ branch_id, qty }]) — لعرض «في المخزن 40» بجانب مخزون المحل. */
     async warehouseQty() {
@@ -466,7 +468,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const first = !s;
       return store.append('movements', {
         branch_id: branchId, product_id: productId, type: first ? 'opening' : 'adjustment', qty: first ? signedQty('opening', diff) : diff,
-        unit_cost: knownCost(s ? s.avgCost : 0, p.cost_price) || null, note: first ? 'بضاعة موجودة في المخزن' : 'تصحيح كمية المخزن',
+        ...knownCostFields(knownFine(s, p)), note: first ? 'بضاعة موجودة في المخزن' : 'تصحيح كمية المخزن',
       });
     },
     /**
@@ -477,7 +479,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const full = [];
       for (const l of lines) {
         const [p, s] = await Promise.all([db.products.get(l.product_id), from ? db.wh_stock.get([from, l.product_id]) : db.stock.get(l.product_id)]);
-        full.push({ ...l, available: s ? Math.max(0, s.qty) : 0, unit_cost: knownCost(s ? s.avgCost : 0, p ? p.cost_price : 0) });
+        full.push({ ...l, available: s ? Math.max(0, s.qty) : 0, ...costFields(knownFine(s, p)) });
       }
       const r = buildTransfer({ lines: full, from, to, note: note ? String(note).trim() || null : null }, { newId: uuid, now: clock() });
       await store.write(async (w) => { for (const m of r.movements) await w.append('movements', m); });
@@ -498,13 +500,13 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       for (const c of counted) {
         const s = await db.stock.get(c.product_id);
         // متوسط صفر (بِيع قبل أن يُسجَّل له مخزون): تكلفة البطاقة، فلا تُقيَّد الزيادة بلا قيمة
-        fresh.push({ ...c, recorded: s ? s.qty : 0, unit_cost: s ? knownCost(s.avgCost, c.unit_cost) : c.unit_cost });
+        fresh.push({ ...c, recorded: s ? s.qty : 0, ...costFields(knownFine(s, { cost_price: c.unit_cost, cost_milli: c.cost_milli })) });
       }
       const sm = countSummary(fresh);
       return store.write(async (w) => {
         const count = await w.put('stock_counts', { status: 'applied', diff_value: sm.diffValue, applied_at: clock(), note: `${sm.rows.length} صنف` });
         for (const r of sm.changed) {
-          await w.append('movements', { product_id: r.product_id, type: 'adjustment', qty: r.diff, unit_cost: r.unit_cost, ref_type: 'stock_count', ref_id: count.id, note: 'جرد' });
+          await w.append('movements', { product_id: r.product_id, type: 'adjustment', qty: r.diff, unit_cost: r.unit_cost, cost_milli: r.cost_milli, ref_type: 'stock_count', ref_id: count.id, note: 'جرد' });
         }
         await db.meta.delete('count:current');
         return { diffValue: sm.diffValue, changed: sm.changed.length, counted: sm.rows.length };

@@ -140,7 +140,7 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
   // الملغاة: من ألغاها أو عدّلها ومتى (يراه صاحب المحل)
   const info = invoice.status === 'void' ? await app.sales.voidInfo(invoiceId) : null;
   const infoLine = invoice.status !== 'void' ? null : h('p', { class: 'muted small rc-void-info' },
-    info ? [info.action === 'invoice_edit' ? 'عُدّلت' : 'أُلغيت', ' ', num(dateTimeText(info.created_at)), app.staff ? ` — ${staffName(app.staff, info.user_id)}` : '', info.data?.reason ? ` — السبب: ${info.data.reason}` : ''] : 'ملغاة',
+    info ? [info.action === 'invoice_edit' ? 'عُدّلت' : info.action === 'invoice_duplicate' ? 'عُدّلت الفاتورة على جهازين وبقي آخر تعديل، فأُلغيت هذه' : 'أُلغيت', ' ', num(dateTimeText(info.created_at)), app.staff ? ` — ${staffName(app.staff, info.user_id)}` : '', info.data?.reason ? ` — السبب: ${info.data.reason}` : ''] : 'ملغاة',
     ' · لا تدخل في التقارير');
   // فاتورة قديمة أُدخلت لاحقًا من دفتر سابق: متى أُدخلت ومن أدخلها
   const back = invoice.type === 'sale' && invoice.status !== 'void' ? await app.sales.backdated(invoiceId) : null;

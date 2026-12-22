@@ -10,6 +10,7 @@ import { scanOnce } from '../../ui/scanner.js';
 import { suggestedOrderQty, reorderText, stockWorth } from '../../domain/inventory.js';
 import { searchProducts } from '../../domain/product.js';
 import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
+import { stockCost } from '../../domain/stock.js';
 import { whatsappLink } from '../../domain/ledger.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
@@ -123,7 +124,7 @@ export function renderInventory(el, params) {
   function stockTable(items, kind) {
     const seeCost = app.can('see_profit');
     const whText = (p) => (whQty.get(p.id) || []).map((x) => `${whNames.get(x.branch_id) || 'مخزن'}: ${formatQty(x.qty)}`).join(' · ');
-    const value = (p) => Math.round((Math.max(0, p.qty) * (p.avg_cost || 0)) / 1000);
+    const value = (p) => stockCost(p);
     const lvl = (p) => (kind === 'low' ? 'low' : p.qty <= 0 ? 'out' : '');
     return h('div', { class: 'section' }, dataTable({
       rows: items,

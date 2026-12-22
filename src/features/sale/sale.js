@@ -401,7 +401,7 @@ export function renderSale(el, params = {}) {
     if (!conv) return;
     const { product, pack } = conv;
     const s = await app.db.stock.get(product.id);
-    const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null, tier: cart.tier || 'retail' });
+    const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' });
     if (unitOf(product.unit).measured && !pack) return askQty(line);
     cart.lines = addLine(cart.lines, line);
     changed();
@@ -489,7 +489,7 @@ export function renderSale(el, params = {}) {
     const conv = inBase(hit.product);
     if (!conv) return;
     const s = await app.db.stock.get(hit.product.id);
-    const line = makeLine(conv.product, { qty: hit.qty, avgCost: s ? s.avgCost : null, key: `${hit.product.id}:scale:${code}:${Date.now()}` });
+    const line = makeLine(conv.product, { qty: hit.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, key: `${hit.product.id}:scale:${code}:${Date.now()}` });
     // ملصق الميزان بسعر المفرق دائمًا: وزنه أو سعره مطبوع عليه
     cart.lines = addLine(cart.lines, { ...line, prices: null, discount: hit.discount || 0 });
     changed();
@@ -652,7 +652,7 @@ export function renderSale(el, params = {}) {
             const conv = productInBase(it.product, { base, rates: app.shop?.settings?.rates });
             if (conv.error) throw new Error(conv.error);
             const s = await app.db.stock.get(conv.product.id);
-            let line = makeLine(conv.product, { qty: it.qty, avgCost: s ? s.avgCost : null, tier: cart.tier || 'retail' });
+            let line = makeLine(conv.product, { qty: it.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' });
             if (it.price !== line.unit_price) line = { ...line, unit_price: it.price, key: `${line.key}:custom` };
             lines = addLine(lines, line);
           } else {

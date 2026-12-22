@@ -16,7 +16,7 @@ import { createAccountingRepo } from '../src/features/accounting/repo.js';
 import { makeLine } from '../src/domain/cart.js';
 import { purchaseLine, purchaseVoidProblem, buildPurchaseVoid } from '../src/domain/inventory.js';
 import { makeClock } from '../src/domain/merge.js';
-import { stockValue, foldProduct, PURCHASE_VOID } from '../src/domain/stock.js';
+import { stockCost, foldProduct, PURCHASE_VOID } from '../src/domain/stock.js';
 import { balances, trialBalance, DRAWER } from '../src/domain/accounting.js';
 import { buildReport } from '../src/domain/reports.js';
 import { uuid } from '../src/core/ids.js';
@@ -124,7 +124,7 @@ test('void a credit purchase: goods out, cost back, the debt goes, books still m
   assertBalanced(b);
   assert.ok(!b.entries.some((e) => e.lines.some((l) => l.account === 'suspense')));
   assert.equal(-bal(b, 'ap'), 8000);
-  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
+  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
   assert.equal(bal(b, 'inventory'), stock);
   assert.equal(bal(b, DRAWER), (await t.cash.summary()).expectedCash);
   // التقرير: المشتريات بلا الملغاة

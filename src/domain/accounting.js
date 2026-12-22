@@ -8,7 +8,7 @@
 //   حساب الزبائن  = مجموع كشوف الزبائن          حساب التجار = مجموع كشوف التجار
 //   حساب الدرج    = «يجب أن يكون في الدرج الآن»   حساب البضاعة = قيمة المخزون بالتكلفة
 //   شيكات برسم التحصيل = الشيكات الواردة التي لم تُصرف بعد
-import { divRound } from './money.js';
+import { byTime, costFields, costValue, fineCost, foldProduct, REVALUE_NOTE } from './stock.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
 import { isVoidEntry, isDiscountEntry, isPayoutEntry, isOffsetEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
@@ -156,7 +156,33 @@ function paymentAccount(chart, p) {
   return chart.money(p.method_id);
 }
 
-const amountOf = (qty, unitCost) => divRound(Math.abs(qty) * (Number.isSafeInteger(unitCost) ? unitCost : 0), 1000);
+const costOf = (m) => costValue(Math.abs(m.qty), fineCost(m.unit_cost, m.cost_milli));
+/**
+ * حركات إعادة تقييم التكلفة: Map(id → { type: 'revalue' | 'opening', m: الحركة بتكلفتها }).
+ * حركة الخروج المكتوبة قبل 1.43 لا تحمل التكلفة القديمة: تُحسب من حركات الصنف التي قبلها.
+ */
+function revaluations(movements) {
+  const out = new Map();
+  const byProduct = new Map();
+  for (const m of movements) {
+    if (m.type === 'adjustment' && !m.ref_type && m.note === REVALUE_NOTE) byProduct.set(m.product_id, []);
+  }
+  if (!byProduct.size) return out;
+  for (const m of movements) if (!m.branch_id && byProduct.has(m.product_id)) byProduct.get(m.product_id).push(m);
+  for (const list of byProduct.values()) {
+    list.sort(byTime);
+    list.forEach((m, i) => {
+      if (m.note !== REVALUE_NOTE || m.type !== 'adjustment' || m.ref_type || m.qty >= 0) return;
+      let was = m;
+      if (!Number.isSafeInteger(m.unit_cost)) { const s = foldProduct(list.slice(0, i)); was = { ...m, ...costFields(fineCost(s.avgCost, s.avgFine)) }; }
+      const type = fineCost(was.unit_cost, was.cost_milli) > 0 ? 'revalue' : 'opening';
+      const back = list.slice(i + 1).find((x) => x.note === REVALUE_NOTE && x.qty === -m.qty && !out.has(x.id));
+      out.set(m.id, { type, m: was });
+      if (back) out.set(back.id, { type, m: back });
+    });
+  }
+  return out;
+}
 const pad = (n) => String(n).padStart(2, '0');
 /** يوم محلي 'YYYY-MM-DD' من وقت ISO. */
 export function dayKey(iso) {
@@ -440,21 +466,24 @@ export function buildJournal(data, chart) {
 
   // ----- المخزون خارج الفواتير: رصيد افتتاحي، جرد وتعديل، تالف — قيد واحد لكل يوم ونوع -----
   const stockDays = new Map();
+  // إعادة تقييم التكلفة (غُيّرت من بطاقة الصنف): خروج بالتكلفة القديمة ثم دخول بالجديدة، بالكمية نفسها. لا بضاعة دخلت
+  // ولا خرجت، فالقيد فرق القيمة وحده. وصنف لم تكن له تكلفة ثم كُتبت: بضاعة أول المدة عُرفت قيمتها، لا ربح.
+  const revalued = revaluations(movements);
   for (const m of movements) {
     if (m.ref_type === 'invoice' || isLinkMovement(m) || !['opening', 'adjustment', 'damage'].includes(m.type)) continue;
     // كمية كُتبت في بطاقة الصنف (لا جرد): بضاعة دخلت بلا فاتورة = بضاعة أول المدة، لا ربح
-    const type = m.type === 'adjustment' && m.qty > 0 && m.ref_type !== 'stock_count' ? 'opening' : m.type;
+    const type = revalued.get(m.id)?.type || (m.type === 'adjustment' && m.qty > 0 && m.ref_type !== 'stock_count' ? 'opening' : m.type);
     const key = `${dayKey(m.created_at)}:${type}`;
     const g = stockDays.get(key) || { type, at: m.created_at, value: 0, count: 0 };
-    const v = amountOf(m.qty, m.unit_cost);
+    const v = costOf(revalued.get(m.id)?.m || m);
     g.value += m.type === 'damage' ? -v : m.qty >= 0 ? v : -v;
-    g.count += 1;
+    if (type !== 'revalue' || m.qty > 0) g.count += 1;
     if (m.created_at > g.at) g.at = m.created_at;
     stockDays.set(key, g);
   }
   for (const [key, g] of stockDays) {
     const contra = g.type === 'opening' ? 'capital' : g.type === 'damage' ? 'damage' : 'stock_diff';
-    const memo = g.type === 'opening' ? 'بضاعة أول المدة (أُدخلت بلا فاتورة شراء)' : g.type === 'damage' ? 'بضاعة تالفة' : 'جرد وتعديل كميات';
+    const memo = g.type === 'opening' ? 'بضاعة أول المدة (أُدخلت بلا فاتورة شراء)' : g.type === 'damage' ? 'بضاعة تالفة' : g.type === 'revalue' ? 'تغيير تكلفة بضاعة موجودة' : 'جرد وتعديل كميات';
     const e = entry(`stock:${key}`, g.at, 'stock', `${memo} (${g.count} صنف)`);
     e.dr('inventory', g.value).cr(contra, g.value);
     e.done();

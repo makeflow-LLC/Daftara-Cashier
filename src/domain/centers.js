@@ -4,8 +4,9 @@
 //   مصاريفه: كل مصروف أو سند اختير له المركز (expenses.cost_center، vouchers.cost_center).
 //   التالف من أصنافه يُحسب عليه، ورسوم التحويل على «بلا مركز».
 // ما ليس له مركز يظهر في سطر «بلا مركز»، فمجموع الصافي = صافي الربح في تقرير الأرباح (مع إيرادات ومصاريف السندات).
-import { divRound, allocate } from './money.js';
-import { lineAmount } from './units.js';
+import { allocate } from './money.js';
+import { costValue, fineCost, knownFine } from './stock.js';
+import { lineCost } from './cart.js';
 
 export const NO_CENTER = 'none';
 
@@ -40,7 +41,7 @@ export function centerProblem({ name }, existing = [], exceptId = null) {
  */
 export function centerReport(data, centers, { from = null, to = null } = {}) {
   const { invoices = [], lines = [], products = [], expenses = [], vouchers = [], movements = [], accountTypes = new Map() } = data;
-  const costOf = new Map(products.map((p) => [p.id, p.cost_price || 0]));
+  const costOf = new Map(products.map((p) => [p.id, knownFine(null, p)]));
   const inRange = (d) => (!from || d >= from) && (!to || d < to);
   const active = new Set(centers.map((c) => c.id));
   const byCat = new Map();
@@ -72,13 +73,13 @@ export function centerReport(data, centers, { from = null, to = null } = {}) {
       const net = nets[k];
       const r = row(byCat.get(catOf.get(l.product_id)));
       r.sales += sign * (net - taxes[k]);
-      r.cost += sign * lineAmount(l.unit_cost || 0, l.qty);
+      r.cost += sign * lineCost(l);
     });
   }
   // التالف: بتكلفته على مركز تصنيفه
   for (const m of movements) {
     if (m.type !== 'damage' || !inRange(m.created_at)) continue;
-    row(byCat.get(catOf.get(m.product_id))).cost += divRound(Math.abs(m.qty) * (m.unit_cost || costOf.get(m.product_id) || 0), 1000);
+    row(byCat.get(catOf.get(m.product_id))).cost += costValue(Math.abs(m.qty), fineCost(m.unit_cost, m.cost_milli) || costOf.get(m.product_id) || 0);
   }
   for (const e of expenses) {
     if (e.deleted || !inRange(e.spent_at || e.created_at)) continue;

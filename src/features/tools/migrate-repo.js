@@ -2,6 +2,7 @@
 // - على دفعات (معاملة لكل 100 سجل): آلاف الأصناف لا تجمّد الجوال، وما حُفظ يبقى إن انقطع شيء.
 // - إعادة نقل الملف نفسه لا تكرر شيئًا (domain/migrate.js: planItems و planParties).
 // - آخر نقل يُتراجع عنه: ما أضافه ولم يُمسّ بعدُ يُحذف، ورصيده يُعكس فتبقى الدفاتر سليمة.
+import { costFields, fineCost, knownFine, revalueMovements } from '../../domain/stock.js';
 import { planItems, planParties, MIGRATE_NOTE, MIGRATE_SOURCE, EXCEL_SOURCE } from '../../domain/migrate.js';
 import { isShareableBarcode } from '../../domain/product.js';
 import { VOID_PREFIX, effectiveEntries } from '../../domain/ledger.js';
@@ -21,7 +22,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     const [products, stock, units, touched] = await Promise.all([db.products.toArray(), db.stock.toArray(), db.product_units.toArray(), touchedProducts()]);
     const qty = new Map(stock.map((s) => [s.product_id, s.qty]));
     return {
-      existing: products.filter((p) => !p.deleted).map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, sell_price: p.sell_price, cost_price: p.cost_price, category_id: p.category_id, qty: qty.get(p.id) || 0, touched: touched.has(p.id) })),
+      existing: products.filter((p) => !p.deleted).map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, sell_price: p.sell_price, cost_price: p.cost_price, cost_milli: p.cost_milli ?? null, category_id: p.category_id, qty: qty.get(p.id) || 0, touched: touched.has(p.id) })),
       packBarcodes: units.filter((u) => !u.deleted && u.barcode).map((u) => u.barcode),
     };
   }
@@ -73,10 +74,10 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
       const shared = [];
       await chunks(plan.add, onProgress, total, done, async (w, it) => {
         const p = await w.put('products', {
-          name: it.name, barcode: it.barcode, sell_price: it.sell_price, cost_price: it.cost_price, currency,
+          name: it.name, barcode: it.barcode, sell_price: it.sell_price, cost_price: it.cost_price, cost_milli: it.cost_milli ?? null, currency,
           category_id: it.category ? cats.get(it.category) || null : null, unit: it.unit || 'piece', low_stock: it.low_stock ?? null,
         });
-        if (it.qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: it.qty, unit_cost: it.cost_price, note });
+        if (it.qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: it.qty, ...costFields(fineCost(it.cost_price, it.cost_milli)), note });
         if (it.pack) await w.put('product_units', { product_id: p.id, name: it.pack.name, factor: it.pack.factor, barcode: null, sell_price: null });
         if (p.barcode && isShareableBarcode(p.barcode)) shared.push({ barcode: p.barcode, name: p.name });
         created.push(p.id);
@@ -89,15 +90,12 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
           await w.append('price_history', { product_id: p.id, old_sell: old.sell_price, new_sell: p.sell_price, old_cost: old.cost_price, new_cost: p.cost_price, reason: 'import' });
         }
         // التكلفة تغيّرت والبضاعة موجودة: نعيد تقييمها بها كما تفعل بطاقة الصنف (خروج ثم دخول بنفس الكمية)
-        if (old.cost_price !== p.cost_price && p.cost_price > 0) {
-          const s = await db.stock.get(p.id);
-          if (s && s.qty > 0 && s.avgCost !== p.cost_price) {
-            await w.append('movements', { product_id: p.id, type: 'adjustment', qty: -s.qty, unit_cost: null, note: 'إعادة تقييم التكلفة' });
-            await w.append('movements', { product_id: p.id, type: 'adjustment', qty: s.qty, unit_cost: p.cost_price, note: 'إعادة تقييم التكلفة' });
-          }
+        const fine = fineCost(p.cost_price, p.cost_milli);
+        if (fine > 0 && fineCost(old.cost_price, old.cost_milli) !== fine) {
+          for (const m of revalueMovements(await db.stock.get(p.id), fine)) await w.append('movements', { product_id: p.id, ...m });
         }
         // الكمية كما في الملف: تصحيح للرصيد الافتتاحي نفسه (بالزيادة أو النقص)، لا جرد ولا خسارة
-        if (c.qtyDiff) await w.append('movements', { product_id: p.id, type: 'opening', qty: c.qtyDiff, unit_cost: p.cost_price || c.item.cost_price, note });
+        if (c.qtyDiff) await w.append('movements', { product_id: p.id, type: 'opening', qty: c.qtyDiff, ...costFields(fine || fineCost(c.item.cost_price, c.item.cost_milli)), note });
       });
       // الكتالوج المشترك: باركود حقيقي + اسم (كما تفعل بطاقة الصنف)، آخر 500
       if (shared.length) {
@@ -168,7 +166,7 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
               if (!p || p.deleted) continue;
               if (touched.has(id)) { kept++; continue; }
               const s = await db.stock.get(id);
-              if (s && s.qty) await w.append('movements', { product_id: id, type: 'opening', qty: -s.qty, unit_cost: s.avgCost || p.cost_price, note: `${v.note || MIGRATE_NOTE} — تراجع` });
+              if (s && s.qty) await w.append('movements', { product_id: id, type: 'opening', qty: -s.qty, ...costFields(knownFine(s, p)), note: `${v.note || MIGRATE_NOTE} — تراجع` });
               await w.put('products', { ...p, deleted: true });
               removed++;
             }

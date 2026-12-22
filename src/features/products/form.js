@@ -7,7 +7,8 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { scanOnce } from '../../ui/scanner.js';
 import { parseMoney, formatMoney, CURRENCIES, shopCurrencies } from '../../domain/currency.js';
-import { formatDecimal } from '../../domain/money.js';
+import { divRound, formatDecimal } from '../../domain/money.js';
+import { COST_SCALE, fineCost, packCost } from '../../domain/stock.js';
 import { parseQty, formatQty, UNITS, unit as unitOf, QTY_SCALE, mainPack, splitByPack, lineAmount } from '../../domain/units.js';
 import { linkSheet, mergeFrom } from './link.js';
 import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack, packEntry } from '../../domain/product.js';
@@ -362,8 +363,9 @@ export async function renderProductForm(el, params) {
     if (qtyV === null) local.qty = 'الكمية غير صحيحة';
     const wholeR = wsOn ? (whole.value.trim() ? cleanWholesale(parseMoney(whole.value, currency) ?? -1) : { value: null }) : null;
     if (wholeR && wholeR.error) local.wholesale_price = wholeR.error;
-    let sellP = sellV, costP = costV, qtyP = qtyV, packsOut = f.units ? packs : null;
+    let sellP = sellV, costP = costV, costFineP = null, qtyP = qtyV, packsOut = f.units ? packs : null;
     // سعر الجملة للقطعة؛ بالعبوة: سعر جملة العبوة يُحفظ لها كما كُتب، وللقطعة حصتها (undefined = الميزة مطفأة، لا تغيير)
+    if (mode === 'piece' && editing && costV === editing.cost_price) costFineP = editing.cost_milli ?? null; // لم تُغيَّر: كسرها باقٍ
     let wholeP = wholeR ? wholeR.value : undefined;
     let codeP = normalizeBarcode(barcode.value) || null;
     if (mode !== 'piece' && !Object.keys(local).length) {
@@ -378,9 +380,9 @@ export async function renderProductForm(el, params) {
         if (editing) {
           // التعديل: الباركود يبقى كما سُجّل (باركود القطعة يُضاف من «امسح باركود الحبة» أدناه)
           const r = packToPiece({ count: n, sell: sellV, cost: costV, qty: qtyV });
-          sellP = r.sell; costP = r.cost; qtyP = r.qty + (looseV || 0);
+          sellP = r.sell; costP = r.cost; costFineP = r.costFine; qtyP = r.qty + (looseV || 0);
           // التكلفة كما هي إن لم يغيّرها (لا فرق أغورة من التحويل ذهابًا وإيابًا)
-          if (cost.value === initialPackCost) costP = editing.cost_price;
+          if (cost.value === initialPackCost) { costP = editing.cost_price; costFineP = editing.cost_milli ?? null; }
           // العبوة تُحفظ بسعرها: بيع كرتونة في شاشة البيع = 80 بالضبط، لا 24 × 3.33
           packsOut = upsertPack(packs, { name: packName(), count: n, sell: sellV, makeId: uuid });
           if (wholeR) ({ packs: packsOut, piece: wholeP } = packWholesale(packsOut, packName(), n, wholeR.value));
@@ -390,7 +392,7 @@ export async function renderProductForm(el, params) {
           const r = packEntry({ packs, name: packName(), count: n, sell: sellV, cost: costV, qty: qtyV, packBarcode: barcode.value, pieceBarcode: pieceCode.value, pieceSell: own, makeId: uuid });
           if (r.error) local.barcode = r.error;
           else {
-            sellP = r.sell; costP = r.cost; qtyP = r.qty + (looseV || 0); packsOut = r.packs; codeP = r.barcode;
+            sellP = r.sell; costP = r.cost; costFineP = r.costFine; qtyP = r.qty + (looseV || 0); packsOut = r.packs; codeP = r.barcode;
             if (wholeR) ({ packs: packsOut, piece: wholeP } = packWholesale(packsOut, packName(), n, wholeR.value));
           }
         }
@@ -404,7 +406,7 @@ export async function renderProductForm(el, params) {
         id: editing?.id || undefined,
         name: name.value, barcode: codeP,
         internal_code: !!codeP && isInternalBarcode(codeP),
-        sell_price: sellP, cost_price: costP, currency, unit: unitId, category_id: catId,
+        sell_price: sellP, cost_price: costP, cost_milli: costFineP, currency, unit: unitId, category_id: catId,
         ...(wholeP === undefined ? {} : { wholesale_price: wholeP }),
         low_stock: lowV, track_expiry: !!(f.expiry && expiry.value), expiry_date: f.expiry && expiry.value ? expiry.value : null,
         is_quick: isQuick, note: note.value.trim() || null,
@@ -491,7 +493,7 @@ export async function renderProductForm(el, params) {
       countIn.value = formatQty(pk0.factor);
       sell.value = moneyText(pk0.sell_price, currency);
       whole.value = pk0.wholesale_price ? moneyText(pk0.wholesale_price, currency) : p.wholesale_price ? moneyText(lineAmount(p.wholesale_price, pk0.factor), currency) : '';
-      cost.value = p.cost_price ? moneyText(lineAmount(p.cost_price, pk0.factor), currency) : '';
+      cost.value = p.cost_price ? moneyText(divRound(packCost(fineCost(p.cost_price, p.cost_milli), pk0.factor), COST_SCALE), currency) : '';
       initialPackCost = cost.value;
       const sp = splitByPack(Math.max(0, p.qty || 0), pk0.factor);
       qty.value = String(sp.packs);
@@ -527,6 +529,6 @@ function packWholesale(packs, name, count, value) {
 }
 
 function stripDerived(p) {
-  const { qty, avg_cost, units, images, ...rest } = p;
+  const { qty, avg_cost, avg_fine, units, images, ...rest } = p;
   return rest;
 }

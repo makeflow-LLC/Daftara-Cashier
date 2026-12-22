@@ -20,7 +20,7 @@ export const TABLES = [
     id: null, shop_id: null, name: '', kind: 'cash', fee_bp: 0, active: true, sort: 0, ...LWW } },
   { name: 'products', remote: 'cashier_products', mode: 'lww', columns: {
     id: null, shop_id: null, name: '', barcode: null, internal_code: false, category_id: null, unit: 'piece',
-    cost_price: 0, sell_price: 0, wholesale_price: null, currency: 'ILS', low_stock: null, track_expiry: false, expiry_date: null,
+    cost_price: 0, cost_milli: null, sell_price: 0, wholesale_price: null, currency: 'ILS', low_stock: null, track_expiry: false, expiry_date: null,
     is_quick: false, quick_sort: 0, parent_id: null, variant: null, note: null, scale_code: null, ...LWW } },
   { name: 'product_units', remote: 'cashier_product_units', mode: 'lww', columns: {
     id: null, shop_id: null, product_id: null, name: '', factor: 1000, barcode: null, sell_price: null, wholesale_price: null, ...LWW } },
@@ -40,7 +40,7 @@ export const TABLES = [
     attachment_path: null, created_by: null, ...LWW } },
   { name: 'invoice_lines', remote: 'cashier_invoice_lines', mode: 'append', columns: {
     id: null, shop_id: null, invoice_id: null, product_id: null, unit_id: null, name: '', unit: null,
-    unit_factor: 1000, qty: 0, unit_price: 0, discount: 0, total: 0, unit_cost: 0, position: 0, ...APPEND } },
+    unit_factor: 1000, qty: 0, unit_price: 0, discount: 0, total: 0, unit_cost: 0, cost_milli: null, position: 0, ...APPEND } },
   { name: 'payments', remote: 'cashier_payments', mode: 'append', columns: {
     id: null, shop_id: null, invoice_id: null, customer_id: null, supplier_id: null, cash_session_id: null,
     direction: 'in', method_id: null, method_kind: 'cash', amount: 0, fee: 0, currency: 'ILS',
@@ -52,7 +52,7 @@ export const TABLES = [
     id: null, shop_id: null, supplier_id: null, type: 'adjustment', amount: 0, invoice_id: null, payment_id: null,
     note: null, device_id: null, created_by: null, ...APPEND } },
   { name: 'movements', remote: 'cashier_inventory_movements', mode: 'append', columns: {
-    id: null, shop_id: null, branch_id: null, product_id: null, type: 'adjustment', qty: 0, unit_cost: null,
+    id: null, shop_id: null, branch_id: null, product_id: null, type: 'adjustment', qty: 0, unit_cost: null, cost_milli: null,
     ref_type: null, ref_id: null, expiry_date: null, note: null, device_id: null, created_by: null, ...APPEND } },
   { name: 'stock_counts', remote: 'cashier_stock_counts', mode: 'lww', columns: {
     id: null, shop_id: null, branch_id: null, status: 'open', diff_value: 0, note: null, applied_at: null, ...LWW } },

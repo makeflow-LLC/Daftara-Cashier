@@ -167,7 +167,7 @@ export function orderLabel(order) {
  *   - رسوم التوصيل: سطر مبلغ باسم «توصيل».
  * يرجع { lines, name, raff: { id, number }, discount (خصم الكوبون أو null), unpriced: [أسماء], unknown: عدد }.
  */
-export function orderCart(order, { productById = new Map(), avgCost = new Map(), base = 'ILS', rates = {} } = {}) {
+export function orderCart(order, { productById = new Map(), avgCost = new Map(), avgFine = new Map(), base = 'ILS', rates = {} } = {}) {
   const lines = [];
   const unpriced = [];
   let unknown = 0;
@@ -179,7 +179,7 @@ export function orderCart(order, { productById = new Map(), avgCost = new Map(),
     if (p && !p.deleted) {
       // صنف مسعّر بعملة أخرى: تكلفته بالعملة الأساسية (السعر نفسه من الطلب)
       const conv = productInBase(p, { base, rates });
-      const line = makeLine(conv.error ? { ...p, cost_price: 0 } : conv.product, { qty: qty * QTY_SCALE, avgCost: avgCost.get(p.id) ?? null, key: `${p.id}:raff${i}` });
+      const line = makeLine(conv.error ? { ...p, cost_price: 0, cost_milli: null } : conv.product, { qty: qty * QTY_SCALE, avgCost: avgCost.get(p.id) ?? null, avgFine: avgFine.get(p.id) ?? null, key: `${p.id}:raff${i}` });
       // سعر الطلب هو ما وُعد به الزبون: ‎:custom يمنع العروض من إعادة تسعيره
       lines.push({ ...line, unit_price: price, key: `${line.key}:custom` });
     } else if (price > 0) {
