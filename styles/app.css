@@ -1258,6 +1258,9 @@ body{font-weight:500}
 .g-shot img{display:block;width:100%;height:auto;border-radius:17px;background:#eef1f0}
 .g-shot figcaption{margin-top:6px;font-size:13.5px;color:var(--color-muted)}
 .g-shot.zoom{width:100%;max-width:420px}
+.g-art{width:100%;max-width:560px}.g-art.zoom{max-width:none}
+.g-art .g-shot-btn{border:2px solid var(--frame);background:#eff5f2;border-radius:16px}.g-art img{border-radius:14px}
+.g-step{flex:1;min-width:0}.g-step .g-shot{margin:var(--space-3) auto var(--space-1)}
 .g-actions{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-4)}
 .g-actions .btn{flex:1;min-width:150px}
 .g-open{margin-top:var(--space-4)}

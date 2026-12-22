@@ -908,7 +908,7 @@ export const TOPICS = [
   // ---------- أجهزة الكاشير ----------
   // صور hw-* رسوم توضيحية (scripts/guide-art.mjs) لا لقطات من التطبيق
   {
-    id: 'devices', cat: 'devices', icon: 'printer', title: 'أجهزة الكاشير: ماذا أحتاج وكيف أبدأ', open: '/settings/devices',
+    id: 'devices', cat: 'devices', icon: 'printer', title: 'أجهزة الكاشير', open: '/settings/devices',
     why: 'اشتريت جهاز كاشير، أو تفكر بشرائه؟ هنا كل قطعة وما تفعله، وصفحة واحدة في التطبيق تضبطها كلها وتجرّبها.',
     steps: [
       'اختر الجهاز الذي عليه التطبيق: حاسوب كاشير (ويندوز)، أو جهاز كاشير أندرويد، أو جوالك. كلها تعمل.',
@@ -923,7 +923,7 @@ export const TOPICS = [
       'قبل الشراء اسأل البائع: هل الطابعة ESC/POS؟ هل فيها منفذ DK للدرج؟ هل الميزان له منفذ RS232 أو يطبع ملصق باركود؟',
       'كل إعداد هنا لهذا الجهاز وحده. عندك أكثر من كاشير؟ اضبط كل واحد من عنده.',
     ],
-    shots: [], routes: ['/settings/devices'], keys: 'اجهزة كاشير نقطة بيع pos شراء معدات توصيل ربط هاردوير',
+    shots: ['hw-setup'], pics: [[4, 'devices']], routes: ['/settings/devices'], keys: 'اجهزة كاشير نقطة بيع pos شراء معدات توصيل ربط هاردوير',
   },
   {
     id: 'printer', cat: 'devices', icon: 'printer', title: 'طابعة الفواتير', open: '/settings/printer',
@@ -942,7 +942,7 @@ export const TOPICS = [
       'طابعة شبكة ولم نجدها؟ اطبع ورقة الفحص: أطفئها ثم شغّلها وأنت تضغط FEED. فيها العنوان (IP)، ويجب أن تتشابه أول ثلاثة أرقام منه مع عنوان جهازك.',
       'طابعة A4 تعمل من «نافذة الطباعة».',
     ],
-    shots: ['printer'], routes: ['/settings/printer'], keys: 'طباعة حرارية بلوتوث ورق ايصال شبكة لان usb ip اكس برنتر xprinter epson',
+    shots: [], pics: [[1, 'hw-paper'], [2, 'hw-connect'], [4, 'printer']], routes: ['/settings/printer'], keys: 'طباعة حرارية بلوتوث ورق ايصال شبكة لان usb ip اكس برنتر xprinter epson',
   },
   {
     id: 'drawer', cat: 'devices', icon: 'cash', title: 'درج النقد', open: '/settings/printer',
@@ -950,7 +950,7 @@ export const TOPICS = [
     steps: [
       'خلف الطابعة منفذ مكتوب عليه DK (أو Cash Drawer أو رسمة درج)، يشبه منفذ الهاتف. أوصل فيه سلك الدرج.',
       'لا تضعه في منفذ الشبكة (LAN): هو أعرض منه.',
-      'تأكد أن قفل الدرج على وضع الفتح: المفتاح عموديًا في أغلب الأدراج.',
+      'تأكد أن قفل الدرج ليس على وضع الإقفال. للقفل وضعان أو ثلاثة: إن لم يفتح فأدر المفتاح إلى وضع آخر وجرّب.',
       'في صفحة «طابعة الفواتير» شغّل «افتح الدرج مع البيع النقدي» ثم اضغط «جرّب الدرج».',
     ],
     tips: [
@@ -960,7 +960,7 @@ export const TOPICS = [
       'درج له سلك USB؟ اختر «على جهاز آخر» ثم «منفذ COM» (برنامج ويندوز).',
       'المفتاح يفتحه دائمًا إن انقطعت الكهرباء.',
     ],
-    shots: [], routes: [], keys: 'درج نقد نقود كاش فتح الدرج dk rj11 cash drawer',
+    shots: ['hw-drawer'], pics: [[1, 'hw-ports']], routes: [], keys: 'درج نقد نقود كاش فتح الدرج dk rj11 cash drawer',
   },
   {
     id: 'scanner', cat: 'devices', icon: 'scan', title: 'قارئ الباركود', open: '/settings/scanner',
@@ -977,7 +977,7 @@ export const TOPICS = [
       'تظهر حروف بدل الأرقام؟ بدّل لغة لوحة المفاتيح إلى English.',
       'قارئ الطاولة (الذي تمرّر المنتج أمامه) يعمل بالطريقة نفسها.',
     ],
-    shots: ['scanner'], routes: ['/settings/scanner'], keys: 'سكانر ماسح باركود قارئ ليزر usb بلوتوث',
+    shots: ['hw-scanner'], pics: [[3, 'scanner']], routes: ['/settings/scanner'], keys: 'سكانر ماسح باركود قارئ ليزر usb بلوتوث',
   },
   {
     id: 'customer-display', cat: 'devices', icon: 'eye', title: 'شاشة الزبون', open: '/settings/display',
@@ -994,7 +994,7 @@ export const TOPICS = [
       'أجهزة أندرويد بشاشتين: تعمل بالطريقة نفسها بلا فصل.',
       'شاشة أرقام صغيرة على عمود: شغّلها من أسفل الصفحة نفسها واختر منفذها (برنامج ويندوز).',
     ],
-    shots: ['display'], routes: ['/settings/display'], keys: 'شاشة مزدوجة ثانية زبون دبل سكرين خصوصية توسيع نسخ extend duplicate عمود',
+    shots: ['hw-screens'], pics: [[2, 'display']], routes: ['/settings/display'], keys: 'شاشة مزدوجة ثانية زبون دبل سكرين خصوصية توسيع نسخ extend duplicate عمود',
   },
   {
     id: 'scale', cat: 'devices', icon: 'scale', title: 'الميزان', open: '/settings/scale',
@@ -1012,7 +1012,7 @@ export const TOPICS = [
       'ميزان الملصقات يعمل على كل الأجهزة، والميزان الموصول في برنامج ويندوز.',
       'جرّب بصنف واحد قبل الاعتماد عليه.',
     ],
-    shots: ['scale'], routes: ['/settings/scale'], keys: 'ميزان وزن ملصق خضار لحمة rs232 com كيلو',
+    shots: ['hw-scale'], pics: [[2, 'scale']], routes: ['/settings/scale'], keys: 'ميزان وزن ملصق خضار لحمة rs232 com كيلو',
   },
   {
     id: 'label-printer', cat: 'devices', icon: 'tag', title: 'طابعة الملصقات', open: '/settings/labels',
@@ -1028,7 +1028,7 @@ export const TOPICS = [
       'زحفت الطباعة إلى الملصق التالي؟ أطفئها ثم شغّلها وأنت تضغط FEED فتقيس الفراغ وحدها.',
       'بلا طابعة ملصقات: «ملف PDF» يطبع 24 ملصقًا على ورقة A4.',
     ],
-    shots: ['label-printer'], routes: ['/settings/labels'], keys: 'ملصق ليبل ستيكر باركود سعر tsc zebra xprinter',
+    shots: [], pics: [[2, 'label-printer'], [3, 'hw-label']], routes: ['/settings/labels'], keys: 'ملصق ليبل ستيكر باركود سعر tsc zebra xprinter',
   },
   {
     id: 'card-machine', cat: 'devices', icon: 'wallet', title: 'جهاز البطاقة (فيزا)', open: '/settings/payments',
@@ -1040,7 +1040,7 @@ export const TOPICS = [
       'آخر اليوم قارن تقرير طرق الدفع بورقة إغلاق جهاز البنك.',
     ],
     tips: ['التطبيق لا يتصل بجهاز البنك ولا يرى رقم أي بطاقة.', 'جزء نقدًا وجزء بطاقة: «تقسيم الدفع».'],
-    shots: ['payments'], routes: [], keys: 'فيزا بطاقة ماستر بنك جهاز دفع visa pos',
+    shots: ['hw-card'], pics: [[1, 'payments']], routes: [], keys: 'فيزا بطاقة ماستر بنك جهاز دفع visa pos',
   },
   {
     id: 'windows-pos', cat: 'devices', icon: 'sliders', title: 'حاسوب الكاشير (ويندوز)', open: '/settings/devices',
@@ -1049,14 +1049,14 @@ export const TOPICS = [
       'نزّل برنامج ويندوز من makeflow.tech وثبّته. نسخة المتصفح لا تفتح الدرج ولا تقرأ الميزان.',
       'الإعدادات ← «أجهزة الكاشير»: شغّل «افتح البرنامج مع ويندوز» و«ملء الشاشة».',
       'الإعدادات ← «القفل والأصوات وشاشة البيع»: شغّل «افتح التطبيق على شاشة البيع».',
-      'شاشة لمس ولا تظهر لوحة المفاتيح؟ إعدادات ويندوز ← Time & language ← Typing ← Touch keyboard: اختر Always.',
+      'شاشة لمس ولا تظهر لوحة المفاتيح؟ في إعدادات ويندوز افتح Time & language ثم Typing ثم Touch keyboard، واختر Always.',
     ],
     tips: [
       'اربط كل بائع برمزه من «الموظفون والصلاحيات».',
-      'أوقف سكون الجهاز: إعدادات ويندوز ← System ← Power ← Sleep: اختر Never.',
+      'أوقف سكون الجهاز: في إعدادات ويندوز افتح System ثم Power ثم Sleep، واختر Never.',
       'اعمل حسابًا من «حسابي»: بياناتك محفوظة لو تعطل الجهاز.',
     ],
-    shots: ['devices'], routes: [], keys: 'ويندوز حاسوب كمبيوتر شاشة لمس تشغيل تلقائي ملء الشاشة',
+    shots: [], pics: [[2, 'devices']], routes: [], keys: 'ويندوز حاسوب كمبيوتر شاشة لمس تشغيل تلقائي ملء الشاشة',
   },
   {
     id: 'android-pos', cat: 'devices', icon: 'phone', title: 'جهاز كاشير أندرويد', open: '/settings/devices',
@@ -1068,7 +1068,7 @@ export const TOPICS = [
       'بشاشتين: شغّل «شاشة الزبون».',
     ],
     tips: ['القارئ المدمج في الجهاز يعمل إن كان مضبوطًا على الكتابة (Keyboard أو Wedge) من إعدادات الجهاز.', 'طابعة مدمجة لا تظهر في القائمة؟ أرسل لنا اسم الجهاز من «أرسل ملاحظة».'],
-    shots: [], routes: [], keys: 'اندرويد sunmi صنمي محمول طابعة مدمجة يدوي',
+    shots: ['hw-android'], routes: [], keys: 'اندرويد sunmi صنمي محمول طابعة مدمجة يدوي',
   },
   // ---------- الإعدادات والحساب ----------
   {
@@ -1299,6 +1299,17 @@ export const SHOT_CAPTIONS = {
   printer: 'طابعة الفواتير والدرج',
   scale: 'الميزان',
   devices: 'أجهزة الكاشير: حالة كل جهاز',
+  'hw-setup': 'الطقم كامل: ابدأ بالطابعة والقارئ',
+  'hw-connect': 'ثلاث طرق لتوصيل الطابعة',
+  'hw-ports': 'المنافذ خلف الطابعة',
+  'hw-paper': 'اتجاه الورق في أغلب الطابعات',
+  'hw-drawer': 'الدرج يوصل بالطابعة لا بالحاسوب',
+  'hw-scanner': 'أنواع القارئ',
+  'hw-screens': 'اختر «توسيع» لا «نسخ»',
+  'hw-scale': 'نوعا الميزان',
+  'hw-label': 'قس الملصق قبل اختيار مقاسه',
+  'hw-card': 'جهاز البنك ثم التطبيق',
+  'hw-android': 'أجهزة أندرويد',
   scanner: 'فحص قارئ الباركود',
   display: 'شاشة الزبون',
   'label-printer': 'طابعة الملصقات',

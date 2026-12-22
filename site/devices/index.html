@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>أجهزة الكاشير مع دفترة: دليل التوصيل بالصور</title>
+<meta name="description" content="كيف توصل طابعة الفواتير ودرج النقد وقارئ الباركود وشاشة الزبون والميزان وطابعة الملصقات بدفترة كاشير، بالصور خطوة بخطوة.">
+<meta name="theme-color" content="#0e7a51">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<!-- يولَّد من src/domain/guide.js: npm run guide:site. لا تعدّله هنا -->
+<style>
+/* دليل الاستخدام المصوّر للزبائن (makeflow.tech/apps/cashier/guide/). صفحة ثابتة على نسق صفحة التنزيل.
+   الصور هي صور الدليل داخل التطبيق: تُرفع مع نسخة الويب في ../app/guide/ فلا تُكرَّر هنا. */
+:root{--bg:#f3f2f2;--card:#fff;--text:#201e1d;--muted:#605d5d;--line:rgba(32,30,29,.12);--brand:#0e7a51;--brand-soft:#e8f5ee;--brand-ink:#085134;
+  --grad:linear-gradient(135deg,#0e7a51 0%,#0b6b63 55%,#0a5577 100%);color-scheme:light}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.8 "Noto Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif}
+header{background:var(--grad);color:#fff;padding:30px 16px 34px;text-align:center}
+header img{width:64px;height:64px;border-radius:18px;background:#fff;padding:5px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+h1{margin:10px 0 4px;font-size:27px;line-height:1.4}
+header p{margin:0 auto;max-width:520px;opacity:.92}
+.dl{display:inline-block;margin-top:14px;padding:9px 18px;border-radius:999px;background:#fff;color:var(--brand-ink);font-weight:700;text-decoration:none}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--line)}
+nav div{display:flex;gap:8px;overflow-x:auto;max-width:900px;margin:0 auto;padding:10px 16px;scrollbar-width:none}
+nav div::-webkit-scrollbar{display:none}
+nav a{flex:none;padding:6px 14px;border-radius:999px;background:var(--card);border:2px solid var(--line);color:var(--brand-ink);font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+main{max-width:900px;margin:0 auto;padding:0 16px 30px}
+section{scroll-margin-top:64px;padding-top:26px}
+h2{margin:0 0 6px;font-size:24px;color:var(--brand-ink)}
+.lead p{margin:0 0 6px;color:var(--muted)}
+.step{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:16px 18px;margin-top:14px}
+h3{margin:0 0 6px;font-size:19px}
+p{margin:8px 0}
+ol,ul{margin:8px 0;padding-inline-start:24px}li{margin:5px 0}
+ol>li::marker{color:var(--brand);font-weight:700}
+figure{margin:14px auto 4px;text-align:center}
+figure img{display:block;margin:0 auto;width:270px;max-width:100%;height:auto;border-radius:22px;border:2px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.08)}
+figure.wide img{width:640px;border-radius:16px;box-shadow:none}
+.dl.more{margin:4px 0;background:var(--brand);color:#fff}
+figcaption{margin-top:6px;color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:16px}
+th,td{text-align:start;padding:8px 10px;border-bottom:2px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-size:14px}
+td:first-child{font-weight:700;white-space:nowrap}
+.wa{display:block;text-align:center;margin-top:26px;padding:14px;border-radius:16px;background:#25d366;color:#fff;font-weight:700;text-decoration:none}
+footer{text-align:center;color:var(--muted);font-size:14px;padding:10px 16px 30px}
+footer a{color:var(--brand-ink);font-weight:700}
+@media (min-width:720px){
+  .has-fig{display:grid;grid-template-columns:1fr 270px;gap:24px;align-items:start}
+  .has-fig figure{margin:0}
+  .has-fig figure+figure{grid-column:2}
+}
+@media print{nav,.dl,.wa{display:none}.step{break-inside:avoid}}
+figure.art img{width:640px;border-radius:16px;box-shadow:none}
+.tips{margin-top:14px;padding:12px 16px;border-radius:14px;background:var(--brand-soft)}
+.tips ul{margin:4px 0 0}
+</style>
+</head>
+<body>
+<header>
+  <img src="../icon.svg" alt="">
+  <h1>أجهزة الكاشير</h1>
+  <p>عندك أجهزة أو تنوي شراءها؟ هنا أين يوصل كل سلك، وكيف تجرّب كل جهاز.</p>
+  <a class="dl" href="../">تنزيل التطبيق</a>
+</header>
+<nav aria-label="الأجهزة"><div>
+<a href="#devices">أجهزة الكاشير</a>
+<a href="#printer">طابعة الفواتير</a>
+<a href="#drawer">درج النقد</a>
+<a href="#scanner">قارئ الباركود</a>
+<a href="#customer-display">شاشة الزبون</a>
+<a href="#scale">الميزان</a>
+<a href="#label-printer">طابعة الملصقات</a>
+<a href="#card-machine">جهاز البطاقة (فيزا)</a>
+<a href="#windows-pos">حاسوب الكاشير (ويندوز)</a>
+<a href="#android-pos">جهاز كاشير أندرويد</a>
+</div></nav>
+<main>
+<section id="devices">
+<h2>أجهزة الكاشير</h2>
+<div class="lead"><p>اشتريت جهاز كاشير، أو تفكر بشرائه؟ هنا كل قطعة وما تفعله، وصفحة واحدة في التطبيق تضبطها كلها وتجرّبها.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-setup.webp" alt="الطقم كامل: ابدأ بالطابعة والقارئ" width="640" height="418" loading="lazy"><figcaption>الطقم كامل: ابدأ بالطابعة والقارئ</figcaption></figure>
+<ol>
+<li>اختر الجهاز الذي عليه التطبيق: حاسوب كاشير (ويندوز)، أو جهاز كاشير أندرويد، أو جوالك. كلها تعمل.</li>
+<li>ابدأ بقطعتين: قارئ باركود وطابعة فواتير. البقية تضيفها متى احتجتها.</li>
+<li>وصّل القطع والأجهزة مطفأة، ثم شغّل الطابعة أولًا ثم الجهاز.</li>
+<li>في التطبيق: الإعدادات ← «أجهزة الكاشير». افتح كل قطعة واضغط زر التجربة فيها.
+<figure><img src="../app/guide/devices.webp" alt="أجهزة الكاشير: حالة كل جهاز" width="270" height="554" loading="lazy"><figcaption>أجهزة الكاشير: حالة كل جهاز</figcaption></figure></li>
+<li>القطعة التي تعمل يظهر بجانبها «جاهز».</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>أقل ما يكفي محلًا صغيرًا: جوال وطابعة بلوتوث 58 ملم.</li>
+<li>سوبرماركت: حاسوب كاشير بشاشتين، طابعة 80 ملم بقاطع، درج، قارئ، وميزان.</li>
+<li>قبل الشراء اسأل البائع: هل الطابعة ESC/POS؟ هل فيها منفذ DK للدرج؟ هل الميزان له منفذ RS232 أو يطبع ملصق باركود؟</li>
+<li>كل إعداد هنا لهذا الجهاز وحده. عندك أكثر من كاشير؟ اضبط كل واحد من عنده.</li>
+</ul></div>
+</div>
+</section>
+<section id="printer">
+<h2>طابعة الفواتير</h2>
+<div class="lead"><p>تطبع الفاتورة فورًا بلا نافذة، وتقصّ الورقة، وتفتح الدرج. العربية تخرج سليمة على أي طابعة حرارية 58 أو 80 ملم.</p></div>
+<div class="step">
+
+<ol>
+<li>وصّل كهرباء الطابعة، وضع الورق بحيث يخرج من الأمام. الوجه الذي يسودّ إذا خدشته بظفرك هو وجه الطباعة.
+<figure class="art"><img src="../app/guide/hw-paper.webp" alt="اتجاه الورق في أغلب الطابعات" width="640" height="356" loading="lazy"><figcaption>اتجاه الورق في أغلب الطابعات</figcaption></figure></li>
+<li>وصّلها بالجهاز: سلك USB، أو سلك شبكة في نفس الراوتر، أو بلوتوث (اقرنها من إعدادات الجهاز، والرمز غالبًا 0000 أو 1234).
+<figure class="art"><img src="../app/guide/hw-connect.webp" alt="ثلاث طرق لتوصيل الطابعة" width="640" height="418" loading="lazy"><figcaption>ثلاث طرق لتوصيل الطابعة</figcaption></figure></li>
+<li>في ويندوز: ثبّت تعريفها من القرص أو موقع الشركة حتى تظهر بين الطابعات.</li>
+<li>الإعدادات ← «أجهزة الكاشير» ← «طابعة الفواتير»: اختر كيف وصّلتها ثم اخترها.
+<figure><img src="../app/guide/printer.webp" alt="طابعة الفواتير والدرج" width="270" height="554" loading="lazy"><figcaption>طابعة الفواتير والدرج</figcaption></figure></li>
+<li>اختر عرض الورق (58 أو 80 ملم) واضغط «اطبع ورقة تجربة». يجب أن يظهر الإطار كاملًا.</li>
+<li>شغّل «اطبع كل فاتورة بيع تلقائيًا».</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>خرجت الورقة بيضاء؟ الورق مقلوب.</li>
+<li>خرجت رموز غريبة؟ الطابعة ليست حرارية من نوع ESC/POS: اختر «نافذة الطباعة».</li>
+<li>طابعة شبكة ولم نجدها؟ اطبع ورقة الفحص: أطفئها ثم شغّلها وأنت تضغط FEED. فيها العنوان (IP)، ويجب أن تتشابه أول ثلاثة أرقام منه مع عنوان جهازك.</li>
+<li>طابعة A4 تعمل من «نافذة الطباعة».</li>
+</ul></div>
+</div>
+</section>
+<section id="drawer">
+<h2>درج النقد</h2>
+<div class="lead"><p>الدرج لا يوصل بالحاسوب، بل بالطابعة: هي التي تفتحه. وصّله مرة واحدة فيفتح وحده مع كل بيع نقدي.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-drawer.webp" alt="الدرج يوصل بالطابعة لا بالحاسوب" width="640" height="382" loading="lazy"><figcaption>الدرج يوصل بالطابعة لا بالحاسوب</figcaption></figure>
+<ol>
+<li>خلف الطابعة منفذ مكتوب عليه DK (أو Cash Drawer أو رسمة درج)، يشبه منفذ الهاتف. أوصل فيه سلك الدرج.
+<figure class="art"><img src="../app/guide/hw-ports.webp" alt="المنافذ خلف الطابعة" width="640" height="382" loading="lazy"><figcaption>المنافذ خلف الطابعة</figcaption></figure></li>
+<li>لا تضعه في منفذ الشبكة (LAN): هو أعرض منه.</li>
+<li>تأكد أن قفل الدرج ليس على وضع الإقفال. للقفل وضعان أو ثلاثة: إن لم يفتح فأدر المفتاح إلى وضع آخر وجرّب.</li>
+<li>في صفحة «طابعة الفواتير» شغّل «افتح الدرج مع البيع النقدي» ثم اضغط «جرّب الدرج».</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>يفتح مع النقد فقط. البيع الآجل والتحويل لا يفتحانه.</li>
+<li>فتحه بلا بيع: الصندوق ← «افتح الدرج»، ويُسجَّل من فتحه ومتى.</li>
+<li>لا يفتح والطابعة تطبع؟ السلك في المنفذ الخطأ، أو القفل مغلق، أو السلك من نوع آخر: اطلب من البائع «سلك درج RJ11 لطابعة فواتير».</li>
+<li>درج له سلك USB؟ اختر «على جهاز آخر» ثم «منفذ COM» (برنامج ويندوز).</li>
+<li>المفتاح يفتحه دائمًا إن انقطعت الكهرباء.</li>
+</ul></div>
+</div>
+</section>
+<section id="scanner">
+<h2>قارئ الباركود</h2>
+<div class="lead"><p>يضيف الصنف بمسحة واحدة، أسرع من الكاميرا والبحث. القارئ يكتب الباركود كأنه لوحة مفاتيح، فلا يحتاج تعريفًا ولا إعدادًا.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-scanner.webp" alt="أنواع القارئ" width="640" height="382" loading="lazy"><figcaption>أنواع القارئ</figcaption></figure>
+<ol>
+<li>سلك USB: وصّله وانتظر الصفّارة.</li>
+<li>لاسلكي: وصّل قطعته الصغيرة في USB. بلوتوث: اقرنه من إعدادات الجهاز بوضع لوحة المفاتيح (HID).</li>
+<li>الإعدادات ← «أجهزة الكاشير» ← «قارئ الباركود»، وامسح أي منتج: يقول لك إن كان ضبطه صحيحًا.
+<figure><img src="../app/guide/scanner.webp" alt="فحص قارئ الباركود" width="270" height="554" loading="lazy"><figcaption>فحص قارئ الباركود</figcaption></figure></li>
+<li>افتح «بيع» وامسح: يُضاف الصنف فورًا.</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>يعمل مع الجوال أيضًا: قارئ بلوتوث، أو USB بوصلة OTG.</li>
+<li>يصفّر ولا يحدث شيء؟ امسح من دفتره رمز «USB Keyboard» ثم «Add Enter».</li>
+<li>تظهر حروف بدل الأرقام؟ بدّل لغة لوحة المفاتيح إلى English.</li>
+<li>قارئ الطاولة (الذي تمرّر المنتج أمامه) يعمل بالطريقة نفسها.</li>
+</ul></div>
+</div>
+</section>
+<section id="customer-display">
+<h2>شاشة الزبون</h2>
+<div class="lead"><p>الجهاز بشاشتين ينسخ شاشتك على شاشة الزبون، فيرى أسماء الناس وديونهم. شغّلها هنا فتعرض له أصنافه والمجموع والباقي فقط.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-screens.webp" alt="اختر «توسيع» لا «نسخ»" width="640" height="498" loading="lazy"><figcaption>اختر «توسيع» لا «نسخ»</figcaption></figure>
+<ol>
+<li>وصّل الشاشة الثانية (في أغلب أجهزة الكاشير مدمجة من الخلف).</li>
+<li>الإعدادات ← «أجهزة الكاشير» ← «شاشة الزبون» ← «شغّل شاشة الزبون».
+<figure><img src="../app/guide/display.webp" alt="شاشة الزبون" width="270" height="554" loading="lazy"><figcaption>شاشة الزبون</figcaption></figure></li>
+<li>قال «الجهاز يرى شاشة واحدة»؟ اضغط «افصل الشاشتين». أو من لوحة المفاتيح: Windows مع P ثم «توسيع» (Extend).</li>
+<li>افتح «بيع» وأضف صنفًا: يظهر على شاشة الزبون فورًا.</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>لا تعرض اسم أي زبون ولا دينه ولا ربحك.</li>
+<li>الاستلام بالمحفظة: رمز QR يظهر عليها كبيرًا فيمسحه الزبون بجواله.</li>
+<li>أجهزة أندرويد بشاشتين: تعمل بالطريقة نفسها بلا فصل.</li>
+<li>شاشة أرقام صغيرة على عمود: شغّلها من أسفل الصفحة نفسها واختر منفذها (برنامج ويندوز).</li>
+</ul></div>
+</div>
+</section>
+<section id="scale">
+<h2>الميزان</h2>
+<div class="lead"><p>خضار أو لحمة أو مكسرات؟ الوزن يدخل الفاتورة وحده بلا كتابة. نوعان: ميزان موصول بسلك يقرأ التطبيق وزنه، وميزان يطبع ملصقًا عليه باركود.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-scale.webp" alt="نوعا الميزان" width="640" height="498" loading="lazy"><figcaption>نوعا الميزان</figcaption></figure>
+<ol>
+<li>ميزان بسلك (برنامج ويندوز): وصّله بمنفذ COM في الحاسوب، أو بمحوّل «USB إلى RS232».</li>
+<li>الإعدادات ← «أجهزة الكاشير» ← «الميزان»: شغّل «اقرأ الوزن من الميزان» واختر المنفذ. التطبيق يكتشف الباقي في نحو نصف دقيقة: ضع شيئًا على الميزان وقارن الرقمين.
+<figure><img src="../app/guide/scale.webp" alt="الميزان" width="270" height="554" loading="lazy"><figcaption>الميزان</figcaption></figure></li>
+<li>في البيع اختر الصنف: يُكتب وزنه حين يستقر. للوزن التالي ارفع البضاعة واضغط «وزن آخر».</li>
+<li>ميزان يطبع ملصقًا: شغّل «قراءة باركود الميزان» واختر شكل الملصق كما في الميزان (الأشهر: يبدأ بـ 20–29، رقم الصنف 5 أرقام، ثم الوزن بالغرام).</li>
+<li>ثم في بطاقة كل صنف يُوزن ← «خيارات إضافية» اكتب «رقم الصنف في الميزان».</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>وحدة الصنف يجب أن تكون كيلو أو أوقية أو غرام.</li>
+<li>لم يُعرف الميزان؟ افتح إعداداته وشغّل الإرسال المستمر على RS232 (Continuous أو Stream)، ثم اضغط «اكتشف ضبط الميزان».</li>
+<li>ميزان الملصقات يعمل على كل الأجهزة، والميزان الموصول في برنامج ويندوز.</li>
+<li>جرّب بصنف واحد قبل الاعتماد عليه.</li>
+</ul></div>
+</div>
+</section>
+<section id="label-printer">
+<h2>طابعة الملصقات</h2>
+<div class="lead"><p>بضاعة بلا باركود، أو تريد السعر على كل قطعة؟ تطبع ملصقًا صغيرًا عليه الاسم والباركود والسعر، ثم تمسحه في البيع.</p></div>
+<div class="step">
+
+<ol>
+<li>ركّب رول الملصقات، ووصّل الطابعة بسلك USB أو الشبكة أو بلوتوث.</li>
+<li>الإعدادات ← «أجهزة الكاشير» ← «طابعة الملصقات»: اختر الطابعة.
+<figure><img src="../app/guide/label-printer.webp" alt="طابعة الملصقات" width="270" height="554" loading="lazy"><figcaption>طابعة الملصقات</figcaption></figure></li>
+<li>قس الملصق بالمسطرة واختر مقاسه (مثل 40×30 ملم)، واختر نوع الطابعة.
+<figure class="art"><img src="../app/guide/hw-label.webp" alt="قس الملصق قبل اختيار مقاسه" width="640" height="382" loading="lazy"><figcaption>قس الملصق قبل اختيار مقاسه</figcaption></figure></li>
+<li>اضغط «اطبع ملصق تجربة». ثم «ملصقات الأصناف» لاختيار الأصناف وعدد النسخ.</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>طابعة الملصقات غير طابعة الفواتير: ورقها ملصقات متقطعة لا رول متصل.</li>
+<li>زحفت الطباعة إلى الملصق التالي؟ أطفئها ثم شغّلها وأنت تضغط FEED فتقيس الفراغ وحدها.</li>
+<li>بلا طابعة ملصقات: «ملف PDF» يطبع 24 ملصقًا على ورقة A4.</li>
+</ul></div>
+</div>
+</section>
+<section id="card-machine">
+<h2>جهاز البطاقة (فيزا)</h2>
+<div class="lead"><p>جهاز البنك يعمل وحده بجانب التطبيق: تكتب فيه المبلغ، وتسجّل البيع في التطبيق بطريقة دفع خاصة، فتعرف آخر اليوم كم دخل من البطاقات.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-card.webp" alt="جهاز البنك ثم التطبيق" width="640" height="293" loading="lazy"><figcaption>جهاز البنك ثم التطبيق</figcaption></figure>
+<ol>
+<li>الإعدادات ← «طرق الدفع» ← «أضف طريقة دفع» وسمّها «فيزا» أو باسم البنك.
+<figure><img src="../app/guide/payments.webp" alt="طرق الدفع" width="270" height="554" loading="lazy"><figcaption>طرق الدفع</figcaption></figure></li>
+<li>عند البيع: «ادفع»، واكتب المبلغ الظاهر على جهاز البنك.</li>
+<li>بعد أن يوافق الجهاز اختر «فيزا» في التطبيق.</li>
+<li>آخر اليوم قارن تقرير طرق الدفع بورقة إغلاق جهاز البنك.</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>التطبيق لا يتصل بجهاز البنك ولا يرى رقم أي بطاقة.</li>
+<li>جزء نقدًا وجزء بطاقة: «تقسيم الدفع».</li>
+</ul></div>
+</div>
+</section>
+<section id="windows-pos">
+<h2>حاسوب الكاشير (ويندوز)</h2>
+<div class="lead"><p>حتى يعمل الحاسوب كجهاز كاشير: تشغّله صباحًا فيفتح البرنامج على شاشة البيع، ولا يخرج منه البائع بالخطأ.</p></div>
+<div class="step">
+
+<ol>
+<li>نزّل برنامج ويندوز من makeflow.tech وثبّته. نسخة المتصفح لا تفتح الدرج ولا تقرأ الميزان.</li>
+<li>الإعدادات ← «أجهزة الكاشير»: شغّل «افتح البرنامج مع ويندوز» و«ملء الشاشة».
+<figure><img src="../app/guide/devices.webp" alt="أجهزة الكاشير: حالة كل جهاز" width="270" height="554" loading="lazy"><figcaption>أجهزة الكاشير: حالة كل جهاز</figcaption></figure></li>
+<li>الإعدادات ← «القفل والأصوات وشاشة البيع»: شغّل «افتح التطبيق على شاشة البيع».</li>
+<li>شاشة لمس ولا تظهر لوحة المفاتيح؟ في إعدادات ويندوز افتح Time &amp; language ثم Typing ثم Touch keyboard، واختر Always.</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>اربط كل بائع برمزه من «الموظفون والصلاحيات».</li>
+<li>أوقف سكون الجهاز: في إعدادات ويندوز افتح System ثم Power ثم Sleep، واختر Never.</li>
+<li>اعمل حسابًا من «حسابي»: بياناتك محفوظة لو تعطل الجهاز.</li>
+</ul></div>
+</div>
+</section>
+<section id="android-pos">
+<h2>جهاز كاشير أندرويد</h2>
+<div class="lead"><p>جهاز محمول بطابعة مدمجة، أو جهاز طاولة بشاشتين (مثل Sunmi). يعمل عليه تطبيق أندرويد نفسه الذي على جوالك.</p></div>
+<div class="step">
+<figure class="art"><img src="../app/guide/hw-android.webp" alt="أجهزة أندرويد" width="640" height="382" loading="lazy"><figcaption>أجهزة أندرويد</figcaption></figure>
+<ol>
+<li>نزّل التطبيق من makeflow.tech على الجهاز وادخل بنفس حساب المحل: كل أصنافك تظهر.</li>
+<li>الطابعة المدمجة: «طابعة الفواتير» ← «بلوتوث» واختر InnerPrinter، ولو لم تقرن شيئًا.</li>
+<li>طابعة خارجية: سلك USB (يسألك الجهاز عن الإذن أول مرة: وافق)، أو الشبكة، أو بلوتوث.</li>
+<li>بشاشتين: شغّل «شاشة الزبون».</li>
+</ol>
+<div class="tips"><b>نصائح</b><ul>
+<li>القارئ المدمج في الجهاز يعمل إن كان مضبوطًا على الكتابة (Keyboard أو Wedge) من إعدادات الجهاز.</li>
+<li>طابعة مدمجة لا تظهر في القائمة؟ أرسل لنا اسم الجهاز من «أرسل ملاحظة».</li>
+</ul></div>
+</div>
+</section>
+  <a class="wa" href="https://wa.me/970567900316?text=%D9%85%D8%B1%D8%AD%D8%A8%D9%8B%D8%A7%D8%8C%20%D8%B9%D9%86%D8%AF%D9%8A%20%D8%B3%D8%A4%D8%A7%D9%84%20%D8%B9%D9%86%20%D8%AF%D9%81%D8%AA%D8%B1%D8%A9%20%D9%83%D8%A7%D8%B4%D9%8A%D8%B1">سؤال أو مساعدة؟ راسلنا على واتساب</a>
+</main>
+<footer>دفترة كاشير — أحد منتجات <b>MakeFlow</b><br><a href="../">صفحة التنزيل</a> · <a href="../guide/">دليل الاستخدام</a> · <a href="../privacy.html">سياسة الخصوصية</a> · <a href="../terms.html">شروط الاستخدام</a></footer>
+</body>
+</html>

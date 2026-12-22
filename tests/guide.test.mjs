@@ -32,13 +32,19 @@ test('topics are complete and point at real screens and images', () => {
       seenRoutes.add(r);
     }
     if (t.open) assert.ok(routes.includes(t.open.split('?')[0]), `${t.id}: open ${t.open}`);
-    for (const s of t.shots) {
+    for (const [n] of t.pics || []) assert.ok(t.steps[n - 1], `${t.id}: picture for step ${n}`);
+    for (const s of [...t.shots, ...(t.pics || []).map((p) => p[1])]) {
       assert.ok(SHOT_CAPTIONS[s], `${t.id}: no caption for image ${s}`);
       assert.ok(existsSync(`guide/${s}.webp`), `${t.id}: guide/${s}.webp is missing — run npm run guide:shots`);
     }
   }
   for (const c of GUIDE_CATS) assert.ok(topicsOf(c.id).length, `empty category ${c.id}`);
   assert.equal(topicById('sale').title, 'شاشة البيع');
+});
+
+test('the website devices page matches the guide in the app', async () => {
+  const { devicesPage } = await import('../scripts/build-devices-page.mjs');
+  assert.equal(readFileSync('site/devices/index.html', 'utf8'), devicesPage(), 'run npm run guide:site');
 });
 
 test('search finds topics by Arabic words, title matches first', () => {
