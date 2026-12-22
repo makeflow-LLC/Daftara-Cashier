@@ -1,6 +1,6 @@
 // بيانات الأصناف على الجهاز: قراءة، بحث بالباركود، حفظ (مع حركة المخزون وسجل الأسعار والعبوات) — في معاملة واحدة.
 // مستقلة عن الواجهة فتُختبر وحدها (tests/products.test.mjs).
-import { signedQty, knownCost } from '../../domain/stock.js';
+import { signedQty, avgFields, costFields, fineCost, revalueMovements } from '../../domain/stock.js';
 import { normalizeBarcode, internalBarcode, isInternalBarcode, isAcceptableBarcode, isShareableBarcode, validateProduct, validatePack } from '../../domain/product.js';
 import { normalizeScaleCode, parseScaleBarcode, scaleQuantity } from '../../domain/scale.js';
 import { mainPack } from '../../domain/units.js';
@@ -21,7 +21,7 @@ export function createProductRepo({ db, store, getContext }) {
       for (const u of units) { if (!u.deleted) byProduct.set(u.product_id, [...(byProduct.get(u.product_id) || []), u]); }
       return products
         .filter((p) => !p.deleted)
-        .map((p) => ({ ...p, qty: stock.get(p.id)?.qty ?? 0, avg_cost: knownCost(stock.get(p.id)?.avgCost, p.cost_price), pack: mainPack(byProduct.get(p.id)) }))
+        .map((p) => ({ ...p, qty: stock.get(p.id)?.qty ?? 0, ...avgFields(stock.get(p.id), p), pack: mainPack(byProduct.get(p.id)) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     },
 
@@ -36,7 +36,7 @@ export function createProductRepo({ db, store, getContext }) {
       return {
         ...p,
         qty: s?.qty ?? 0,
-        avg_cost: knownCost(s?.avgCost, p.cost_price),
+        ...avgFields(s, p),
         units: units.filter((u) => !u.deleted),
         images: images.filter((i) => !i.deleted).sort((a, b) => a.position - b.position),
       };
@@ -101,6 +101,7 @@ export function createProductRepo({ db, store, getContext }) {
     async save(input, { qty = null, packs = null } = {}) {
       const data = { ...input, barcode: input.barcode ? normalizeBarcode(input.barcode) : null, name: String(input.name || '').trim() };
       if ('scale_code' in input) data.scale_code = input.scale_code ? normalizeScaleCode(input.scale_code) : null;
+      data.cost_milli = costFields(fineCost(data.cost_price, data.cost_milli)).cost_milli;
       const v = validateProduct(data);
       if (input.scale_code && !data.scale_code) { v.ok = false; v.errors.scale_code = 'رقم الميزان أرقام فقط (حتى 6)'; }
       if (!v.ok) throw Object.assign(new Error('invalid'), { errors: v.errors });
@@ -132,6 +133,8 @@ export function createProductRepo({ db, store, getContext }) {
       const ctx = getContext();
       const product = await store.write(async (w) => {
         const p = await w.put('products', data);
+        const fine = fineCost(p.cost_price, p.cost_milli);
+        const costs = costFields(fine);
         // سجل الأسعار
         if (!isNew && (before.sell_price !== p.sell_price || before.cost_price !== p.cost_price)) {
           await w.append('price_history', {
@@ -143,22 +146,18 @@ export function createProductRepo({ db, store, getContext }) {
         if (qty !== null && Number.isSafeInteger(qty)) {
           if (isNew) {
             // كمية سالبة (بِيع منه قبل تسجيله) تبقى سالبة: تسوية لا رصيد افتتاحي
-            if (qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), unit_cost: p.cost_price, note: 'رصيد افتتاحي' });
+            if (qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), ...costs, note: 'رصيد افتتاحي' });
             else if (qty < 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty, unit_cost: null, note: 'رصيد افتتاحي' });
           } else {
             const s = await db.stock.get(p.id);
             const diff = qty - (s?.qty ?? 0);
-            if (diff !== 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty: diff, unit_cost: p.cost_price, note: 'تعديل من بطاقة الصنف' });
+            if (diff !== 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty: diff, ...costs, note: 'تعديل من بطاقة الصنف' });
           }
         }
         // التكلفة عُدّلت يدويًا والبضاعة موجودة: نعيد تقييم المخزون بها (خروج ثم دخول بنفس الكمية)،
         // فيصير متوسط التكلفة = ما كتبه صاحب المحل، ويُحسب ربح البيع القادم به.
-        if (!isNew && before.cost_price !== p.cost_price && p.cost_price > 0) {
-          const s = await db.stock.get(p.id);
-          if (s && s.qty > 0 && s.avgCost !== p.cost_price) {
-            await w.append('movements', { product_id: p.id, type: 'adjustment', qty: -s.qty, unit_cost: null, note: 'إعادة تقييم التكلفة' });
-            await w.append('movements', { product_id: p.id, type: 'adjustment', qty: s.qty, unit_cost: p.cost_price, note: 'إعادة تقييم التكلفة' });
-          }
+        if (!isNew && fine > 0 && fineCost(before.cost_price, before.cost_milli) !== fine) {
+          for (const m of revalueMovements(await db.stock.get(p.id), fine)) await w.append('movements', { product_id: p.id, ...m });
         }
         // العبوات
         if (packs) {
@@ -195,7 +194,7 @@ export function createProductRepo({ db, store, getContext }) {
       const units = (await db.product_units.where('product_id').equals(cartonId).toArray()).filter((u) => !u.deleted);
       const cartonPack = mainPack(units);
       const code = pieceBarcode ? normalizeBarcode(pieceBarcode) : null;
-      const st = async (id) => { const x = await db.stock.get(id); return { qty: x?.qty ?? 0, avgCost: x?.avgCost ?? 0 }; };
+      const st = async (id) => { const x = await db.stock.get(id); return { qty: x?.qty ?? 0, avgCost: x?.avgCost ?? 0, avgFine: x?.avgFine ?? null }; };
       const wh = (id) => db.wh_stock.where('product_id').equals(id).toArray();
       const plan = linkPlan({
         carton, cartonPack, cartonStock: await st(cartonId), piece, pieceStock: piece ? await st(piece.id) : undefined,
@@ -228,7 +227,7 @@ export function createProductRepo({ db, store, getContext }) {
       if (!prod) throw new Error('الصنف غير موجود');
       if (prod.barcode && normalizeBarcode(barcode) === prod.barcode) throw new Error('هذا باركود الحبة نفسها، لا الكرتونة');
       const packs = [...prod.units.filter((u) => u.barcode !== normalizeBarcode(barcode)), { id: uuid(), name, factor: count, barcode: normalizeBarcode(barcode), sell_price: sellPrice }];
-      const { units, images, qty, avg_cost, ...rest } = prod;
+      const { units, images, qty, avg_cost, avg_fine, ...rest } = prod;
       return repo.save(rest, { packs });
     },
 

@@ -4,7 +4,7 @@ import { understand, findByName, countOf, EXAMPLES } from '../../domain/ask.js';
 import { buildReport, periodRange } from '../../domain/reports.js';
 import { formatMoney } from '../../domain/currency.js';
 import { formatQty, unit as unitOf } from '../../domain/units.js';
-import { stockValue } from '../../domain/stock.js';
+import { stockCost, stockValue } from '../../domain/stock.js';
 import { pctChange, hourLabel } from '../../domain/daily.js';
 import { monthToDate, rhythm, lapsedCustomers, HEALTH_WEEKS, LAPSE_LOOKBACK_DAYS } from '../../domain/health.js';
 import { daysLeftText } from '../../domain/inventory.js';
@@ -155,7 +155,7 @@ export async function answer(question, now = new Date()) {
     case 'stockValue': {
       if (!app.can('purchases')) return NO('المشتريات والمخزون');
       const ps = live(products);
-      const cost = ps.reduce((s, p) => s + stockValue(p.qty, p.avg_cost), 0), sell = ps.reduce((s, p) => s + stockValue(p.qty, p.sell_price), 0);
+      const cost = ps.reduce((s, p) => s + stockCost(p), 0), sell = ps.reduce((s, p) => s + stockValue(p.qty, p.sell_price), 0);
       return { text: `بضاعتك الآن بسعر التكلفة ${m(cost)}، وبسعر البيع ${m(sell)}.`, route: '/inventory', routeLabel: 'المخزون' };
     }
 

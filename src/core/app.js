@@ -183,9 +183,22 @@ export const app = {
     bus.on('data', async (e) => {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب
       if (e.tables.includes('shops')) await app.loadShop();
+      if (e.source === 'remote' && e.tables.some((t) => ['invoices', 'invoice_lines', 'payments', 'customer_entries'].includes(t))) app.invoicesPulled = true;
       if (e.prefixChanged) app.ctx.prefix = e.prefixChanged;
     });
     return app;
+  },
+
+  /** بعد مزامنة جلبت فواتير (وأول مزامنة بعد الفتح): فاتورة عُدّلت على جهازين يبقى لها تعديل واحد (sale/repo.js). */
+  invoicesPulled: true,
+  async settleDoubleEdits() {
+    if (!app.invoicesPulled) return;
+    app.invoicesPulled = false;
+    try {
+      for (const number of await app.sales.settleDoubleEdits()) {
+        bus.emit('toast', [`فاتورة ${number} عُدّلت على جهازين: بقي آخر تعديل، والآخر في «الملغاة»`, { ms: 7000 }]);
+      }
+    } catch (err) { console.warn('settleDoubleEdits', err); }
   },
 
   async loadShop() {
@@ -217,7 +230,9 @@ export const app = {
     app.mediaSync = createMediaSync({ db: app.db, api });
     app.sync.onStatus((s) => {
       bus.emit('sync', s);
-      if (s.state === 'synced') app.mediaSync.run(); // الصور والكتالوج بعد كل مزامنة ناجحة
+      if (s.state !== 'synced') return;
+      app.mediaSync.run(); // الصور والكتالوج بعد كل مزامنة ناجحة
+      app.settleDoubleEdits();
     });
     app.scheduler = startScheduler(app.sync, { bus });
   },

@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -135,6 +135,7 @@ create table if not exists public.cashier_products (
   category_id   uuid,
   unit          text not null default 'piece' check (unit in ('piece', 'meter', 'kg', 'gram', 'liter')),
   cost_price    bigint not null default 0,            -- تكلفة الوحدة الأساسية (أصغر وحدة عملة)
+  cost_milli    bigint,                                -- التكلفة نفسها بأجزاء الأغورة؛ null = بلا كسر (0022)
   sell_price    bigint not null default 0,
   wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
@@ -274,6 +275,7 @@ create table if not exists public.cashier_invoice_lines (  -- إضافة فقط
   discount bigint not null default 0,
   total bigint not null,
   unit_cost bigint not null default 0,
+  cost_milli bigint,                               -- unit_cost بأجزاء الأغورة؛ null = بلا كسر (0022)
   position smallint not null default 0,            -- ترتيب السطر كما في السلة
   created_at timestamptz not null default now(), server_seq bigint, server_at timestamptz
 );
@@ -304,6 +306,7 @@ create table if not exists public.cashier_inventory_movements (
                                      'adjustment', 'damage', 'transfer_in', 'transfer_out')),
   qty bigint not null,                             -- بالوحدة الأساسية، بالألف، بإشارة
   unit_cost bigint,                                -- تكلفة الوحدة الأساسية لحركات الدخول
+  cost_milli bigint,                               -- unit_cost بأجزاء الأغورة؛ null = بلا كسر (0022)
   ref_type text, ref_id uuid,                      -- invoice | stock_count | transfer …
   expiry_date date, note text,
   device_id uuid, created_by uuid,
@@ -2043,5 +2046,13 @@ begin
                             'trial_ends_at', l.trial_ends_at, 'server_now', now(),
                             'ai_until', l.ai_until, 'ai_code', coalesce(ai_code, ''));
 end $$;
+
+-- ===== 0022_cost_milli.sql =====
+-- التكلفة بأجزاء الأغورة: علبة 144 حبة بخمسة شواكل = 3.472 أغورة للحبة، تُحفظ 3472 (ألف جزء من الأغورة) بجانب التكلفة الصحيحة.
+-- null = لا كسر في التكلفة (أو كتبها جهاز بإصدار أقدم). بلا هذه الأعمدة يعمل التطبيق، ويبقى الكسر على الجهاز الذي كتبه وحده.
+-- آمن لإعادة التشغيل.
+alter table public.cashier_products add column if not exists cost_milli bigint;
+alter table public.cashier_invoice_lines add column if not exists cost_milli bigint;
+alter table public.cashier_inventory_movements add column if not exists cost_milli bigint;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

@@ -51,7 +51,7 @@ async function openSale(d) {
   const lines = d.lines.map((l) => {
     const p = products.get(l.productId);
     if (!p) return null;
-    const line = makeLine(p, { qty: l.qty, avgCost: p.avg_cost, tier });
+    const line = makeLine(p, { qty: l.qty, avgCost: p.avg_cost, avgFine: p.avg_fine, tier });
     // سعر قاله المستخدم لهذه الفاتورة: كما لو عدّله في السطر
     return l.custom && app.can('discount') ? { ...line, unit_price: l.price, key: `${line.key}:custom` } : line;
   }).filter(Boolean);

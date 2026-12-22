@@ -7,11 +7,12 @@ import { dateTimeText } from './invoice.js';
 /**
  * payments: دفعات الفترة. methodNames: Map(id → اسم).
  * expenses: مجموع المصاريف التي دُفعت نقدًا من الدرج في الفترة (domain/expenses.js).
+ * reverses: أي دفعة صحّحتها كل حركة «تصحيح دفعة» (dropCancelled).
  * يرجع { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [{ key, name, kind, total }], credit }.
  */
-export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0, baseCurrency = 'ILS' }) {
+export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0, baseCurrency = 'ILS', reverses = new Map() }) {
   // الملغى والمصحَّح لا يُعدّ دخلًا ولا خرجًا: فاتورة أُلغيت أو عُدّلت، ودفعة صُحّحت، خرجت كما دخلت
-  const { live: cash, cancelled } = dropCancelled(payments.filter((p) => p.method_kind === 'cash'));
+  const { live: cash, cancelled } = dropCancelled(payments.filter((p) => p.method_kind === 'cash'), reverses);
   const cashIn = sum(cash.filter((p) => p.direction === 'in'), (p) => p.amount);
   const cashOut = sum(cash.filter((p) => p.direction === 'out'), (p) => p.amount);
   const by = new Map();
@@ -48,16 +49,19 @@ export function sessionSummary({ opening = 0, payments = [], methodNames = new M
  * الإلغاء لا يمحو شيئًا: إلغاء فاتورة أو تعديلها يكتب دفعة عكسية «إلغاء <رقمها>» على الفاتورة نفسها،
  * وتصحيح دفعة زبون أو تاجر يكتب «تصحيح دفعة…» على صاحبها. لو عُدّت الحركتان لتضخّم «دخل نقدًا» و«خرج نقدًا»
  * معًا بما لم يدخل الدرج ولم يخرج منه. العكسية التي أصلها قبل الفترة تبقى: نقدها خرج من الدرج (أو دخله) فعلًا فيها.
+ * reverses: Map(معرّف حركة التصحيح → معرّف الدفعة التي صحّحتها). ما عُرف أصله يُقرن به وحده: تصحيح دفعة من الأسبوع
+ * الماضي لا يُسقط دفعة أخرى بالمبلغ نفسه دفعها الزبون اليوم. وما لم يُعرف يُقرن بالمبلغ وصاحبه.
  * يرجع { live: ما يُعدّ, cancelled: مجموع ما أُلغي (مرة واحدة لكل زوج) }.
  */
-export function dropCancelled(payments) {
+export function dropCancelled(payments, reverses = new Map()) {
   const isReversal = (p) => { const n = String(p.note || ''); return p.invoice_id ? n.startsWith('إلغاء ') : n.startsWith('تصحيح دفعة'); };
   const sorted = payments.map((p, i) => ({ p, i })).sort((a, b) => (a.p.created_at === b.p.created_at ? a.i - b.i : (a.p.created_at || '') < (b.p.created_at || '') ? -1 : 1));
   const gone = new Set();
   let cancelled = 0;
   for (const { p: r } of sorted) {
     if (gone.has(r) || !isReversal(r)) continue;
-    const orig = sorted.find(({ p }) => p !== r && !gone.has(p) && p.direction !== r.direction && p.amount === r.amount
+    const known = reverses.get(r.id);
+    const orig = sorted.find(({ p }) => p !== r && !gone.has(p) && (known ? p.id === known : true) && p.direction !== r.direction && p.amount === r.amount
       && !((p.created_at || '') > (r.created_at || ''))
       && (r.invoice_id ? p.invoice_id === r.invoice_id
         : !p.invoice_id && (p.customer_id || null) === (r.customer_id || null) && (p.supplier_id || null) === (r.supplier_id || null)));

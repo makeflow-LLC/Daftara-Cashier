@@ -1,6 +1,7 @@
 // العملات وأسعار الصرف. سعر الصرف عدد صحيح بالمليون (RATE_SCALE):
 // 1 دولار = 3.65 شيكل → 3650000. لا float.
 import { divRound, formatDecimal, parseDecimal, assertInt } from './money.js';
+import { costFields, fineCost } from './stock.js';
 
 export const RATE_SCALE = 1_000_000;
 
@@ -96,8 +97,9 @@ export function productInBase(product, { base = DEFAULT_CURRENCY, rates = {}, pa
   if (!c) return { error: `عملة الصنف «${product.name}» غير معروفة` };
   if (!Number.isSafeInteger(rate) || rate <= 0) return { error: `«${product.name}» مسعّر بالـ${c.name}: اكتب سعر صرفه أولًا (الإعدادات ← العملات وأسعار الصرف)` };
   const conv = (v) => (Number.isSafeInteger(v) ? convertToBase(v, cur, rate, base) : v);
+  const cost = Number.isSafeInteger(product.cost_price) ? costFields(conv(fineCost(product.cost_price, product.cost_milli)), 'cost_price') : {};
   return {
-    product: { ...product, currency: base, sell_price: conv(product.sell_price), wholesale_price: conv(product.wholesale_price), cost_price: conv(product.cost_price), price_currency: cur },
+    product: { ...product, currency: base, sell_price: conv(product.sell_price), wholesale_price: conv(product.wholesale_price), ...cost, price_currency: cur },
     pack: pack ? { ...pack, sell_price: conv(pack.sell_price), wholesale_price: conv(pack.wholesale_price) } : pack,
   };
 }

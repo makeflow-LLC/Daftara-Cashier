@@ -8,6 +8,7 @@ import { parseDecimal } from './money.js';
 import { currency as currencyOf } from './currency.js';
 import { normalizeArabic, normalizeBarcode, isAcceptableBarcode } from './product.js';
 import { QTY_SCALE } from './units.js';
+import { costFields, costValue, fineCost } from './stock.js';
 
 /** ملاحظة كل حركة وقيد يكتبه النقل (بها يُعرف ما جاء من الأصيل). */
 export const MIGRATE_NOTE = 'نقل من الأصيل';
@@ -297,7 +298,8 @@ export function rowsToItems(rows, mapping, { currency = 'ILS', codeAsBarcode = f
     if (!name || isTotalRow(name) || (headName && normalizeArabic(name) === headName)) return;
     if (isNumeric(name) && filled.length <= 2) return; // ترقيم صفحات وأسطر مجاميع بلا اسم
     const sell = parseNumber(cell(r, 'sell_price'), places);
-    const cost = parseNumber(cell(r, 'cost_price'), places);
+    const fine = parseNumber(cell(r, 'cost_price'), places + 3); // بأجزاء الأغورة: 0.0347 للحبة
+    const cost = costFields(fine !== null && fine > 0 ? fine : 0, 'cost_price');
     let qty = parseNumber(cell(r, 'qty'), 3);
     if (qty !== null && qty < 0) { qty = 0; stats.negQty++; }
     const code = cleanCode(cell(r, 'code'));
@@ -316,7 +318,7 @@ export function rowsToItems(rows, mapping, { currency = 'ILS', codeAsBarcode = f
     const it = {
       name, barcode, code: code || null,
       sell_price: sell !== null && sell > 0 ? sell : 0,
-      cost_price: cost !== null && cost > 0 ? cost : 0,
+      cost_price: cost.cost_price, ...(cost.cost_milli ? { cost_milli: cost.cost_milli } : {}),
       qty: qty !== null && qty > 0 ? qty : 0, ...(qty === null ? { qtyBlank: true } : {}),
       category: oneLine(cell(r, 'category'), 60) || group,
       unit: unitOf(cell(r, 'unit')),
@@ -324,7 +326,7 @@ export function rowsToItems(rows, mapping, { currency = 'ILS', codeAsBarcode = f
       low_stock: low !== null && low > 0 ? low : null,
     };
     if (!it.sell_price) stats.noPrice++;
-    if (it.qty) { stats.withQty++; stats.stockCost += Math.round((it.qty * it.cost_price) / QTY_SCALE); stats.stockSell += Math.round((it.qty * it.sell_price) / QTY_SCALE); }
+    if (it.qty) { stats.withQty++; stats.stockCost += costValue(it.qty, fineCost(it.cost_price, it.cost_milli)); stats.stockSell += Math.round((it.qty * it.sell_price) / QTY_SCALE); }
     if (it.barcode) stats.withBarcode++;
     items.push(it);
   });
@@ -365,7 +367,8 @@ export function planItems(items, existing, { update = true, hasQty = false, pack
     if (!update) { out.same++; continue; }
     const set = {};
     if (it.sell_price > 0 && it.sell_price !== found.sell_price) set.sell_price = it.sell_price;
-    if (it.cost_price > 0 && it.cost_price !== found.cost_price) set.cost_price = it.cost_price;
+    const cost = fineCost(it.cost_price, it.cost_milli);
+    if (cost > 0 && cost !== fineCost(found.cost_price, found.cost_milli)) Object.assign(set, { cost_price: it.cost_price }, it.cost_milli || found.cost_milli ? { cost_milli: it.cost_milli ?? null } : {});
     if (it.barcode && !found.barcode && !byBarcode.has(it.barcode)) { set.barcode = it.barcode; byBarcode.set(it.barcode, found); }
     let qtyDiff = 0, kept = false;
     // خانة كمية فارغة في الملف لا تصفّر الموجود

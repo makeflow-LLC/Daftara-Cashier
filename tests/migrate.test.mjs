@@ -2,6 +2,7 @@
 // والحفظ: لا تكرار عند إعادة النقل، ما له حركات لا يُمسّ، التراجع يعيد كل شيء، والدفاتر تبقى متوازنة.
 import 'fake-indexeddb/auto';
 import { test } from 'node:test';
+import { stockCost } from '../src/domain/stock.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Dexie from 'dexie';
@@ -355,7 +356,7 @@ test('importing the same file again changes nothing; a corrected file updates wh
   assert.equal((await t.db.price_history.toArray()).filter((h) => h.reason === 'import').length, 1);
   assert.equal((await t.products.list()).length, 6);
   const b = await books(t);
-  assert.equal(b.inventory, [...after.values()].reduce((a, p) => a + Math.round((p.qty * p.avg_cost) / 1000), 0));
+  assert.equal(b.inventory, [...after.values()].reduce((a, p) => a + stockCost(p), 0));
 });
 
 test('import customers and suppliers: one «previous balance» entry each, statements and books agree', async () => {

@@ -16,7 +16,7 @@ import { createAccountingRepo } from '../src/features/accounting/repo.js';
 import { makeLine } from '../src/domain/cart.js';
 import { purchaseLine } from '../src/domain/inventory.js';
 import { makeClock } from '../src/domain/merge.js';
-import { stockValue } from '../src/domain/stock.js';
+import { stockCost } from '../src/domain/stock.js';
 import {
   makeChart, buildJournal, trialBalance, accountLedger, incomeStatement, balanceSheet, balances, position, moneyAccounts,
   simulateDrawer, journalProblem, journalTotals, voucherProblem, voucherDoc, boxProblem, accountProblem, shopBoxes, customAccounts,
@@ -192,7 +192,7 @@ test('books: a full trading story balances and agrees with every other screen', 
   // الدرج كما في شاشة الصندوق
   assert.equal(bal(b, DRAWER), (await t.cash.summary()).expectedCash);
   // البضاعة بقيمتها الحالية
-  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
+  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
   assert.equal(bal(b, 'inventory'), stock);
   // البنك والمحفظة: ما دخل ناقص الرسوم وما خرج
   assert.equal(bal(b, `method:${t.wallet.id}`), 3600 - 54);
@@ -641,7 +641,7 @@ test('books: an edited invoice, a cash return and a removed cheque leave nothing
   assert.equal(bal(b, 'cheques_in'), 0);
   assert.equal(-bal(b, 'sales'), 4000 + 2000);
   assert.equal(bal(b, 'sales_returns'), 1000);
-  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
+  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
   assert.equal(bal(b, 'inventory'), stock);
 });
 
@@ -682,7 +682,7 @@ test('purchase return: goods go back to the supplier, off the debt or for cash, 
   assert.ok(!b.entries.some((e) => e.lines.some((l) => l.account === 'suspense')));
   assert.equal(-bal(b, 'ap'), 13200);
   assert.equal(bal(b, DRAWER), (await t.cash.summary()).expectedCash);
-  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
+  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
   assert.equal(bal(b, 'inventory'), stock);
   assert.equal(bal(b, 'stock_diff'), 0);
   // التقرير: المشتريات بعد طرح المرتجع
