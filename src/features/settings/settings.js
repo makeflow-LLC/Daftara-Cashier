@@ -12,6 +12,7 @@ import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { pickImage } from '../../core/media.js';
+import { isDesktop } from '../../ui/keyscan.js';
 import { appLock } from '../shell/lock.js';
 import { checkRow } from './update.js';
 
@@ -396,6 +397,11 @@ export function renderAppearance(el) {
         switchRow({ title: 'افتح التطبيق على شاشة البيع', sub: 'لجهاز الكاشير: يفتح على البيع مباشرة بدل الرئيسية.', checked: prefs.openSale === true, onchange: (v) => { prefs.openSale = v; savePrefs(prefs); feedback.ok(); } }),
         switchRow({ title: 'إظهار الربح أثناء البيع', sub: 'مطفأ: لا يرى الزبون ربحك. الربح يظهر دائمًا في الرئيسية والتقارير.', checked: prefs.saleProfit === true, onchange: (v) => { prefs.saleProfit = v; savePrefs(prefs); } }),
       )),
+      // ما يراه زبون واقف أمام الشاشة، أو على شاشة ثانية مقابله
+      section('خصوصية الزبائن', h('div', { class: 'list' },
+        switchRow({ title: 'أخفِ الأسماء عند اختيار زبون', sub: 'لا يظهر اسم حتى تكتب حرفين منه. الديون لا تظهر هناك في كل الأحوال.', checked: prefs.hideNames !== false, onchange: (v) => { prefs.hideNames = v; savePrefs(prefs); feedback.ok(); } }),
+        switchRow({ title: 'أخفِ الديون في صفحة الزبائن', sub: 'نجوم مكان ديون الزبائن حتى تضغط العين أعلى الصفحة.', checked: prefs.hideDebts === true, onchange: (v) => { prefs.hideDebts = v; savePrefs(prefs); feedback.ok(); } }),
+      )),
       section('عند المسح', h('div', { class: 'list' },
         switchRow({ title: 'صوت', checked: prefs.sound, onchange: (v) => { prefs.sound = v; savePrefs(prefs); configureFeedback({ sound: v }); feedback.ok(); } }),
         switchRow({ title: 'اهتزاز', checked: prefs.vibrate, onchange: (v) => { prefs.vibrate = v; savePrefs(prefs); configureFeedback({ vibrate: v }); feedback.ok(); } }),
@@ -431,7 +437,9 @@ export function makeflowMark(text = 'أحد منتجات') {
 // ---------- تفضيلات هذا الجهاز (ليست بيانات المحل، لا تُزامن) ----------
 const PREFS_KEY = 'cashier-prefs';
 export function readPrefs() {
-  try { return { theme: 'auto', sound: true, vibrate: true, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return { theme: 'auto', sound: true, vibrate: true }; }
+  // جهاز الكاشير (برنامج الحاسوب) شاشته أمام الزبائن: ديونهم مخفية في صفحة الزبائن ما لم يُطفئها صاحب المحل
+  const base = { theme: 'auto', sound: true, vibrate: true, hideNames: true, hideDebts: isDesktop() };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return base; }
 }
 function savePrefs(p) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* وضع خاص */ }

@@ -1,9 +1,13 @@
 // اختيار زبون (للبيع بالآجل أو لربط الفاتورة به): بحث بالاسم أو الرقم، أو زبون جديد بسطرين.
+// الزبون الواقف يرى الشاشة (وأجهزة الكاشير فيها شاشة ثانية له): لا دين هنا أبدًا، والأسماء لا تظهر حتى يُكتب
+// حرفان، والجوال آخر ثلاثة أرقام منه تكفي للتفريق بين اسمين متشابهين.
 import { h, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { field, input, button, money } from '../../ui/components.js';
+import { field, input, button } from '../../ui/components.js';
 import { openSheet, toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
+import { readPrefs } from '../settings/settings.js';
+import { pickerMatches, phoneTail } from '../../domain/privacy.js';
 import { app } from '../../core/app.js';
 
 /** يفتح ورقة الاختيار ويرجع الزبون المختار أو null. */
@@ -11,17 +15,20 @@ export function pickCustomer({ title = 'اختر الزبون' } = {}) {
   return new Promise((resolve) => {
     let chosen = null;
     let all = [];
+    let showAll = readPrefs().hideNames === false;
     const q = input({ type: 'search', placeholder: 'ابحث بالاسم أو رقم الجوال', autocomplete: 'off' });
     const list = h('div', { class: 'list picker-list' });
     const sheet = openSheet((close) => {
       function pick(c) { chosen = c; close(); }
       function paint() {
-        const items = app.customers.search(all, q.value).slice(0, 40);
+        const items = pickerMatches(all, q.value, app.customers.search, showAll);
         fill(list,
-          ...items.map((c) => h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(c) },
+          items === null && all.length ? h('div', { class: 'picker-hint' },
+            h('p', { class: 'muted' }, 'اكتب أول حرفين من الاسم، أو أرقامًا من الجوال.'),
+            button('اعرض كل الأسماء', { kind: 'text', icon: 'eye', onclick: () => { showAll = true; paint(); q.focus(); } })) : null,
+          ...(items || []).map((c) => h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(c) },
             h('span', { class: 'row-ic' }, icon('user', 20)),
-            h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name), c.phone ? h('span', { class: 'row-sub num' }, c.phone) : null),
-            c.balance ? h('span', { class: `row-end ${c.balance > 0 ? 'owed' : ''}` }, money(c.balance)) : null)),
+            h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name), c.phone ? h('span', { class: 'row-sub num' }, phoneTail(c.phone)) : null))),
           h('button', { class: 'row row-tap row-add', type: 'button', onclick: () => createNew(pick) },
             h('span', { class: 'row-ic' }, icon('plus', 20)),
             h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, q.value.trim() ? `زبون جديد: «${q.value.trim()}»` : 'زبون جديد'))),
