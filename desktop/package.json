@@ -11,6 +11,9 @@
     "start": "npm run www && electron .",
     "dist": "npm run www && electron-builder --win nsis --publish never"
   },
+  "dependencies": {
+    "serialport": "13.0.0"
+  },
   "devDependencies": {
     "electron": "44.7.0",
     "electron-builder": "26.17.0",
@@ -20,8 +23,21 @@
     "appId": "com.makeflow.daftara.cashier.desktop",
     "productName": "Daftara Cashier",
     "copyright": "MakeFlow LLC",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "drawer.js", "preload.js", "www/**/*", "build/icon.png"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "spooler.js",
+      "devices.js",
+      "screens.js",
+      "preload.js",
+      "www/**/*",
+      "build/icon.png",
+      "!node_modules/@serialport/bindings-cpp/prebuilds/!(win32-x64)/**",
+      "!node_modules/@serialport/bindings-cpp/{src,build}/**"
+    ],
     "asar": true,
     "electronFuses": {
       "runAsNode": false,
@@ -32,7 +48,9 @@
       "onlyLoadAppFromAsar": true
     },
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "build/icon.png",
       "artifactName": "daftara-cashier-setup.exe"
     },
@@ -44,6 +62,7 @@
       "shortcutName": "دفترة كاشير",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "npmRebuild": false
   }
 }

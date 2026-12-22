@@ -1,0 +1,37 @@
+/* شاشة الزبون: تُقرأ من مترين. المقاسات بنسبة الشاشة فتناسب 7 بوصات و 15 بوصة. */
+@font-face{font-family:Tajawal;font-weight:500;src:url("../fonts/tajawal-arabic-500-normal.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E}
+@font-face{font-family:Tajawal;font-weight:700;src:url("../fonts/tajawal-arabic-700-normal.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200E}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{display:flex;flex-direction:column;font:500 min(3.4vw,5vh)/1.35 Tajawal,"Noto Sans Arabic",system-ui,"Segoe UI",sans-serif;color:#14211c;background:#f3f5f4;cursor:none;user-select:none}
+header{display:flex;align-items:center;gap:2vw;padding:2.2vh 3vw;background:#0e7a51;color:#fff}
+header img{height:9vh;width:9vh;object-fit:contain;background:#fff;border-radius:1.6vh}
+h1{margin:0;font-size:min(4vw,6.4vh);font-weight:700;line-height:1.2}
+main{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;padding:2vh 3vw}
+.num{font-variant-numeric:tabular-nums;unicode-bidi:isolate}
+[data-kind=cart] main{align-items:stretch;justify-content:space-between;padding:0}
+.lines{flex:1;min-height:0;overflow:hidden;padding:1vh 3vw}
+.line{display:grid;grid-template-columns:1fr auto min(22vw,34vh);gap:2vw;align-items:baseline;padding:1.3vh 0;border-bottom:1px solid #dbe2df}
+.line-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line-calc{color:#55635d;font-size:.82em}
+.line-total{text-align:left;font-weight:700}
+.line.last{color:#0b6241;font-weight:700}
+.foot{display:flex;align-items:center;justify-content:flex-end;gap:3vw;padding:1.6vh 3vw 2vh;background:#fff;border-top:3px solid #0e7a51}
+.discount{margin-inline-end:auto;color:#0b6241}
+.big{display:flex;align-items:baseline;gap:2vw}
+.big-value{font-size:min(9vw,14vh);line-height:1.1;color:#0b6241}
+.big.only{flex-direction:column;align-items:center}.big.only .big-value{font-size:min(16vw,30vh)}
+.big.sub .big-value{font-size:min(5vw,8vh);color:#14211c}
+.big.change{padding:1.4vh 4vw;border-radius:2vh;background:#0e7a51;color:#fff}.big.change .big-value{color:#fff}
+.tick{width:14vh;height:14vh;border-radius:50%;display:grid;place-items:center;background:#0e7a51;color:#fff;font-size:9vh;line-height:1}
+.thanks,.welcome{margin:0;font-size:min(5vw,8vh)}
+[data-kind=idle] main{background:#0e7a51;color:#fff}
+[data-kind=idle] header{flex-direction:column;justify-content:flex-end;flex:1;padding-bottom:1vh}
+[data-kind=idle] header img{height:24vh;width:24vh}
+[data-kind=idle] h1{font-size:min(8vw,13vh);text-align:center}
+[data-kind=idle] main{justify-content:flex-start}
+.qr{display:flex;align-items:center;gap:5vw}
+.qr-box img{display:block;height:62vh;max-width:46vw;background:#fff;border-radius:2vh}
+.qr-side p{margin:1vh 0}.qr-side .big{flex-direction:column;gap:0}
+.qr-number{font-size:min(6vw,10vh);font-weight:700}
+@media (orientation:portrait){.qr{flex-direction:column}.qr-box img{height:auto;width:70vw;max-width:none}}

@@ -12,6 +12,7 @@ import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { pickImage } from '../../core/media.js';
+import { customerDisplay } from '../../core/display.js';
 import { isDesktop } from '../../ui/keyscan.js';
 import { appLock } from '../shell/lock.js';
 import { checkRow } from './update.js';
@@ -31,9 +32,10 @@ export function renderSettings(el) {
         f.multiCurrency ? row({ icon: 'coins', title: 'العملات وأسعار الصرف', onclick: go('/settings/currencies') }) : null,
         row({ icon: 'wallet', title: 'طرق الدفع', sub: 'نقدًا، تحويل، محافظ، آجل', onclick: go('/settings/payments') }),
         row({ icon: 'wallet', title: 'الاستلام بالمحفظة (QR)', sub: shopWallets(app.shop?.settings).map((w) => w.name).join('، ') || 'جوال باي (شخصي أو تاجر)، بال باي، مالتشات — اكتب رقم محفظتك', onclick: go('/settings/wallets') }),
-        row({ icon: 'printer', title: 'طابعة الفواتير', sub: 'طابعة حرارية بلوتوث أو USB — طباعة تلقائية بعد البيع', onclick: go('/settings/printer') }),
+        row({ icon: 'printer', title: 'أجهزة الكاشير', sub: 'الطابعة، الدرج، القارئ، شاشة الزبون، الميزان، الملصقات', onclick: go('/settings/devices') }),
+        row({ icon: 'receipt', title: 'طابعة الفواتير والدرج', sub: 'USB أو بلوتوث أو شبكة — طباعة تلقائية بعد البيع', onclick: go('/settings/printer') }),
         row({ icon: 'receipt', title: 'الضريبة', sub: app.shop?.settings?.tax?.enabled ? 'مفعّلة — تظهر في الفواتير وتقرير الضريبة' : 'مطفأة — للمشتغل المرخّص فقط', onclick: go('/settings/tax') }),
-        row({ icon: 'scan', title: 'ميزان الباركود', sub: app.shop?.settings?.scale?.enabled ? 'مفعّل — ملصق الميزان يُقرأ بوزنه' : 'مطفأ — امسح ملصق الميزان بوزنه أو سعره', onclick: go('/settings/scale') }),
+        row({ icon: 'scale', title: 'الميزان', sub: app.shop?.settings?.scale?.enabled ? 'مفعّل — ملصق الميزان يُقرأ بوزنه' : 'يطبع ملصق باركود، أو موصول بسلك', onclick: go('/settings/scale') }),
         row({ icon: 'chat', title: 'رسائل SMS للزبائن', sub: app.shop?.settings?.sms?.enabled ? 'مفعّلة' : 'مطفأة — رسالة تلقائية بعد الدين والدفعة', onclick: go('/settings/sms') }),
       )),
       section('التطبيق', h('div', { class: 'list' },
@@ -59,6 +61,7 @@ export function renderShopProfile(el) {
       const path = await app.media.setLogo(file);
       await app.store.patch('shops', s.id, { logo_path: path });
       await app.loadShop();
+      customerDisplay.refresh();
       const u = await app.media.logoUrl();
       logoTile.style.backgroundImage = `url("${u}")`;
       logoTile.classList.add('has-photo');
@@ -74,6 +77,7 @@ export function renderShopProfile(el) {
       address: address.value.trim() || null,
     });
     await app.loadShop();
+    customerDisplay.refresh();
     feedback.ok();
     toast('حُفظ', { kind: 'ok' });
     history.back();

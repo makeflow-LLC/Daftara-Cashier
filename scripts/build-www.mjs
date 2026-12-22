@@ -9,7 +9,7 @@ import { existsSync, cpSync, rmSync, mkdirSync, writeFileSync, readFileSync, rea
 import { resolve, dirname, relative, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ENTRIES = ['index.html', 'styles', 'src', 'vendor', 'icons', 'fonts', 'guide']; // guide: صور دليل الاستخدام
+const ENTRIES = ['index.html', 'display.html', 'styles', 'src', 'vendor', 'icons', 'fonts', 'guide']; // display: شاشة الزبون. guide: صور دليل الاستخدام
 
 if (!process.argv[2]) { console.error('usage: build-www.mjs <dir>'); process.exit(1); }
 const out = resolve(process.argv[2]);

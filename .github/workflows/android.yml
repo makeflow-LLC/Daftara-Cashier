@@ -164,7 +164,9 @@ jobs:
         with:
           retention-days: 7
           name: emulator-screenshot
-          path: screenshot.png
+          path: |
+            screenshot.png
+            customer-display.png
 
   # نسخة تجريبية للجوال: رابط ثابت لآخر بناء ناجح
   #   https://github.com/<repo>/releases/download/preview/daftara-cashier.apk

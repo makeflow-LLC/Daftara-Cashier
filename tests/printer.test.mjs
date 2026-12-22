@@ -65,10 +65,14 @@ test('cash drawer opens only when cash really moves', () => {
   assert.equal(needsDrawer([cash(200)], { exchange: 300 }), true);
 });
 
-test('Windows drawer helper: ESC p on both pins, script quoting safe, file is packaged', () => {
-  const { KICK, SCRIPT } = createRequire(import.meta.url)('../desktop/drawer.js');
-  assert.deepEqual([...KICK], [0x1b, 0x70, 0, 0x19, 0xfa, 0x1b, 0x70, 1, 0x19, 0xfa]);
+test('Windows raw printing helper: script quoting safe, data stays out of the command, files are packaged', () => {
+  const { SCRIPT, line } = createRequire(import.meta.url)('../desktop/spooler.js');
   const code = SCRIPT.slice(SCRIPT.indexOf("-TypeDefinition '") + 17);
   assert.ok(code.slice(0, code.indexOf("'")).trim().endsWith('}'), 'the C# code must not contain a single quote');
-  assert.ok(JSON.parse(readFileSync('desktop/package.json', 'utf8')).build.files.includes('drawer.js'));
+  assert.equal(line('درج 1', Buffer.from([0x1b, 0x70])), `P ${Buffer.from('درج 1').toString('base64')} G3A=`);
+  // كل ملف يستورده main.js موجود في الحزمة
+  const { files } = JSON.parse(readFileSync('desktop/package.json', 'utf8')).build;
+  const used = [...readFileSync('desktop/main.js', 'utf8').matchAll(/require\('\.\/([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(used.length >= 3);
+  for (const f of used) assert.ok(files.includes(f), `${f} is not in build.files`);
 });

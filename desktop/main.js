@@ -13,7 +13,8 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { warmDrawer, openDrawer } = require('./drawer.js');
+const spooler = require('./spooler.js');
+const devices = require('./devices.js');
 
 const WWW = path.join(__dirname, 'www');
 const ORIGIN = 'app://cashier';
@@ -28,11 +29,12 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe', 'inspec
   app.exit(1);
 }
 
+let mainWindow = null; // نافذة البائع (شاشة الزبون نافذة أخرى)
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const w = BrowserWindow.getAllWindows()[0];
+    const w = mainWindow;
     if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
   });
 }
@@ -76,17 +78,67 @@ ipcMain.handle('info', () => ({
   os: process.platform,
 }));
 
-/* ---------- درج النقد (موصول بطابعة الفواتير) ---------- */
+/* ---------- أجهزة الكاشير: الطابعات والدرج والميزان وشاشة الزبون ---------- */
 const printerNames = async (ev) => (await ev.sender.getPrintersAsync()).map((p) => ({ name: p.name, label: p.displayName || p.name }));
+// الخطأ يصل الصفحة رمزًا (وهي تقوله بالعربية)، لا نصًّا من ويندوز
+const answer = async (work) => { try { const r = await work(); return { ok: true, ...(r === undefined ? {} : { value: r }) }; } catch (e) { return { ok: false, code: String(e.code || e.message || 'FAILED').slice(0, 80) }; } };
+const isCom = (p) => typeof p === 'string' && (process.platform === 'win32' ? /^COM\d{1,3}$/i.test(p) : p.startsWith('/dev/'));
+const isBaud = (b) => Number.isInteger(b) && b >= 300 && b <= 921600;
+
 ipcMain.handle('printers', printerNames);
-ipcMain.handle('drawer:warm', () => { warmDrawer(); });
-ipcMain.handle('drawer:open', async (ev, name) => {
-  if (!(await printerNames(ev)).some((p) => p.name === name)) return { ok: false, code: 'NO_PRINTER' };
-  try {
-    const code = await openDrawer(name);
-    return { ok: code === 0, code };
-  } catch (e) { return { ok: false, code: 'HELPER' }; }
+ipcMain.handle('warm', () => { spooler.warm(); });
+/** target: { kind: 'win', name } | { kind: 'net', host, port } | { kind: 'com', path, baud }، والبيانات base64 */
+ipcMain.handle('send', (ev, target, b64) => answer(async () => {
+  const data = Buffer.from(String(b64), 'base64');
+  if (!data.length || data.length > 20e6) throw new Error('BAD_DATA');
+  if (target.kind === 'win') {
+    if (!(await printerNames(ev)).some((p) => p.name === target.name)) throw new Error('NO_PRINTER');
+    const code = await spooler.sendRaw(target.name, data);
+    if (code !== 0) throw new Error(`WIN_${code}`);
+  } else if (target.kind === 'net') {
+    await devices.sendNet(String(target.host), Number(target.port) || 9100, data);
+  } else if (target.kind === 'com') {
+    if (!isCom(target.path) || !isBaud(target.baud || 9600)) throw new Error('BAD_PORT');
+    await devices.writePort(target.path, target.baud || 9600, data);
+  } else throw new Error('BAD_TARGET');
+}));
+ipcMain.handle('net:scan', () => answer(() => devices.scanNet()));
+ipcMain.handle('com:list', () => answer(() => devices.listPorts()));
+ipcMain.handle('scale:start', (ev, o) => answer(async () => {
+  if (!isCom(o.path) || !isBaud(o.baud)) throw new Error('BAD_PORT');
+  const wc = ev.sender;
+  const tell = (what, x) => { if (!wc.isDestroyed()) wc.send(what, x); };
+  await devices.startReading(o.path, o.baud, String(o.poll || '').slice(0, 16), (text) => tell('scale:text', text), () => tell('scale:end'));
+}));
+ipcMain.handle('scale:stop', () => answer(() => devices.stopReading()));
+
+ipcMain.handle('display:info', () => ({ count: screens.count() }));
+ipcMain.handle('display:show', () => screens.show());
+ipcMain.handle('display:hide', () => { screens.hide(); });
+ipcMain.handle('display:extend', () => answer(async () => {
+  const code = await spooler.extendScreens();
+  if (code !== 0) throw new Error(`WIN_${code}`);
+  await new Promise((r) => setTimeout(r, 1500)); // ويندوز يرتّب الشاشات
+  return screens.count();
+}));
+
+/* ---------- البرنامج كجهاز كاشير: يفتح مع ويندوز، وملء الشاشة ---------- */
+const windowPrefs = () => path.join(app.getPath('userData'), 'window.json');
+const readWindowPrefs = () => { try { return JSON.parse(fs.readFileSync(windowPrefs(), 'utf8')); } catch (e) { return {}; } };
+const kiosk = () => ({ startup: app.getLoginItemSettings().openAtLogin, full: !!readWindowPrefs().full });
+ipcMain.handle('kiosk:get', kiosk);
+ipcMain.handle('kiosk:set', (ev, patch) => {
+  if (typeof patch.startup === 'boolean' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: patch.startup });
+  if (typeof patch.full === 'boolean') {
+    fs.writeFileSync(windowPrefs(), JSON.stringify({ ...readWindowPrefs(), full: patch.full }));
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (w) w.setFullScreen(patch.full);
+  }
+  return kiosk();
 });
+
+// فحص بعد البناء: هل تُحمَّل مكتبة المنافذ داخل النسخة المثبّتة؟ يخرج بـ 0 أو 3 (desktop/test/smoke.mjs)
+const checkOnly = app.commandLine.hasSwitch('check-devices');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -107,7 +159,10 @@ function createWindow() {
       spellcheck: false,
     },
   });
+  mainWindow = win;
+  win.on('closed', () => { mainWindow = null; });
   win.maximize();
+  if (readWindowPrefs().full) win.setFullScreen(true);
 
   // الروابط الخارجية (واتساب) تُفتح في المتصفح أو تطبيق واتساب، والنافذة لا تغادر التطبيق
   const external = (url) => /^(https?|mailto|tel|whatsapp):/i.test(url);
@@ -123,10 +178,14 @@ function createWindow() {
   // لا كاميرا ولا ميكروفون ولا إشعارات: لا نحتاج أي إذن
   win.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
 
+  screens.init(win, ORIGIN + '/display.html', { devTools: !app.isPackaged });
   win.loadURL(ORIGIN + '/index.html');
 }
 
-app.whenReady().then(() => {
+let screens = null;
+app.whenReady().then(async () => {
+  if (checkOnly) { try { console.log(JSON.stringify(await devices.listPorts())); app.exit(0); } catch (e) { console.error(e); app.exit(3); } return; }
+  screens = require('./screens.js'); // electron.screen لا يعمل قبل ready
   Menu.setApplicationMenu(null);
   // يقدّم ملفات www فقط، ولا يخرج منها أبدًا
   protocol.handle('app', (req) => {

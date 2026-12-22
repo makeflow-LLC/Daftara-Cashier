@@ -25,7 +25,9 @@ import { openManual } from './manual.js';
 import { productMenu } from '../products/menu.js';
 import { onLongPress } from '../../ui/longpress.js';
 import { rememberManual, cleanManualName } from '../../domain/manual.js';
-import { showReceipt, printReceipt, drawerForSale } from './receipt.js';
+import { showReceipt, afterSale } from './receipt.js';
+import { customerDisplay } from '../../core/display.js';
+import { liveWeight } from './live-weight.js';
 import { unknownBarcode } from '../products/link.js';
 import { printer } from '../../core/printer.js';
 import { readPrefs } from '../settings/settings.js';
@@ -49,6 +51,7 @@ export function renderSale(el, params = {}) {
   // tier: 'wholesale' = فاتورة جملة (كل صنف بسعر جملته إن كان له). tierAuto: حوّلها اختيار زبون جملة (فتعود مفرقًا بإزالته)
   const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false, points: 0, pointsFor: null });
   let cart = empty();
+  let paidShown = false;        // شاشة الزبون تعرض «الباقي لك» لآخر بيع
   const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
   // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
   const wholesaleOn = app.feature('wholesale');
@@ -224,6 +227,10 @@ export function renderSale(el, params = {}) {
         showProfit && t.count ? h('span', { class: `pt-profit ${t.profit < 0 ? 'neg' : ''}` }, ' · ربح ', num(formatMoney(t.profit, base))) : null,
       ));
     payBtn.disabled = !cart.lines.length;
+    // شاشة الزبون: أصنافه ومجموعه فقط. السلة فرغت بعد الدفع ← تبقى شاشة «الباقي لك» حتى أول صنف جديد
+    if (cart.lines.length) customerDisplay.show({ kind: 'cart', total: t.total, discount: t.discount + (pr.saved || 0), lines: pr.lines.map((l) => ({ name: l.name, qty: l.qty, unit: l.unit, unit_price: l.unit_price, total: lineTotal(l) })) });
+    else if (!paidShown) customerDisplay.show({ kind: 'idle' });
+    if (cart.lines.length) paidShown = false;
     payLabel.textContent = cart.edit ? 'احفظ التعديل' : 'ادفع';
   }
 
@@ -349,6 +356,7 @@ export function renderSale(el, params = {}) {
     };
     const el = h('div', { class: 'weigh' },
       field(`الكمية (${u.name})`, q),
+      liveWeight(u, q, onchange), // ميزان موصول: يكتب الوزن في الخانة
       listEl,
       h('div', { class: 'chips' },
         h('button', { class: 'chip chip-ghost', type: 'button', onclick: push }, icon('plus', 16), 'وزن آخر'),
@@ -778,6 +786,13 @@ export function renderSale(el, params = {}) {
     })), { title: 'السلال المعلّقة' });
   }
 
+  /** شاشة الزبون بعد الدفع: المجموع وما دفعه والباقي له. */
+  function showPaid(total, payments) {
+    const paid = payments.filter((p) => p.kind !== 'credit').reduce((a, p) => a + p.amount, 0);
+    paidShown = true;
+    customerDisplay.show({ kind: 'done', total, paid, change: Math.max(0, paid - total) });
+  }
+
   // ---------- الدفع ----------
   async function pay() {
     const pr = priced();
@@ -800,6 +815,7 @@ export function renderSale(el, params = {}) {
       if (!deposit) { cart.order = null; changed(); feedback.error(); toast(`الطلبية ${order.number} لم تعد جارية — السلة صارت بيعًا عاديًّا`, { kind: 'error', ms: 5000 }); return; }
     }
     if (scanner) scanner.pause();
+    customerDisplay.show({ kind: 'pay', total: t.total });
     // contact غير مذكور (تعديل فاتورة آجلة بلا نافذة دفع): يبقى ما على السلة
     const save = async ({ payments, customer, name = null, contact = cart.contact, at = null }) => {
       // حد دين الزبون: ما يزيد على حسابه الآن (تعديل فاتورة آجلة لنفس الزبون = الفرق فقط)
@@ -813,7 +829,9 @@ export function renderSale(el, params = {}) {
         note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
-      if (!at) drawerForSale(payments, { prior: edit ? edit.prior : deposit, exchange: cart.exchange ? cart.exchange.amount : 0 });
+      const exchanged = cart.exchange ? cart.exchange.amount : 0;
+      afterSale(r.invoice.id, payments, { prior: edit ? edit.prior : deposit, exchange: exchanged }, at);
+      if (!at && !edit) showPaid(r.invoice.total, payments);
       if (raffOrder && !edit && !at) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       if (edit) {
         cart = empty();
@@ -830,7 +848,7 @@ export function renderSale(el, params = {}) {
         changed();
         feedback.ok();
         toast(`حُفظت الفاتورة ${r.invoice.number} بتاريخ ${new Date(at).toLocaleDateString('en-GB')}`, { kind: 'ok', ms: 4500 });
-        done(r, { doneLabel: 'تم', doneIcon: 'check', noPrint: true });
+        done(r, { doneLabel: 'تم', doneIcon: 'check' });
         return;
       }
       if (customer) {
@@ -844,7 +862,7 @@ export function renderSale(el, params = {}) {
       feedback.ok();
       done(r);
     };
-    const onClose = () => { if (scanner) scanner.resume(); };
+    const onClose = () => { if (scanner) scanner.resume(); if (cart.lines.length) paint(); };
     // فاتورة آجلة كلها وزبونها لم يتغير: لا أسئلة دفع — الفرق ينزل أو يزيد على حسابه مباشرة
     if (edit && !edit.prior.length && edit.credit > 0 && cart.customer && cart.customer.id === edit.customerId) return confirmCreditEdit(t.total, save, onClose);
     openPay({
@@ -880,12 +898,12 @@ export function renderSale(el, params = {}) {
         lines: pr.lines, discount: pl.discount, points: pl.points, payments,
         customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact,
       });
-      drawerForSale(payments);
+      afterSale(r.invoice.id, payments);
+      showPaid(r.invoice.total, payments);
       if (raffOrder) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       cart = empty();
       changed();
       feedback.ok();
-      printer.settings().then(async (s) => { if (s.auto && (await printer.ready())) printReceipt(r.invoice.id); });
       // لا نافذة تُغلق: إشعار قصير، وسطر «آخر بيع» يفتح الفاتورة لمن يريدها (واتساب، طباعة، إلغاء)
       const open = () => showReceipt(r.invoice.id, { doneLabel: 'إغلاق', doneIcon: 'x', manage: true, onChanged: () => fill(lastEl) });
       fill(lastEl, h('button', { class: 'cust-chip last-chip', type: 'button', onclick: open }, icon('receipt', 16),
@@ -983,14 +1001,11 @@ export function renderSale(el, params = {}) {
   // بعد الدفع: الفاتورة نفسها (بلا ربح — قد يراها الزبون)، وزر واحد لبيع جديد
   function done(r, opts = {}) {
     if (scanner) scanner.pause();
-    // الطباعة التلقائية إن فعّلها صاحب المحل لهذا الجهاز
-    const { noPrint = false, ...show } = opts;
-    if (!noPrint) printer.settings().then(async (s) => { if (s.auto && (await printer.ready())) printReceipt(r.invoice.id); });
-    showReceipt(r.invoice.id, { ...show, onClose: () => { if (scanner) scanner.resume(); search.blur(); } });
+    showReceipt(r.invoice.id, { ...opts, onClose: () => { if (scanner) scanner.resume(); search.blur(); } });
   }
 
   // ---------- البدء ----------
-  printer.warmDrawer().catch(() => {});
+  printer.warm().catch(() => {});
   paint();
   paintHeld();
   app.sales.loadCurrent().then(async (c) => {
@@ -1033,7 +1048,7 @@ export function renderSale(el, params = {}) {
   ]);
   const off = bus.on('data', (e) => { if (e.tables.includes('products') || e.tables.includes('movements')) loadProducts(); });
   el.dataset.openMs = String(Math.round(performance.now() - t0));
-  return () => { off(); offKeys(); offShortcuts(); stopCam(); clearTimeout(saveTimer); app.sales.saveCurrent(serialize()); };
+  return () => { if (!paidShown) customerDisplay.show({ kind: 'idle' }); off(); offKeys(); offShortcuts(); stopCam(); clearTimeout(saveTimer); app.sales.saveCurrent(serialize()); };
 }
 
 function readPref() {

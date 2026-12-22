@@ -1804,3 +1804,22 @@ select.input{appearance:auto;min-height:48px}
 .party-acts{display:flex;flex-wrap:wrap;gap:8px}
 .party-acts .chip{min-height:42px;font-size:15px}
 .picker-head{padding:var(--space-3) var(--space-2) var(--space-1);font-size:14px;font-weight:700;color:var(--color-muted)}
+
+/* ---------- أجهزة الكاشير ---------- */
+.dev-state{flex:none;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:#eceaea;color:var(--color-muted);font-size:13.5px;font-weight:700}
+.dev-state.on{background:var(--brand-100);color:var(--brand-700)}
+.dev-guide{width:100%;text-align:right;font:inherit;cursor:pointer}
+.target-pick .chips{margin-bottom:var(--space-3)}
+.target-pick{margin-bottom:var(--space-4)}
+.target-pick .btn{margin-top:var(--space-2)}
+.scale-card{margin:var(--space-3) 0}
+.scale-card+.btn{margin-bottom:var(--space-5,24px)}
+.target-ip{align-items:start;margin-top:var(--space-3)}
+.target-ip .btn{margin-top:26px}
+.display-preview{display:block;width:100%;height:min(56vw,340px);border:6px solid #26302d;border-radius:16px;background:#0e7a51;margin:var(--space-3) 0 var(--space-2);pointer-events:none}
+.label-stage{display:flex;justify-content:center;padding:var(--space-4);margin:var(--space-3) 0;border-radius:var(--radius-lg);background:#e4e8e6}
+.label-preview{width:min(100%,280px);height:auto;border-radius:6px;box-shadow:var(--shadow-md)}
+.live-weight{display:flex;align-items:center;gap:var(--space-2);margin:0 0 var(--space-3);padding:10px var(--space-3);border-radius:var(--radius-md);background:var(--brand-100);color:var(--brand-700)}
+.live-weight[hidden]{display:none}
+.lw-val{flex:1;font-size:20px;font-weight:700}
+.scale-live{font-size:34px;font-weight:700;color:var(--brand-700);min-height:44px}

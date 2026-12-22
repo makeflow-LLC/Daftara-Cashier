@@ -25,9 +25,17 @@ export async function printReceipt(invoiceId) {
   try { await printer.printInvoice(invoiceId); feedback.ok(); } catch (e) { feedback.error(); toast(e.message || 'تعذّرت الطباعة', { kind: 'error', ms: 4500 }); }
 }
 
-/** يفتح درج النقد مع بيع فيه نقد، إن شُغّل على هذا الجهاز. البيع محفوظ أصلًا: الخطأ تنبيه فقط. */
-export async function drawerForSale(payments, before) {
-  try { if (needsDrawer(payments, before) && (await printer.drawerReady())) await printer.openDrawer(); } catch (e) { toast(e.message || 'لم يُفتح الدرج', { kind: 'error', ms: 4500 }); }
+/**
+ * بعد البيع: يطبع الفاتورة إن كانت الطباعة تلقائية على هذا الجهاز، ويفتح الدرج إن دخله أو خرج منه نقد.
+ * معًا في أمر واحد حين يكون الدرج على الطابعة نفسها. البيع محفوظ أصلًا: الخطأ تنبيه فقط.
+ * before: { prior, exchange } كما في needsDrawer. at: فاتورة قديمة — لا طباعة ولا درج.
+ */
+export async function afterSale(invoiceId, payments, before = {}, at = null) {
+  if (at) return;
+  try {
+    const kick = needsDrawer(payments, before) && (await printer.drawerReady());
+    if ((await printer.settings()).auto && (await printer.ready())) { await printer.printInvoice(invoiceId, { kick }); feedback.ok(); } else if (kick) await printer.openDrawer();
+  } catch (e) { feedback.error(); toast(e.message || 'تعذّرت الطباعة', { kind: 'error', ms: 5000 }); }
 }
 
 /** عنصر الفاتورة على الشاشة من نموذجها. */

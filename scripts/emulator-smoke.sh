@@ -225,6 +225,72 @@ expect 'Excel'
 adb shell input keyevent 4
 sleep 2
 
+# 9ب) أجهزة الكاشير: شاشة ثانية وهمية، وطابعة شبكة هي منفذ 9100 على خادم البناء (adb reverse: يعمل بلا إنترنت)
+adb shell settings put global overlay_display_devices 1024x600/160
+python3 - <<'PY' &
+import socket
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 9100)); s.listen(5)
+while True:
+    c, _ = s.accept(); data = b''
+    while True:
+        b = c.recv(65536)
+        if not b: break
+        data += b
+    c.close(); open('printed.bin', 'ab').write(data)
+PY
+adb reverse tcp:9100 tcp:9100
+tap 'المزيد'
+tap 'الإعدادات'
+tap 'أجهزة الكاشير'
+expect 'طابعة الملصقات'
+tap 'شاشة الزبون'
+expect 'شغّل شاشة الزبون'
+tap 'شغّل شاشة الزبون'
+expect 'شاشة الزبون تعمل'
+sleep 3
+adb shell dumpsys window windows | grep -E "Window #|ty=" | grep -A1 "$PKG" || true
+adb shell dumpsys window windows | grep -q 'ty=.*PRESENTATION' && echo "OK: customer display is on the second screen" || { echo "::error::no presentation window"; exit 1; }
+D2=$(adb shell dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -oE 'Display [0-9]+' | sed -n 2p | grep -oE '[0-9]+' || true)
+[ -n "$D2" ] && adb exec-out screencap -p -d "$D2" > customer-display.png || true
+adb shell input keyevent 4
+expect 'طابعة الملصقات'
+tap 'طابعة الفواتير'
+tap 'شبكة (LAN / Wi-Fi)'
+expect 'استعمل هذا العنوان'
+tap_edit
+adb shell input text '127.0.0.1'
+hide_kb
+tap 'استعمل هذا العنوان'
+expect 'الطابعة: 127.0.0.1'
+tap 'اطبع ورقة تجربة'
+for _ in $(seq 1 15); do [ -s printed.bin ] && break; sleep 1; done
+sleep 2
+python3 - <<'PY'
+b = open('printed.bin', 'rb').read()
+assert b[:6] == b'\x1b@\x1dv0\x00' and b.endswith(b'\x1dVB\x00'), (len(b), b[:12])
+print('OK: network printer received a full page,', len(b), 'bytes')
+PY
+: > printed.bin
+tap 'افتح الدرج مع البيع النقدي'
+tap 'جرّب الدرج'
+sleep 3
+python3 - <<'PY'
+b = open('printed.bin', 'rb').read()
+assert b == bytes.fromhex('1b700019fa1b700119fa'), b[:40]
+print('OK: drawer opens from Android')
+PY
+adb shell settings delete global overlay_display_devices
+sleep 2
+expect 'كيف وصّلت الطابعة'
+adb shell input keyevent 4
+sleep 1
+adb shell input keyevent 4
+sleep 1
+adb shell input keyevent 4
+sleep 1
+tap 'الرئيسية'
+expect 'مبيعات اليوم'
+
 # 10) البيانات باقية بعد إغلاق التطبيق وفتحه
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/.MainActivity | tee start2.txt

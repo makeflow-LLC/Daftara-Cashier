@@ -10,6 +10,7 @@ import { feedback } from '../../ui/feedback.js';
 import { shopWallets, walletAmount, walletCode, telUri, normalizeWalletNumber, cleanCustomWallet, cleanPrefix, customWalletNumber, WALLETS, MAX_CUSTOM_WALLETS } from '../../domain/wallet.js';
 import { parseMoney, formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
+import { customerDisplay } from '../../core/display.js';
 import { navigate } from '../../core/router.js';
 
 const LAST = 'cashier-wallet-last';
@@ -65,6 +66,7 @@ export async function renderWallet(el, params) {
     // محفظة بلا كود اتصال (مالتشات): الزبون يحوّل من تطبيقها إلى الرقم الظاهر
     if (!wallet.prefix) {
       saveBtn.disabled = !a;
+      customerDisplay.show(a ? { kind: 'qr', svg: null, amount: a.cents, wallet: wallet.name, number: wallet.number } : { kind: 'idle' });
       codeWrap.hidden = true;
       delete qrBox.dataset.uri;
       qrBox.classList.add('empty', 'wallet-app');
@@ -81,6 +83,7 @@ export async function renderWallet(el, params) {
     saveBtn.disabled = !code;
     codeWrap.hidden = !code;
     if (!code) {
+      customerDisplay.show({ kind: 'idle' });
       delete qrBox.dataset.uri;
       // لا رمز بلا مبلغ: رمز بمبلغ صفر أو فارغ يحوّل لا شيء أو يُرفض
       qrBox.classList.add('empty');
@@ -92,6 +95,7 @@ export async function renderWallet(el, params) {
     if (!make) { qrBox.classList.add('empty'); fill(qrBox, h('span', null, 'لحظة…')); return; }
     qrBox.classList.remove('empty');
     qrBox.innerHTML = qrSvg(make, telUri(code));
+    customerDisplay.show({ kind: 'qr', svg: qrBox.innerHTML, amount: a.cents, wallet: wallet.name, number: wallet.number });
   }
 
   let busy = false;
@@ -136,7 +140,7 @@ export async function renderWallet(el, params) {
   paint();
   loadQr().then((m) => { make = m; if (alive) paint(); }).catch(() => { if (alive) { qrBox.classList.add('empty'); fill(qrBox, h('span', null, 'تعذّر رسم الرمز — ليكتب الزبون الكود أدناه')); } });
   if (!amt.value) setTimeout(() => amt.focus(), 120);
-  return () => { alive = false; };
+  return () => { alive = false; customerDisplay.show({ kind: 'idle' }); };
 }
 
 /**
