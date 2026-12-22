@@ -81,8 +81,9 @@ export function createFakeServer() {
         if (!isMember(shopId, uid())) return [];
         if (name === 'cashier_shop_heads') return heads.has(shopId) ? [{ heads: { ...heads.get(shopId) } }] : [];
         const after = Number(String(params.server_seq || 'gt.0').replace(/^gt\./, ''));
+        const ids = params.id ? new Set(params.id.replace(/^in\.\(|\)$/g, '').split(',')) : null;
         return [...tbl(name).values()]
-          .filter((r) => r.shop_id === shopId && r.server_seq > after)
+          .filter((r) => r.shop_id === shopId && (ids ? ids.has(r.id) : r.server_seq > after))
           .sort((a, b) => a.server_seq - b.server_seq)
           .slice(0, Number(params.limit || 1000))
           .map((r) => JSON.parse(JSON.stringify(r)));

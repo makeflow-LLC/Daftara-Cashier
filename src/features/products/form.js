@@ -11,7 +11,7 @@ import { divRound, formatDecimal } from '../../domain/money.js';
 import { COST_SCALE, fineCost, packCost } from '../../domain/stock.js';
 import { parseQty, formatQty, UNITS, unit as unitOf, QTY_SCALE, mainPack, splitByPack, lineAmount } from '../../domain/units.js';
 import { linkSheet, mergeFrom } from './link.js';
-import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack, packEntry } from '../../domain/product.js';
+import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack, packEntry, editedPack, ownPiecePrice, sameStock } from '../../domain/product.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../../domain/features.js';
 import { cleanWholesale } from '../../domain/wholesale.js';
 import { uuid } from '../../core/ids.js';
@@ -67,6 +67,7 @@ export async function renderProductForm(el, params) {
   ];
   let mode = 'piece';
   let initialPackCost = null;
+  let qtyTouched = false; // كتب في خانة الكمية
   const modeChips = h('div', { class: 'chips price-mode' });
   const countIn = input({ dir: 'ltr', inputmode: 'numeric', placeholder: 'مثال: 24' });
   const otherName = input({ maxlength: 30, placeholder: 'مثال: شوال، صندوق، علبة' });
@@ -79,7 +80,8 @@ export async function renderProductForm(el, params) {
   const pieceNote = h('div', { class: 'field-hint' });
   const pieceSellLabel = h('span', { class: 'field-label' });
   const pieceBox = h('div', { class: 'pack-piece', hidden: true },
-    h('div', { class: 'field' }, pieceTitle,
+    // خانة باركود القطعة المنفردة للصنف الجديد فقط؛ عند التعديل يبقى الباركود كما سُجّل
+    editing ? null : h('div', { class: 'field' }, pieceTitle,
       h('div', { class: 'input-row' }, pieceCode,
         iconButton('scan', 'امسح باركود القطعة المنفردة', async () => { const c = await scanOnce('امسح باركود القطعة المنفردة'); if (c) { pieceCode.value = c; paintMode(); } })),
       pieceNote),
@@ -142,8 +144,7 @@ export async function renderProductForm(el, params) {
     packBox.hidden = !pk;
     packBox.querySelector('.pack-other').hidden = mode !== 'other';
     const one = u.name === 'قطعة' ? 'القطعة' : `ال${u.name}`;
-    // خانة باركود القطعة المنفردة للصنف الجديد فقط؛ عند التعديل يبقى الباركود كما سُجّل
-    pieceBox.hidden = !!editing || !pk || !packCount();
+    pieceBox.hidden = !pk || !packCount();
     barcodeLabel.textContent = pk && !editing ? `باركود ${the}` : 'الباركود';
     pieceTitle.textContent = `باركود ${one} المنفردة`;
     pieceSellLabel.textContent = `سعر بيع ${one} المنفردة (اختياري)`;
@@ -165,7 +166,9 @@ export async function renderProductForm(el, params) {
     const s = parseMoney(sell.value || '', currency), c = parseMoney(cost.value || '', currency);
     if (from !== 'piece' && to === 'piece' && n) {
       const r = packToPiece({ count: n, sell: s, cost: c || 0, qty: parseQty(qty.value || '0') || 0 });
-      if (s !== null) sell.value = moneyText(r.sell, currency);
+      const own = pieceSell.value.trim() ? parseMoney(pieceSell.value, currency) : null;
+      if (s !== null) sell.value = moneyText(own ?? r.sell, currency);
+      pieceSell.value = '';
       if (c) cost.value = moneyText(r.cost, currency);
       const w = parseMoney(whole.value || '', currency);
       if (w) whole.value = moneyText(Math.round((w * QTY_SCALE) / n), currency);
@@ -175,6 +178,7 @@ export async function renderProductForm(el, params) {
       const existing = (packs || []).find((x) => x.name === (to === 'other' ? otherName.value.trim() : to));
       const f = existing ? existing.factor : null;
       if (!f) return; // عبوة جديدة: التاجر يكتب سعرها بنفسه
+      pieceSell.value = moneyText(ownPiecePrice(s, existing), currency);
       if (s !== null) sell.value = moneyText(Number.isSafeInteger(existing.sell_price) ? existing.sell_price : lineAmount(s, f), currency);
       if (c) cost.value = moneyText(lineAmount(c, f), currency);
       const w = parseMoney(whole.value || '', currency);
@@ -205,7 +209,7 @@ export async function renderProductForm(el, params) {
       const n = packCount();
       const r0 = n && s !== null && c !== null ? packToPiece({ count: n, sell: s, cost: c, qty: parseQty(qty.value || '0') || 0 }) : null;
       const r = r0 ? { ...r0, qty: r0.qty + (parseQty(loose.value || '0') || 0) } : null;
-      const own = !editing && pieceSell.value.trim() ? parseMoney(pieceSell.value, currency) : null;
+      const own = pieceSell.value.trim() ? parseMoney(pieceSell.value, currency) : null;
       if (r && own !== null) r.sell = own;
       const u = unitOf(unitId);
       pieceHint.textContent = r ? `يعني ${u.name === 'قطعة' ? 'القطعة' : `ال${u.name}`}: بيع ${formatMoney(r.sell, currency)}${app.can('see_cost') && c ? ` — تكلفة ${formatMoney(r.cost, currency)}` : ''}${r.qty ? ` — المخزون ${formatQty(r.qty)} ${u.short}` : ''}` : 'اكتب كم قطعة فيها، والتطبيق يحسب سعر القطعة وحده';
@@ -217,8 +221,7 @@ export async function renderProductForm(el, params) {
   }
   sell.addEventListener('input', paintMargin);
   cost.addEventListener('input', paintMargin);
-  qty.addEventListener('input', paintMargin);
-  loose.addEventListener('input', paintMargin);
+  for (const x of [qty, loose]) x.addEventListener('input', () => { qtyTouched = true; paintMargin(); });
 
   // اسم مقترح من الكتالوج المشترك لباركود جديد
   async function suggestName(code) {
@@ -370,22 +373,27 @@ export async function renderProductForm(el, params) {
     let codeP = normalizeBarcode(barcode.value) || null;
     if (mode !== 'piece' && !Object.keys(local).length) {
       const n = packCount();
-      const own = !editing && pieceSell.value.trim() ? parseMoney(pieceSell.value, currency) : null;
+      const own = pieceSell.value.trim() ? parseMoney(pieceSell.value, currency) : null;
       if (!packName()) local.sell_price = 'اكتب اسم العبوة';
       else if (!n) local.sell_price = `اكتب كم قطعة في ${packName()} (أكثر من 1)${f.units ? ' — وإن كانت كل واحدة بوزنها فاختر «كيلو» واكتب سعر الكيلو' : ''}`;
-      else if (!editing && pieceSell.value.trim() && own === null) local.sell_price = 'سعر القطعة المنفردة غير صحيح';
+      else if (pieceSell.value.trim() && own === null) local.sell_price = 'سعر القطعة المنفردة غير صحيح';
       else {
         const looseV = parseQty(loose.value || '0');
         if (looseV === null || looseV < 0) local.qty = 'عدد القطع الزائدة غير صحيح';
         if (editing) {
           // التعديل: الباركود يبقى كما سُجّل (باركود القطعة يُضاف من «امسح باركود الحبة» أدناه)
           const r = packToPiece({ count: n, sell: sellV, cost: costV, qty: qtyV });
-          sellP = r.sell; costP = r.cost; costFineP = r.costFine; qtyP = r.qty + (looseV || 0);
+          const opened = (editing.units || []).find((x) => x.name.trim() === packName());
+          const piece = editedPack({ pack: opened, wholesale: editing.wholesale_price ?? null, count: n, sell: sellV, own, whole: wholeR ? wholeR.value : null });
+          sellP = piece.sell; costP = r.cost; costFineP = r.costFine; qtyP = r.qty + (looseV || 0);
           // التكلفة كما هي إن لم يغيّرها (لا فرق أغورة من التحويل ذهابًا وإيابًا)
           if (cost.value === initialPackCost) { costP = editing.cost_price; costFineP = editing.cost_milli ?? null; }
           // العبوة تُحفظ بسعرها: بيع كرتونة في شاشة البيع = 80 بالضبط، لا 24 × 3.33
           packsOut = upsertPack(packs, { name: packName(), count: n, sell: sellV, makeId: uuid });
-          if (wholeR) ({ packs: packsOut, piece: wholeP } = packWholesale(packsOut, packName(), n, wholeR.value));
+          if (wholeR) {
+            wholeP = piece.wholesale;
+            if (!opened || wholeP !== (editing.wholesale_price ?? null)) packsOut = packWholesale(packsOut, packName(), n, wholeR.value).packs;
+          }
         } else {
           // صنف جديد بعبوته: الممسوح باركود الكرتونة فيُحفظ لها (مسحها = كرتونة بـ 80 بالضبط)، وباركود القطعة
           // المنفردة للصنف نفسه — فلا تُحسب القطعة صنفًا جديدًا عند بيعها
@@ -411,7 +419,7 @@ export async function renderProductForm(el, params) {
         low_stock: lowV, track_expiry: !!(f.expiry && expiry.value), expiry_date: f.expiry && expiry.value ? expiry.value : null,
         is_quick: isQuick, note: note.value.trim() || null,
         ...(scaleOn || editing?.scale_code ? { scale_code: scaleCode.value.trim() || null } : {}),
-      }, { qty: qtyP, packs: packsOut });
+      }, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing });
       for (const c of newImages) await app.media.addProductImage(product.id, c);
       feedback.ok();
       toast(editing ? 'حُفظ الصنف' : `أُضيف «${product.name}»`, { kind: 'ok' });
@@ -492,6 +500,7 @@ export async function renderProductForm(el, params) {
       if (!known) otherName.value = pk0.name;
       countIn.value = formatQty(pk0.factor);
       sell.value = moneyText(pk0.sell_price, currency);
+      pieceSell.value = moneyText(ownPiecePrice(p.sell_price, pk0), currency); // سعر خاص للقطعة: ظاهر، ولا يُعاد حسابه
       whole.value = pk0.wholesale_price ? moneyText(pk0.wholesale_price, currency) : p.wholesale_price ? moneyText(lineAmount(p.wholesale_price, pk0.factor), currency) : '';
       cost.value = p.cost_price ? moneyText(divRound(packCost(fineCost(p.cost_price, p.cost_milli), pk0.factor), COST_SCALE), currency) : '';
       initialPackCost = cost.value;

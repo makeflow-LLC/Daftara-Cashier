@@ -52,6 +52,22 @@ export function makeClock(now = () => Date.now()) {
   };
 }
 
+/**
+ * دمج سجل عُدّل على جهازين حقلًا حقلًا (الأصناف وعبواتها). base السجل كما كان قبل التعديل الذي لم يُرفع بعد.
+ * ما غيّره طرف واحد يؤخذ منه: شراء على جهاز لم يصله السعر الجديد يغيّر التكلفة ولا يعيد السعر القديم.
+ * حقل غيّره الطرفان: آخر تعديل يفوز. عمود ليس في نسخة الخادم (لم يُحدَّث بعد) يبقى كما على الجهاز.
+ */
+export function mergeRow(base, local, remote, columns) {
+  const newer = remoteWins(local, remote);
+  const out = { ...local };
+  for (const c of columns) {
+    if (['id', 'shop_id', 'created_at', 'updated_at'].includes(c) || !(c in remote)) continue;
+    if (sameValue(local[c], remote[c]) || sameValue(remote[c], base[c])) continue;
+    if (newer || sameValue(local[c], base[c])) out[c] = remote[c];
+  }
+  return out;
+}
+
 const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 /** نص ثابت لأي قيمة مهما كان ترتيب مفاتيحها (jsonb على الخادم يعيد ترتيبها). */
 function canon(v) {

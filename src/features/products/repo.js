@@ -5,6 +5,7 @@ import { normalizeBarcode, internalBarcode, isInternalBarcode, isAcceptableBarco
 import { normalizeScaleCode, parseScaleBarcode, scaleQuantity } from '../../domain/scale.js';
 import { mainPack } from '../../domain/units.js';
 import { linkPlan } from '../../domain/link.js';
+import { sameValue } from '../../domain/merge.js';
 import { uuid } from '../../core/ids.js';
 
 export function createProductRepo({ db, store, getContext }) {
@@ -96,12 +97,19 @@ export function createProductRepo({ db, store, getContext }) {
      * input: حقول الصنف (id للتعديل). options:
      *   qty      — الكمية الموجودة الآن بالألف (null = لا تغيير). للجديد = رصيد افتتاحي، للتعديل = تسوية بالفرق
      *   packs    — قائمة العبوات كاملة (null = لا تغيير)
+     *   was      — الصنف كما فُتحت بطاقته (repo.get): ما لم يغيّره فيها لا يُكتب، فلا يرجع سعر أو عبوة تغيّرا بعد فتحها
      * يرجع {product} أو يرمي خطأ فيه errors.
      */
-    async save(input, { qty = null, packs = null } = {}) {
+    async save(input, { qty = null, packs = null, was = null } = {}) {
       const data = { ...input, barcode: input.barcode ? normalizeBarcode(input.barcode) : null, name: String(input.name || '').trim() };
       if ('scale_code' in input) data.scale_code = input.scale_code ? normalizeScaleCode(input.scale_code) : null;
       data.cost_milli = costFields(fineCost(data.cost_price, data.cost_milli)).cost_milli;
+      const current = was && data.id ? await db.products.get(data.id) : null;
+      if (current) {
+        const same = (k) => sameValue(data[k], was[k]);
+        const costSame = same('cost_price') && same('cost_milli'); // التكلفة وكسرها معًا
+        for (const k of Object.keys(data)) if (k in current && (k === 'cost_price' || k === 'cost_milli' ? costSame : same(k))) data[k] = current[k];
+      }
       const v = validateProduct(data);
       if (input.scale_code && !data.scale_code) { v.ok = false; v.errors.scale_code = 'رقم الميزان أرقام فقط (حتى 6)'; }
       if (!v.ok) throw Object.assign(new Error('invalid'), { errors: v.errors });
@@ -163,14 +171,17 @@ export function createProductRepo({ db, store, getContext }) {
         if (packs) {
           const existing = await db.product_units.where('product_id').equals(p.id).toArray();
           const keep = new Set();
+          const opened = new Map((was?.units || []).map((u) => [u.id, u]));
+          const samePack = (a, b) => ['factor', 'barcode', 'sell_price', 'wholesale_price'].every((k) => sameValue(a[k] || null, b[k] || null)) && a.name.trim() === b.name.trim();
           for (const pk of packs) {
+            if (opened.has(pk.id) && samePack(pk, opened.get(pk.id))) { keep.add(pk.id); continue; }
             const u = await w.put('product_units', {
               id: pk.id, product_id: p.id, name: pk.name.trim(), factor: pk.factor,
               barcode: pk.barcode ? normalizeBarcode(pk.barcode) : null, sell_price: pk.sell_price ?? null, wholesale_price: pk.wholesale_price ?? null, deleted: false,
             });
             keep.add(u.id);
           }
-          for (const u of existing) if (!u.deleted && !keep.has(u.id)) await w.remove('product_units', u.id);
+          for (const u of existing) if (!u.deleted && !keep.has(u.id) && (!was || opened.has(u.id))) await w.remove('product_units', u.id);
         }
         // الكتالوج المشترك: باركود حقيقي + اسم فقط (يُرفع لاحقًا مع المزامنة)
         if (p.barcode && isShareableBarcode(p.barcode) && (isNew || before.name !== p.name || before.barcode !== p.barcode)) {

@@ -8,12 +8,18 @@ import { dateTimeText } from './invoice.js';
  * payments: دفعات الفترة. methodNames: Map(id → اسم).
  * expenses: مجموع المصاريف التي دُفعت نقدًا من الدرج في الفترة (domain/expenses.js).
  * reverses: أي دفعة صحّحتها كل حركة «تصحيح دفعة» (dropCancelled).
- * يرجع { opening, cashIn, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [{ key, name, kind, total }], credit }.
+ * purchases: معرّفات فواتير الشراء ومرتجعاتها (نقدها الداخل ليس بيعًا).
+ * cashIn = cashSales (بيع) + cashDebts (دفعات زبائن عن ديونهم) + cashOther (ردّ من تاجر).
+ * يرجع { opening, cashIn, cashSales, cashDebts, cashOther, cashOut, expenses, extraIn, extraOut, expectedCash, methods: [{ key, name, kind, total }], credit }.
  */
-export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0, baseCurrency = 'ILS', reverses = new Map() }) {
+export function sessionSummary({ opening = 0, payments = [], methodNames = new Map(), expenses = 0, extraIn = 0, extraOut = 0, baseCurrency = 'ILS', reverses = new Map(), purchases = new Set() }) {
   // الملغى والمصحَّح لا يُعدّ دخلًا ولا خرجًا: فاتورة أُلغيت أو عُدّلت، ودفعة صُحّحت، خرجت كما دخلت
   const { live: cash, cancelled } = dropCancelled(payments.filter((p) => p.method_kind === 'cash'), reverses);
   const cashIn = sum(cash.filter((p) => p.direction === 'in'), (p) => p.amount);
+  const into = (test) => sum(cash.filter((p) => p.direction === 'in' && test(p)), (p) => p.amount);
+  const cashSales = into((p) => p.invoice_id && !p.supplier_id && !purchases.has(p.invoice_id));
+  const cashDebts = into((p) => !p.invoice_id && p.customer_id);
+  const cashOther = cashIn - cashSales - cashDebts;
   const cashOut = sum(cash.filter((p) => p.direction === 'out'), (p) => p.amount);
   const by = new Map();
   for (const p of payments) {
@@ -40,7 +46,7 @@ export function sessionSummary({ opening = 0, payments = [], methodNames = new M
   const foreign = [...fx.values()].filter((r) => r.amount);
   // extraIn / extraOut: ما دخل الدرج وخرج منه بالسندات والتحويلات بين الصناديق والشيكات (domain/accounting.js)
   const expectedCash = opening + cashIn - cashOut - expenses + extraIn - extraOut;
-  return { opening, cashIn, cashOut, cancelled, expenses, extraIn, extraOut, expectedCash, methods: [...by.values()], credit,
+  return { opening, cashIn, cashSales, cashDebts, cashOther, cashOut, cancelled, expenses, extraIn, extraOut, expectedCash, methods: [...by.values()], credit,
     foreign, expectedBaseCash: expectedCash - sum(foreign, (r) => r.base) };
 }
 
@@ -84,6 +90,12 @@ export function openSessions(sessions) {
     .sort((a, b) => (a.opened_at < b.opened_at ? 1 : a.opened_at > b.opened_at ? -1 : a.id < b.id ? 1 : -1));
 }
 
+/** تفصيل «دخل نقدًا»: [[الاسم, المبلغ]]، أو [] حين كله بيع (لا شيء يُفصَّل). */
+export function cashInParts(s) {
+  if (!s.cashDebts && !s.cashOther) return [];
+  return [['من البيع', s.cashSales], ['دفعات زبائن عن ديونهم', s.cashDebts], ['ردّ من تجار', s.cashOther]].filter(([, v]) => v);
+}
+
 /** نتيجة العدّ: الفرق موجب = زيادة، سالب = عجز. */
 export function closingResult(expectedCash, counted) {
   const difference = counted - expectedCash;
@@ -97,7 +109,8 @@ export function closingText({ shopName, session, summary, currency = 'ILS' }) {
   const m = (v) => formatMoney(v, currency);
   const r = closingResult(summary.expectedCash, session.counted_cash);
   const out = [`*إغلاق صندوق ${shopName}*`, `من ${dateTimeText(session.opened_at)} إلى ${dateTimeText(session.closed_at)}`,
-    `نقد أول اليوم: ${m(summary.opening)}`, `دخل نقدًا: ${m(summary.cashIn)}`, `خرج نقدًا: ${m(summary.cashOut)}`,
+    `نقد أول اليوم: ${m(summary.opening)}`, `دخل نقدًا: ${m(summary.cashIn)}`,
+    ...cashInParts(summary).map(([label, v]) => `- ${label}: ${m(v)}`), `خرج نقدًا: ${m(summary.cashOut)}`,
     ...(summary.cancelled ? [`أُلغي أو صُحّح (غير محسوب في الدخل والخرج): ${m(summary.cancelled)}`] : []),
     ...(summary.expenses ? [`مصاريف من الدرج: ${m(summary.expenses)}`] : []),
     ...(summary.extraIn ? [`سندات قبض وتحويلات إلى الدرج: ${m(summary.extraIn)}`] : []),

@@ -98,6 +98,11 @@ export const TABLES = [
     note: null, device_id: null, created_by: null, ...APPEND } },
 ];
 
+/** جداول تُدمج حقلًا حقلًا حين يُعدَّل السجل على جهازين (domain/merge.js mergeRow). */
+export const MERGED = new Set(['products', 'product_units']);
+/** أعمدة أُضيفت إلى جداول الدمج بعد إصدارها الأول: خادم لم يُحدَّث يرجعها فارغة. */
+export const LATE_COLUMNS = { products: ['scale_code', 'wholesale_price', 'cost_milli'], product_units: ['wholesale_price'] };
+
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.name, t]));
 export const SYNCED = TABLES.map((t) => t.name);
 

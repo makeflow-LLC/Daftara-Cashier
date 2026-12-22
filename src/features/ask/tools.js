@@ -191,7 +191,7 @@ export function createTools(ctx) {
       if (!can('cash')) return NO;
       const s = await app.cash.summary();
       return {
-        currency: code, drawer_is_open: !!s.session, since: s.since, opening_cash: money(s.opening), cash_in: money(s.cashIn), cash_out: money(s.cashOut),
+        currency: code, drawer_is_open: !!s.session, since: s.since, opening_cash: money(s.opening), cash_in: money(s.cashIn), cash_in_from_sales: money(s.cashSales), cash_in_from_customer_debt_payments: money(s.cashDebts), cash_out: money(s.cashOut),
         ...(s.cancelled ? { cancelled_or_corrected_not_counted: money(s.cancelled) } : {}),
         ...(s.expenses ? { expenses_from_drawer: money(s.expenses) } : {}), expected_in_drawer: money(s.expectedCash),
         ...(s.methods.length ? { transfers: s.methods.map((x) => ({ method: x.name, total: money(x.total) })) } : {}), ...(s.credit ? { sold_on_credit: money(s.credit) } : {}),
