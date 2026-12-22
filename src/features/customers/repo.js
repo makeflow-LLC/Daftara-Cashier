@@ -3,7 +3,7 @@ import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
-import { uuid } from '../../core/ids.js';
+import { uuid, derivedUuid } from '../../core/ids.js';
 
 export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   function invalid(errors) { return Object.assign(new Error('invalid'), { errors }); }
@@ -42,14 +42,17 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   async function writeVoid(w, entry, session) {
     if (!editableEntry(entry) && !String(entry.note || '').startsWith(VOID_PREFIX)) throw invalid({ amount: 'هذه الحركة من فاتورة — صحّحها بمرتجع من الفاتورة' });
     // قيد أُلغي من قبل (شاشة قديمة أو ضغطتان) لا يُلغى ثانية: وإلا خرجت دفعته من الدرج مرتين وخالف الرصيدُ الكشف
-    if (cancelledIds(await db.customer_entries.where('customer_id').equals(entry.customer_id).toArray()).has(entry.id)) throw invalid({ amount: 'هذه الحركة ملغاة من قبل' });
+    const all = await db.customer_entries.where('customer_id').equals(entry.customer_id).toArray();
+    if (cancelledIds(all).has(entry.id)) throw invalid({ amount: 'هذه الحركة ملغاة من قبل' });
+    // معرّف مشتق (والرقم: كم مرة أُلغي ثم تُراجع عنه): جهازان ألغيا القيد نفسه يكتبان قيدًا عكسيًا واحدًا
+    const voidId = derivedUuid(`void:${entry.id}:${all.filter((e) => e.note === `${VOID_PREFIX}${entry.id}`).length}`);
     let paymentId = null;
     if (entry.payment_id) {
       // الدفعة دخلت الدرج: نُخرجها منه (أو العكس عند التراجع)
       const orig = await db.payments.get(entry.payment_id);
       if (orig) {
-        paymentId = uuid();
-        await w.append('payments', {
+        paymentId = derivedUuid(`pay:${voidId}`);
+        await w.appendOnce('payments', {
           id: paymentId, customer_id: entry.customer_id, direction: orig.direction === 'in' ? 'out' : 'in',
           method_id: orig.method_id, method_kind: orig.method_kind, amount: orig.amount,
           cash_session_id: orig.method_kind === 'cash' && session ? session.id : null, note: 'تصحيح دفعة',
@@ -57,7 +60,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       }
     }
     return w.append('customer_entries', {
-      customer_id: entry.customer_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}`,
+      id: voidId, customer_id: entry.customer_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}`,
       ...(entry.plan_id ? { plan_id: entry.plan_id } : {}),
     });
   }

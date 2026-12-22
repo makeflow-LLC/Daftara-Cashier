@@ -196,8 +196,10 @@ export function createProductRepo({ db, store, getContext }) {
       const cartonPack = mainPack(units);
       const code = pieceBarcode ? normalizeBarcode(pieceBarcode) : null;
       const st = async (id) => { const x = await db.stock.get(id); return { qty: x?.qty ?? 0, avgCost: x?.avgCost ?? 0 }; };
+      const wh = (id) => db.wh_stock.where('product_id').equals(id).toArray();
       const plan = linkPlan({
         carton, cartonPack, cartonStock: await st(cartonId), piece, pieceStock: piece ? await st(piece.id) : undefined,
+        cartonWarehouses: await wh(cartonId), pieceWarehouses: piece ? await wh(piece.id) : [],
         pieceBarcode: code, count, piecePrice, makeId: uuid,
       });
       for (const c of [plan.product.barcode, plan.pack.barcode].filter(Boolean)) {
@@ -212,6 +214,10 @@ export function createProductRepo({ db, store, getContext }) {
         }
         await w.put('product_units', plan.pack);
         for (const m of plan.movements) await w.append('movements', m);
+        // به تُعرف الفواتير الأقدم من الربط: إرجاعها وإلغاؤها بالحبات لا بعدد الكراتين (core/links.js)
+        if (plan.factor || piece) {
+          await w.append('audit_log', { user_id: w.ctx.userId ?? null, action: 'link_piece', entity: 'product', entity_id: cartonId, data: { factor: plan.factor, piece: piece ? piece.id : null } });
+        }
       });
       return plan;
     },

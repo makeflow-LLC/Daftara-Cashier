@@ -10,6 +10,7 @@ import { cancelledIds, isVoidEntry } from '../../domain/ledger.js';
 import { customCategories, expenseProblem, categoryName } from '../../domain/expenses.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { stockValue } from '../../domain/stock.js';
+import { openSessions } from '../../domain/cash.js';
 import { costCenters, centerProblem, centerReport } from '../../domain/centers.js';
 import { shopClosings, closingProblem, closingFigures, closingDrift, dayEnd } from '../../domain/closing.js';
 import { localDay } from '../../domain/offers.js';
@@ -115,7 +116,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       if (problem) return { problem, figures: null };
       const b = await repo.books();
       const end = dayEnd(date);
-      const open = (await db.cash_sessions.toArray()).some((x) => !x.deleted && !x.closed_at && x.opened_at < end);
+      const open = openSessions(await db.cash_sessions.toArray()).some((x) => x.opened_at < end);
       return { problem: open ? 'في تلك الفترة صندوق مفتوح لم يُغلق — أغلق الصندوق أولًا ثم أقفل السنة' : null, figures: closingFigures(b.entries, b.chart, { from: list.length ? list[list.length - 1].end : null, end }) };
     },
     /** يقفل السنة المالية حتى date (آخر يوم فيها): ما قبله لا يُعدَّل بعدها، وقيود الإقفال تُكتب وحدها. */

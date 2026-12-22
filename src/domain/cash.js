@@ -68,6 +68,18 @@ export function dropCancelled(payments) {
   return { live: payments.filter((p) => !gone.has(p)), cancelled };
 }
 
+/**
+ * الجلسات المفتوحة فعلًا، الأحدث أولًا (نقي). للمحل درج واحد: جهازان فتحاه بلا إنترنت يتركان جلستين لدرج واحد —
+ * الأحدث هي المعتمدة، والإغلاق من أي جهاز يغلق الدرج كله: كل جلسة فُتحت قبله انتهت به ولو لم يُكتب لها إغلاق.
+ * expected.after: رقم الإغلاق الذي فُتحت بعده وإن بدا وقته أحدث منها (ساعة جهاز متقدمة).
+ */
+export function openSessions(sessions) {
+  const live = sessions.filter((s) => !s.deleted);
+  const closed = live.filter((s) => s.closed_at);
+  return live.filter((s) => !s.closed_at && !closed.some((c) => c.closed_at > s.opened_at && s.expected?.after !== c.id))
+    .sort((a, b) => (a.opened_at < b.opened_at ? 1 : a.opened_at > b.opened_at ? -1 : a.id < b.id ? 1 : -1));
+}
+
 /** نتيجة العدّ: الفرق موجب = زيادة، سالب = عجز. */
 export function closingResult(expectedCash, counted) {
   const difference = counted - expectedCash;

@@ -1,5 +1,6 @@
 // نقاط الولاء على الجهاز: رصيد الزبون وكشف نقاطه، وما يُكتب داخل معاملة البيع والإلغاء والمرتجع
 // (onSale / onVoid / onReturn يستدعيها features/sale/repo.js — إما الفاتورة ونقاطها معًا أو لا شيء).
+import { derivedUuid } from '../../core/ids.js';
 import {
   balanceOf, earnFor, pointsValue, invoicePoints, voidEntries, returnEntries, adjustProblem, balances, loyaltySummary, MAX_NOTE,
 } from '../../domain/loyalty.js';
@@ -72,7 +73,7 @@ export function createLoyaltyRepo({ db, store, getRules = () => null }) {
     /** إلغاء فاتورة (أو تعديلها): نقاطها تنعكس. يعمل حتى لو أُطفئ البرنامج بعدها. */
     async onVoid(w, invoice) {
       if (!invoice.customer_id) return;
-      for (const e of voidEntries(await of(invoice.customer_id), invoice)) await w.append('loyalty_entries', e);
+      for (const e of voidEntries(await of(invoice.customer_id), invoice)) await w.appendOnce('loyalty_entries', { ...e, id: derivedUuid(`void:${invoice.id}:${e.type}`) });
     },
     /** مرتجع من فاتورة: returned = مجموع مرتجعاتها مع هذا المرتجع. */
     async onReturn(w, original, returned, completes, number = null) {

@@ -1,14 +1,15 @@
 // الصندوق على الجهاز: فتح اليوم (اختياري)، الملخص الحي، والإغلاق. البيع لا يتوقف أبدًا على فتح الصندوق:
 // بلا فتح، تُحسب الفترة من أول اليوم بنقد افتتاحي صفر.
-import { sessionSummary, closingResult } from '../../domain/cash.js';
+import { sessionSummary, closingResult, openSessions } from '../../domain/cash.js';
 import { startOfDay } from '../../core/queries.js';
 import { drawerExpenses } from '../../domain/expenses.js';
 import { makeChart, shopBoxes, drawerExtras } from '../../domain/accounting.js';
 
 export function createCashRepo({ db, store, getContext, clock, getSettings = () => ({}), getCurrency = () => 'ILS' }) {
+  const active = async () => openSessions(await db.cash_sessions.orderBy('opened_at').reverse().limit(60).toArray());
   const repo = {
     async openSession() {
-      return (await db.cash_sessions.orderBy('opened_at').reverse().limit(10).toArray()).find((s) => !s.deleted && !s.closed_at) || null;
+      return (await active())[0] || null;
     },
     /** آخر إغلاق (لاقتراح نقد أول اليوم = ما بقي في الدرج). */
     async lastClosed() {
@@ -17,8 +18,10 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
     },
     /** الفترة الحالية: الجلسة المفتوحة، أو افتراضية من آخر إغلاق اليوم/أول اليوم. */
     async current() {
-      const open = await repo.openSession();
-      if (open) return { session: open, virtual: false, since: open.opened_at, opening: open.opening_cash };
+      const all = await active();
+      const open = all[0];
+      // doubleOpen: فُتح من أكثر من جهاز — الدرج واحد، فيُحسب من آخر فتح
+      if (open) return { session: open, virtual: false, since: open.opened_at, opening: open.opening_cash, doubleOpen: all.length > 1 };
       const last = await repo.lastClosed();
       const day = startOfDay().toISOString();
       const since = last && last.closed_at > day ? last.closed_at : day;
@@ -41,7 +44,11 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
     async open(openingCash) {
       if (!Number.isSafeInteger(openingCash) || openingCash < 0) throw new Error('اكتب المبلغ الموجود في الدرج');
       if (await repo.openSession()) throw new Error('الصندوق مفتوح من قبل');
-      return store.put('cash_sessions', { opened_at: clock(), opening_cash: openingCash, device_id: getContext().deviceId });
+      const now = clock();
+      const last = await repo.lastClosed();
+      // إغلاق من جهاز ساعته متقدمة وقته بعد الآن: نربط الفتح به كي لا يبدو أقدم منه
+      const after = last && last.closed_at > now ? { expected: { after: last.id } } : {};
+      return store.put('cash_sessions', { opened_at: now, opening_cash: openingCash, device_id: getContext().deviceId, ...after });
     },
     /** يغلق الصندوق بالمبلغ المعدود. يرجع { session, summary, difference, state }. */
     async close(counted, note = null) {
@@ -49,7 +56,7 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
       const s = await repo.summary();
       const r = closingResult(s.expectedCash, counted);
       const now = clock();
-      const expected = { cash: s.expectedCash, credit: s.credit };
+      const expected = { cash: s.expectedCash, credit: s.credit, ...(s.session?.expected?.after ? { after: s.session.expected.after } : {}) };
       for (const m of s.methods) expected[m.key] = m.total;
       const base = s.session || { opened_at: s.since, opening_cash: 0, device_id: getContext().deviceId };
       const session = await store.put('cash_sessions', { ...base, closed_at: now, expected, counted: { cash: counted }, difference: r.difference, note });
