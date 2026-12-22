@@ -3,7 +3,10 @@
 # يثبّت الـ APK، يقيس زمن الفتح، يمر بالإعداد الأول، ويفتح شاشة البيع من الزر العائم.
 set -euo pipefail
 PKG=com.makeflow.daftara.cashier
+LISTENER=
 on_exit() {
+  # يبقى حيًّا بعد السكربت فينتظره مشغّل المحاكي بلا نهاية
+  [ -n "$LISTENER" ] && kill "$LISTENER" 2>/dev/null || true
   adb exec-out screencap -p > screenshot.png || true
   echo "--- on screen:"; grep -o 'text="[^"]*"' ui.xml 2>/dev/null | sort -u | head -40 || true
   echo "--- logcat:"; adb logcat -d | grep -iE "Capacitor|chromium|FATAL|AndroidRuntime" | tail -n 60 || true
@@ -41,7 +44,8 @@ PY
     if [ -n "$xy" ]; then echo "tap '$1' at $xy"; adb shell input tap $xy; return 0; fi
     sleep 2
     # لم يظهر بعد بضع محاولات: لعله أسفل الشاشة، نمرّر قليلًا
-    [ "$try" -ge 4 ] && adb shell input swipe 540 1400 540 900 300
+    # ثم ننتظر توقف التمرير: موضع العنصر أثناء الحركة قديم فتقع الضغطة على غيره
+    [ "$try" -ge 4 ] && { adb shell input swipe 540 1400 540 900 300; sleep 2; }
   done
   echo "::error::'$1' not found on screen"; return 1
 }
@@ -227,7 +231,7 @@ sleep 2
 
 # 9ب) أجهزة الكاشير: شاشة ثانية وهمية، وطابعة شبكة هي منفذ 9100 على خادم البناء (adb reverse: يعمل بلا إنترنت)
 adb shell settings put global overlay_display_devices 1024x600/160
-python3 - <<'PY' &
+python3 - >listener.log 2>&1 <<'PY' &
 import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 9100)); s.listen(5)
 while True:
@@ -238,6 +242,7 @@ while True:
         data += b
     c.close(); open('printed.bin', 'ab').write(data)
 PY
+LISTENER=$!
 adb reverse tcp:9100 tcp:9100
 tap 'المزيد'
 tap 'الإعدادات'

@@ -50,7 +50,7 @@ export async function renderDevices(el) {
         switchRow({ title: 'افتح البرنامج مع ويندوز', sub: 'تشغّل الجهاز فيكون الكاشير جاهزًا', checked: desk.startup, onchange: (on) => globalThis.cashierDesktop.setKiosk({ startup: on }) }),
         switchRow({ title: 'ملء الشاشة', sub: 'بلا شريط ويندوز، فلا يخرج البائع من البرنامج بالخطأ', checked: desk.full, onchange: (on) => globalThis.cashierDesktop.setKiosk({ full: on }) }))) : null,
       devices.platform === 'web' ? h('div', { class: 'acc-card acc-warn' }, h('span', { class: 'acc-ic' }, icon('info', 28)),
-        h('div', null, h('strong', null, 'أنت في نسخة المتصفح'), h('span', null, 'الدرج والطباعة بلا نافذة والميزان الموصول تحتاج برنامج ويندوز أو تطبيق أندرويد. القارئ وشاشة الزبون يعملان هنا.'))) : null,
+        h('div', null, h('strong', null, 'أنت في نسخة المتصفح'), h('span', null, 'الدرج والطباعة بلا نافذة تحتاج برنامج ويندوز أو تطبيق أندرويد، والميزان الموصول برنامج ويندوز. القارئ وشاشة الزبون يعملان هنا.'))) : null,
       h('p', { class: 'muted small' }, 'كل إعداد هنا لهذا الجهاز وحده. عندك أكثر من كاشير؟ اضبط كل واحد من عنده.'),
     ));
 }
