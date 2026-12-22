@@ -14,6 +14,7 @@ import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { formatMoney } from '../../domain/currency.js';
 import { dateTimeText } from '../../domain/invoice.js';
+import { needsDrawer } from '../../domain/printer.js';
 import { staffName } from '../../domain/staff.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
@@ -22,6 +23,11 @@ import { loadQr, qrSvg } from '../../ui/qr.js';
 /** يطبع الفاتورة ويُظهر الخطأ بلغة مفهومة. */
 export async function printReceipt(invoiceId) {
   try { await printer.printInvoice(invoiceId); feedback.ok(); } catch (e) { feedback.error(); toast(e.message || 'تعذّرت الطباعة', { kind: 'error', ms: 4500 }); }
+}
+
+/** يفتح درج النقد مع بيع فيه نقد، إن شُغّل على هذا الجهاز. البيع محفوظ أصلًا: الخطأ تنبيه فقط. */
+export async function drawerForSale(payments, before) {
+  try { if (needsDrawer(payments, before) && (await printer.drawerReady())) await printer.openDrawer(); } catch (e) { toast(e.message || 'لم يُفتح الدرج', { kind: 'error', ms: 4500 }); }
 }
 
 /** عنصر الفاتورة على الشاشة من نموذجها. */

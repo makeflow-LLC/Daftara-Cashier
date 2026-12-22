@@ -21,7 +21,7 @@
     "productName": "Daftara Cashier",
     "copyright": "MakeFlow LLC",
     "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "www/**/*", "build/icon.png"],
+    "files": ["main.js", "drawer.js", "preload.js", "www/**/*", "build/icon.png"],
     "asar": true,
     "electronFuses": {
       "runAsNode": false,

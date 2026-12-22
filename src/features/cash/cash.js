@@ -11,7 +11,9 @@ import { formatDecimal } from '../../domain/money.js';
 import { STATE_LABEL, closingText, cashInParts } from '../../domain/cash.js';
 import { dateTimeText } from '../../domain/invoice.js';
 import { whatsappLink } from '../../domain/ledger.js';
+import { staffName } from '../../domain/staff.js';
 import { app } from '../../core/app.js';
+import { printer } from '../../core/printer.js';
 import { bus } from '../../core/bus.js';
 import { openLink } from '../customers/customers.js';
 import { navigate } from '../../core/router.js';
@@ -33,8 +35,18 @@ export function renderCash(el) {
   const hist = h('div');
   el.append(header('الصندوق', { back: true }), h('div', { class: 'page split' }, top, hist));
 
+  /** فتح بلا بيع: يُسجَّل من فتحه ومتى، ويظهر تحت الإغلاقات. */
+  async function openDrawerNow() {
+    try {
+      await printer.openDrawer();
+      await app.cash.logDrawerOpen();
+      feedback.ok();
+      load();
+    } catch (e) { feedback.error(); toast(e.message || 'لم يُفتح الدرج', { kind: 'error', ms: 4500 }); }
+  }
+
   async function load() {
-    const s = await app.cash.summary();
+    const [s, drawer, opens] = await Promise.all([app.cash.summary(), printer.drawerReady(), app.cash.drawerOpens()]);
     const kv = (label, value, cls = '') => h('div', { class: `rc-kv ${cls}` }, h('span', null, label), value);
     fill(top,
       h('div', { class: 'balance-card clear' },
@@ -54,6 +66,7 @@ export function renderCash(el) {
         s.credit ? kv('بيع آجل', money(s.credit)) : null),
       foreignCard(s),
       button('أغلق الصندوق', { block: true, size: 'lg', icon: 'check', onclick: () => closeSheet(s) }),
+      drawer ? button('افتح الدرج', { kind: 'outline', icon: 'cash', block: true, onclick: openDrawerNow }) : null,
       s.virtual ? button('ابدأ اليوم بنقد في الدرج', { kind: 'outline', icon: 'cash', block: true, onclick: openSheetDay }) : null,
       button('المصاريف (كهرباء، إيجار، مواصلات…)', { kind: 'outline', icon: 'coins', block: true, onclick: () => navigate('/expenses') }),
       app.feature('accounting') ? button('الصناديق: حوّل النقد إلى الخزنة أو البنك', { kind: 'outline', icon: 'safe', block: true, onclick: () => navigate('/accounting/boxes') }) : null,
@@ -74,7 +87,9 @@ export function renderCash(el) {
           title: d === 0 ? 'مطابق' : d > 0 ? ['زيادة ', num(formatMoney(d, cur()))] : ['عجز ', num(formatMoney(-d, cur()))],
           sub: num(dateTimeText(c.closed_at)), end: money(c.counted?.cash ?? 0),
         });
-      }))) : null);
+      }))) : null,
+    opens.length ? h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'فُتح الدرج بلا بيع'),
+      h('div', { class: 'list' }, ...opens.map((o) => row({ icon: 'cash', title: num(dateTimeText(o.created_at)), sub: app.staff ? staffName(app.staff, o.user_id) : null })))) : null);
   }
 
   async function openSheetDay() {

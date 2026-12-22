@@ -66,3 +66,12 @@ export function toBase64(bytes) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
+
+/**
+ * هل يلمس هذا البيع نقد الدرج فعلًا؟ ما قُبض نقدًا الآن بعد طرح ما قُبض من قبل (تعديل فاتورة، عربون) ورصيد مرتجع التبديل.
+ * الفرق للزبون (سالب) يفتح الدرج أيضًا: سيُردّ له نقد. الآجل والتحويل لا يفتحانه.
+ */
+export function needsDrawer(payments, { prior = null, exchange = 0 } = {}) {
+  const cash = (list) => (list || []).filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amount, 0);
+  return cash(payments) - cash(prior) - exchange !== 0;
+}

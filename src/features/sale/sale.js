@@ -25,7 +25,7 @@ import { openManual } from './manual.js';
 import { productMenu } from '../products/menu.js';
 import { onLongPress } from '../../ui/longpress.js';
 import { rememberManual, cleanManualName } from '../../domain/manual.js';
-import { showReceipt, printReceipt } from './receipt.js';
+import { showReceipt, printReceipt, drawerForSale } from './receipt.js';
 import { unknownBarcode } from '../products/link.js';
 import { printer } from '../../core/printer.js';
 import { readPrefs } from '../settings/settings.js';
@@ -813,6 +813,7 @@ export function renderSale(el, params = {}) {
         note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
+      if (!at) drawerForSale(payments, { prior: edit ? edit.prior : deposit, exchange: cart.exchange ? cart.exchange.amount : 0 });
       if (raffOrder && !edit && !at) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       if (edit) {
         cart = empty();
@@ -874,10 +875,12 @@ export function renderSale(el, params = {}) {
       const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
       const customer = cart.customer;
       const raffOrder = cart.raff;
+      const payments = [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }];
       const r = await app.sales.checkout({
-        lines: pr.lines, discount: pl.discount, points: pl.points, payments: [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }],
+        lines: pr.lines, discount: pl.discount, points: pl.points, payments,
         customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact,
       });
+      drawerForSale(payments);
       if (raffOrder) app.raff.closeOrder(raffOrder.id, 'done', r.invoice.number).catch(() => {});
       cart = empty();
       changed();
@@ -987,6 +990,7 @@ export function renderSale(el, params = {}) {
   }
 
   // ---------- البدء ----------
+  printer.warmDrawer().catch(() => {});
   paint();
   paintHeld();
   app.sales.loadCurrent().then(async (c) => {
