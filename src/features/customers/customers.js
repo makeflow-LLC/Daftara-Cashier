@@ -19,6 +19,7 @@ import { debtTabs } from './tabs.js';
 import { showVoucher } from './voucher.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { statementSheet } from './statement.js';
+import { readPrefs } from '../settings/settings.js';
 import { creditGate, limitLine } from './limit.js';
 import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesale.js';
 import { planForm, openPlan } from '../installments/installments.js';
@@ -49,6 +50,11 @@ function custTags(c) {
 // ============ القائمة ============
 export function renderCustomers(el) {
   let all = [];
+  // «أخفِ ديون الزبائن» (الإعدادات ← القفل والأصوات وشاشة البيع): نجوم حتى تُضغط العين، وتعود مخفية عند كل فتح للصفحة
+  const hides = readPrefs().hideDebts === true;
+  let hidden = hides;
+  const eye = hides ? iconButton('eye', 'أظهر الديون', () => { hidden = !hidden; fill(eye, icon(hidden ? 'eye' : 'eyeOff')); eye.setAttribute('aria-label', hidden ? 'أظهر الديون' : 'أخفِ الديون'); paint(); }) : null;
+  const stars = () => h('span', { class: 'secret-stars muted', 'aria-label': 'مخفي' }, '••••');
   let query = '';
   const search = input({ type: 'search', placeholder: 'ابحث بالاسم أو رقم الجوال', autocomplete: 'off', oninput: (e) => { query = e.target.value; paint(); } });
   const totalEl = h('div');
@@ -56,7 +62,7 @@ export function renderCustomers(el) {
   const tabs = debtTabs('customers');
 
   el.append(
-    header('الزبائن', { actions: [syncBadge()] }),
+    header('الزبائن', { actions: [eye, syncBadge()].filter(Boolean) }),
     h('div', { class: 'page' },
       tabs.el,
       totalEl,
@@ -95,19 +101,19 @@ export function renderCustomers(el) {
         rows: items,
         onRow: (c) => navigate(`/customers/view?id=${c.id}`),
         columns: [
-          { key: 'name', label: 'الزبون', grow: true, by: (c) => c.name, cell: (c) => h('span', { class: 'dt-name' }, h('span', { class: `avatar ${c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)), h('span', null, c.name, custTags(c))) },
+          { key: 'name', label: 'الزبون', grow: true, by: (c) => c.name, cell: (c) => h('span', { class: 'dt-name' }, h('span', { class: `avatar ${!hidden && c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)), h('span', null, c.name, hidden ? null : custTags(c))) },
           { key: 'phone', label: 'الجوال', by: (c) => c.phone || '', cell: (c) => (c.phone ? h('span', { class: 'num' }, c.phone) : h('span', { class: 'muted' }, '—')) },
           { key: 'note', label: 'ملاحظة', cell: (c) => c.note || '' },
-          { key: 'balance', label: 'عليه', num: true, by: (c) => c.balance, cell: (c) => (c.balance ? h('span', { class: c.balance > 0 ? 'owed' : 'credit' }, money(c.balance)) : h('span', { class: 'muted' }, 'لا دين')) },
+          { key: 'balance', label: 'عليه', num: true, by: (c) => c.balance, cell: (c) => (hidden ? stars() : c.balance ? h('span', { class: c.balance > 0 ? 'owed' : 'credit' }, money(c.balance)) : h('span', { class: 'muted' }, 'لا دين')) },
         ],
       }));
       return;
     }
     fill(body, items.length ? h('div', { class: 'list' }, ...items.slice(0, 200).map((c) => h('button', {
       class: 'row row-tap', type: 'button', onclick: () => navigate(`/customers/view?id=${c.id}`),
-    }, h('span', { class: `avatar ${c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)),
-      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name, custTags(c)), c.phone ? h('span', { class: 'row-sub num' }, c.phone) : null),
-      c.balance ? h('span', { class: `row-end ${c.balance > 0 ? 'owed' : 'credit'}` }, money(c.balance)) : h('span', { class: 'row-end muted small' }, 'لا دين'))))
+    }, h('span', { class: `avatar ${!hidden && c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name, hidden ? null : custTags(c)), c.phone ? h('span', { class: 'row-sub num' }, c.phone) : null),
+      hidden ? h('span', { class: 'row-end' }, stars()) : c.balance ? h('span', { class: `row-end ${c.balance > 0 ? 'owed' : 'credit'}` }, money(c.balance)) : h('span', { class: 'row-end muted small' }, 'لا دين'))))
       : emptyState('search', 'لا نتائج', `لا زبون يطابق «${query}»`));
   }
 
