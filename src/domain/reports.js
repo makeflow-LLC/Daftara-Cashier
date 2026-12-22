@@ -1,9 +1,10 @@
 // التقارير (نقي): من الفواتير وسطورها ودفعاتها لفترة → المبيعات والربح، الأكثر والأقل مبيعًا،
 // حسب طريقة الدفع والتصنيف، وحسب اليوم. وأوراق التصدير (Excel) ونموذج الطباعة (PDF).
 import { sum, allocate } from './money.js';
-import { lineAmount, formatQty, packToBase } from './units.js';
+import { formatQty, packToBase } from './units.js';
 import { formatMoney } from './currency.js';
-import { stockValue } from './stock.js';
+import { costValue, fineCost, knownFine, packCost } from './stock.js';
+import { lineCost } from './cart.js';
 import { expenseTotals, periodLabel } from './expenses.js';
 
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -37,10 +38,10 @@ export function periodRange(kind, now = new Date(), custom = null) {
  * بتعديل الكمية فبقي متوسط تكلفته صفرًا). نحسب تكلفته من البطاقة حتى لا يظهر البيع كله ربحًا.
  */
 function missingCost(l, prod) {
-  if (l.unit_cost) return 0;
+  if (fineCost(l.unit_cost, l.cost_milli)) return 0;
   const p = prod.get(l.product_id);
-  if (!p || !(p.cost_price > 0)) return 0;
-  return lineAmount(lineAmount(p.cost_price, l.unit_factor || 1000), l.qty);
+  const fine = p ? knownFine(null, p) : 0;
+  return fine ? costValue(l.qty, packCost(fine, l.unit_factor || 1000)) : 0;
 }
 
 /**
@@ -108,7 +109,7 @@ export function buildReport({ invoices, lines, payments, products = [], categori
     const it = items.get(key) || { product_id: l.product_id, name: p ? p.name : l.name, unit: p ? p.unit : 'piece', category_id: p ? p.category_id : null, qty: 0, amount: 0, profit: 0 };
     it.qty += s * packToBase(l.qty, l.unit_factor || 1000);
     it.amount += s * (l.total - off);
-    it.profit += s * (l.total - off - lineTax(l) - lineAmount(l.unit_cost || 0, l.qty) - missingCost(l, prod));
+    it.profit += s * (l.total - off - lineTax(l) - lineCost(l) - missingCost(l, prod));
     items.set(key, it);
   }
   const sold = [...items.values()].filter((x) => x.qty > 0);
@@ -147,7 +148,7 @@ export function buildReport({ invoices, lines, payments, products = [], categori
   const exp = expenses.filter((e) => !e.deleted && e.spent_at >= from && e.spent_at < to);
   const et = expenseTotals(exp);
   const damaged = movements.filter((m) => m.type === 'damage' && m.created_at >= from && m.created_at < to);
-  const damageOf = (m) => stockValue(Math.abs(m.qty), m.unit_cost || (prod.get(m.product_id) || {}).cost_price || 0);
+  const damageOf = (m) => costValue(Math.abs(m.qty), fineCost(m.unit_cost, m.cost_milli) || knownFine(null, prod.get(m.product_id)));
   const damageTotal = sum(damaged, damageOf);
   const months = new Map();
   const month = (iso) => {

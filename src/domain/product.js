@@ -1,5 +1,6 @@
 // منطق الأصناف النقي: الباركود، الباركود الداخلي، البحث بالعربية، التحقق من الحقول، هامش الربح.
 import { divRound } from './money.js';
+import { COST_SCALE } from './stock.js';
 
 /** ينظّف الباركود كما تقرؤه الكاميرا أو يكتبه البائع: أرقام عربية → غربية، بلا مسافات. */
 export function normalizeBarcode(raw) {
@@ -191,6 +192,8 @@ export function packToPiece({ count, sell, cost = 0, qty = 0 }) {
   return {
     sell: sell === null || sell === undefined ? null : per(sell),
     cost: per(cost || 0),
+    // بأجزاء الأغورة: 5.00 ÷ 144 = 3.472 (stock.js fineCost)
+    costFine: Math.round(((cost || 0) * 1000 * COST_SCALE) / count),
     qty: Math.round(((qty || 0) * count) / 1000),
   };
 }
@@ -221,6 +224,7 @@ export function packEntry({ packs = [], name, count, sell, cost = 0, qty = 0, pa
   return {
     sell: Number.isSafeInteger(pieceSell) && pieceSell >= 0 ? pieceSell : per.sell,
     cost: per.cost,
+    costFine: per.costFine,
     qty: per.qty,
     barcode: pieceCode,
     packs: upsertPack(packs, { name, count, sell, barcode: packCode, makeId }),

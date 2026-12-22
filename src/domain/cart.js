@@ -2,7 +2,7 @@
 // كل المبالغ أعداد صحيحة بأصغر وحدة (أغورة)، والكميات بالألف. لا DOM ولا قاعدة بيانات.
 import { divRound, percentOf, allocate, sum, assertInt, cappedReturn } from './money.js';
 import { lineAmount, packToBase, QTY_SCALE } from './units.js';
-import { signedQty, knownCost } from './stock.js';
+import { signedQty, knownFine, fineCost, costFields, costValue, packCost, lineBaseCost } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
 import { taxOn, returnTax } from './tax.js';
 import { wholesaleOf } from './wholesale.js';
@@ -11,15 +11,15 @@ import { wholesaleOf } from './wholesale.js';
 /**
  * سطر سلة من صنف (وعبوة اختيارية):
  *   factor     كم وحدة أساسية في الوحدة المباعة (بالألف): قطعة = 1000، كرتونة 24 = 24000
- *   unit_price سعر الوحدة المباعة، unit_cost تكلفتها (من متوسط التكلفة × factor)
+ *   unit_price سعر الوحدة المباعة، unit_cost تكلفتها (من متوسط التكلفة × factor) وcost_milli كسرها (stock.js)
  *   prices     { retail, wholesale } سعرا الوحدة المباعة: السلة تتحول بينهما (domain/wholesale.js)
  *   wholesale  true = السطر بسعر الجملة الآن
  * tier: 'wholesale' = فاتورة جملة: السطر بسعر جملته إن كان له سعر جملة، وإلا بسعر المفرق.
  */
-export function makeLine(product, { pack = null, qty = QTY_SCALE, avgCost = null, key = null, tier = 'retail' } = {}) {
+export function makeLine(product, { pack = null, qty = QTY_SCALE, avgCost = null, avgFine = null, key = null, tier = 'retail' } = {}) {
   const factor = pack ? pack.factor : QTY_SCALE;
   // متوسط التكلفة صفر = غير معروف (صنف بِيع قبل تسجيل بضاعته): نأخذ تكلفة بطاقة الصنف
-  const baseCost = knownCost(avgCost, product.cost_price);
+  const baseCost = knownFine({ avgCost, avgFine }, product);
   const unitPrice = pack
     ? (Number.isSafeInteger(pack.sell_price) ? pack.sell_price : lineAmount(product.sell_price, factor))
     : product.sell_price;
@@ -34,7 +34,7 @@ export function makeLine(product, { pack = null, qty = QTY_SCALE, avgCost = null
     factor,
     qty,
     unit_price: useWholesale ? wholesale : unitPrice,
-    unit_cost: lineAmount(baseCost, factor),
+    ...costFields(packCost(baseCost, factor)),
     discount: 0,
     prices: { retail: unitPrice, wholesale },
     wholesale: useWholesale,
@@ -89,7 +89,7 @@ export function lineTotal(l) {
 }
 
 export function lineCost(l) {
-  return lineAmount(l.unit_cost, l.qty);
+  return costValue(l.qty, fineCost(l.unit_cost, l.cost_milli));
 }
 
 /** يضيف سطرًا أو يزيد كمية سطر مطابق (نفس الصنف والعبوة والسعر). يرجع قائمة جديدة. */
@@ -236,7 +236,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
   };
   const invoiceLines = lines.map((l, position) => ({
     id: env.newId(), invoice_id: invoiceId, position, product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit,
-    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_price, discount: l.discount || 0, total: lineTotal(l), unit_cost: l.unit_cost,
+    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_price, discount: l.discount || 0, total: lineTotal(l), unit_cost: l.unit_cost, cost_milli: l.cost_milli ?? null,
     created_at: stamp,
   }));
   // الباقي يُخصم من النقد: المحفوظ هو ما دخل الدرج فعلًا
@@ -260,7 +260,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
   // سطر بلا صنف (مبلغ فوري) لا حركة مخزون له
   const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(), product_id: l.product_id, type: 'sale', qty: signedQty('sale', packToBase(l.qty, l.factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
+    ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
   }));
   const customerEntries = pay.credit > 0 ? [{
     id: env.newId(), customer_id: customerId, type: 'sale_credit', amount: pay.credit, invoice_id: invoiceId,
@@ -356,7 +356,7 @@ export function buildReturn(original, originalLines, picks, refund, env) {
     return {
       // position = موضع السطر الأصلي: به يُعرف أي سطر رُجع حين يتكرر الصنف في الفاتورة (returnableLines)
       id: env.newId(), invoice_id: invoiceId, position: p.line.position ?? position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,
-      unit_factor: p.line.unit_factor, qty: p.qty, unit_price: p.line.unit_price, discount: 0, total, unit_cost: p.line.unit_cost,
+      unit_factor: p.line.unit_factor, qty: p.qty, unit_price: p.line.unit_price, discount: 0, total, unit_cost: p.line.unit_cost, cost_milli: p.line.cost_milli ?? null,
       created_at: env.now,
     };
   });
@@ -369,7 +369,7 @@ export function buildReturn(original, originalLines, picks, refund, env) {
   const rt = returnTax(original, base, net, env.prior || {});
   const tax = rt.tax;
   const total = rt.total;
-  const cost = sum(lines, (l) => lineAmount(l.unit_cost, l.qty));
+  const cost = sum(lines, lineCost);
   const split = refundSplit(total, refund, original.customer_id ? env.creditLeft || 0 : 0);
   const invoice = {
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'sale_return', env.seq), seq: env.seq, type: 'sale_return', status: 'final',
@@ -379,7 +379,7 @@ export function buildReturn(original, originalLines, picks, refund, env) {
   };
   const movements = lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
+    ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
   }));
   const payments = split.cash > 0 ? [{
     id: env.newId(), invoice_id: invoiceId, customer_id: original.customer_id || null, cash_session_id: env.cashSessionId ?? null,
@@ -416,7 +416,7 @@ export function buildVoid({ invoice, lines, payments = [], entries = [] }, env) 
   const stamp = at || env.now;
   const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(l.id), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor), ref_type: 'invoice', ref_id: invoice.id, note: `إلغاء ${invoice.number}`, created_at: stamp,
+    ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoice.id, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const back = payments.filter((p) => p.direction === 'in' && p.amount > 0).map((p) => ({
     id: env.newId(p.id), invoice_id: invoice.id, customer_id: p.customer_id ?? null,
@@ -442,7 +442,7 @@ export function cartFromInvoice(invoice, lines) {
       // ‎:custom في آخر المفتاح: العروض لا تغيّر سعر سطر بيع من قبل (domain/offers.js)
       key: `${l.product_id ? `${l.product_id}:${l.unit_id || ''}` : 'custom'}:edit${i}:custom`,
       product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit || 'piece',
-      factor: l.unit_factor || QTY_SCALE, qty: l.qty, unit_price: l.unit_price, unit_cost: l.unit_cost || 0, discount: l.discount || 0,
+      factor: l.unit_factor || QTY_SCALE, qty: l.qty, unit_price: l.unit_price, unit_cost: l.unit_cost || 0, cost_milli: l.cost_milli ?? null, discount: l.discount || 0,
     })),
     discount: invoice.discount > 0 ? { type: 'amount', value: invoice.discount } : null,
   };

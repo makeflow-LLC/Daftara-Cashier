@@ -1,7 +1,7 @@
 // منطق المخزون النقي: فاتورة الشراء، التنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)، الجرد، ورسالة طلب البضاعة.
 import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
 import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
-import { signedQty, stockLevel, stockValue, PURCHASE_VOID } from './stock.js';
+import { signedQty, stockLevel, stockValue, stockCost, fineCost, costFields, knownCostFields, costValue, packCost, lineBaseCost, COST_SCALE, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
 import { returnableLines, lineRefund } from './cart.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS, DEAD_STOCK_DAYS } from './features.js';
@@ -16,7 +16,7 @@ export function purchaseLine(product, { pack = null, qty = QTY_SCALE, unitCost =
   return {
     key: `${product.id}:${pack ? pack.id : ''}`, product_id: product.id, unit_id: pack ? pack.id : null,
     name: pack ? `${product.name} (${pack.name})` : product.name, unit: pack ? pack.name : product.unit,
-    factor, qty, unit_cost: Number.isSafeInteger(unitCost) ? unitCost : lineAmount(product.cost_price || 0, factor),
+    factor, qty, unit_cost: Number.isSafeInteger(unitCost) ? unitCost : divRound(packCost(fineCost(product.cost_price, product.cost_milli), factor), COST_SCALE),
   };
 }
 
@@ -34,7 +34,7 @@ export function purchaseTax(lines, tax = null) {
   if (tax.mode === 'exclusive') { const t = divRound(entered * tax.rate, 10000); return { lines, subtotal: entered, tax: t, total: entered + t }; }
   // الضريبة من إجمالي الفاتورة (لا من تقريب كل وحدة ثم ضربه بالكمية)؛ وتكلفة الوحدة قبل الضريبة لكل سطر
   const t = taxOn(entered, tax.rate, true);
-  const net = lines.map((l) => ({ ...l, unit_cost: netOfTax(l.unit_cost, tax.rate) }));
+  const net = lines.map((l) => ({ ...l, ...costFields(netOfTax(l.unit_cost * COST_SCALE, tax.rate)) }));
   return { lines: net, subtotal: t.net, tax: t.tax, total: entered };
 }
 
@@ -66,7 +66,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
   const shares = sum(raw, (x) => x) === subtotal ? raw : allocate(subtotal, raw);
   const invoiceLines = lines.map((l, position) => ({
     id: env.newId(), invoice_id: invoiceId, position, product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit,
-    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: shares[position], unit_cost: l.unit_cost, created_at: env.now,
+    unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: shares[position], unit_cost: l.unit_cost, cost_milli: l.cost_milli ?? null, created_at: env.now,
   }));
   // الصنف نفسه على سطرين: لكل حركة وقتها (بفارق ميلي ثانية) فيبقى ترتيبهما، ومعه متوسط التكلفة، واحدًا على كل الأجهزة
   const nth = new Map();
@@ -75,7 +75,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     nth.set(l.product_id, k + 1);
     return {
       id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),
-      unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId,
+      ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId,
       created_at: k ? new Date(Date.parse(env.now) + k).toISOString() : env.now,
     };
   });
@@ -130,7 +130,7 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
     need.set(p.line.product_id, (need.get(p.line.product_id) || 0) + packToBase(p.qty, p.line.unit_factor));
     return {
       id: env.newId(), invoice_id: invoiceId, position: p.line.position ?? position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,
-      unit_factor: p.line.unit_factor, qty: p.qty, unit_price: p.line.unit_price, discount: 0, total, unit_cost: p.line.unit_cost, created_at: env.now,
+      unit_factor: p.line.unit_factor, qty: p.qty, unit_price: p.line.unit_price, discount: 0, total, unit_cost: p.line.unit_cost, cost_milli: p.line.cost_milli ?? null, created_at: env.now,
     };
   });
   // لا يُعاد ما بِيع: الموجود في مكانه يجب أن يكفي
@@ -151,7 +151,7 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
   };
   const movements = lines.map((l) => ({
     id: env.newId(), product_id: l.product_id, branch_id: original.branch_id || null, type: 'purchase_return', qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
+    ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
   }));
   // على الحساب: ينزل مما عليك له. نقدًا: دخل الدرج، وكشفه لا يتغير (ما عليك من الفاتورة باقٍ كما هو)
   const supplierEntries = refund === 'credit' ? [{ id: env.newId(), supplier_id: original.supplier_id, type: 'return', amount: -total, invoice_id: invoiceId, note: invoice.number, created_at: env.now }] : [];
@@ -202,7 +202,7 @@ export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] 
   const note = `إلغاء ${invoice.number}`;
   const movements = lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(l.id), product_id: l.product_id, branch_id: invoice.branch_id || null, type: 'purchase_return',
-    qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)), unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor),
+    qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)), ...lineBaseCost(l),
     ref_type: PURCHASE_VOID, ref_id: invoice.id, note, created_at: env.now,
   }));
   const paidBack = new Map();
@@ -239,8 +239,8 @@ export function buildTransfer({ lines, from = null, to = null, note = null }, en
   for (const l of lines) {
     if (!Number.isSafeInteger(l.qty) || l.qty <= 0) throw new Error(`كمية «${l.name}» غير صحيحة`);
     if (Number.isSafeInteger(l.available) && l.qty > l.available) throw new Error(`«${l.name}»: الكمية أكبر من الموجود`);
-    const cost = Number.isSafeInteger(l.unit_cost) && l.unit_cost > 0 ? l.unit_cost : null;
-    const base = { product_id: l.product_id, unit_cost: cost, ref_type: 'transfer', ref_id: transferId, note: note || null, created_at: env.now };
+    const fine = fineCost(l.unit_cost, l.cost_milli);
+    const base = { product_id: l.product_id, ...knownCostFields(fine), ref_type: 'transfer', ref_id: transferId, note: note || null, created_at: env.now };
     movements.push({ ...base, id: env.newId(), branch_id: from || null, type: 'transfer_out', qty: signedQty('transfer_out', l.qty) });
     movements.push({ ...base, id: env.newId(), branch_id: to || null, type: 'transfer_in', qty: signedQty('transfer_in', l.qty) });
   }
@@ -298,7 +298,7 @@ export function stockWorth(products) {
   const above = [];
   for (const p of products) {
     if (p.deleted) continue;
-    const c = stockValue(p.qty, p.avg_cost || 0);
+    const c = stockCost(p);
     const s = stockValue(p.qty, p.sell_price || 0);
     cost += c; sell += s;
     if (c > s) above.push({ p, cost: c, sell: s, gap: c - s });
@@ -330,7 +330,7 @@ export function reorderText({ shopName, supplierName = '', items }) {
 export function countSummary(counted) {
   const rows = counted.map((c) => {
     const diff = assertInt(c.actual, 'actual') - assertInt(c.recorded, 'recorded');
-    return { ...c, diff, value: divRound(diff * (c.unit_cost || 0), QTY_SCALE) };
+    return { ...c, diff, value: costValue(diff, fineCost(c.unit_cost, c.cost_milli)) };
   });
   return { rows, changed: rows.filter((r) => r.diff !== 0), diffValue: sum(rows, (r) => r.value) };
 }
@@ -368,7 +368,7 @@ export function deadStock(products, { now = Date.now(), days = DEAD_STOCK_DAYS }
   const before = new Date(now - days * DAY).toISOString();
   return products
     .filter((p) => !p.deleted && !p.parent_id && p.qty > 0 && p.created_at < before && (!p.last_sale_at || p.last_sale_at < before))
-    .map((p) => ({ p, value: stockValue(p.qty, p.avg_cost ?? p.cost_price ?? 0), days: Math.floor((now - Date.parse(p.last_sale_at || p.created_at)) / DAY) }))
+    .map((p) => ({ p, value: stockCost(p), days: Math.floor((now - Date.parse(p.last_sale_at || p.created_at)) / DAY) }))
     .sort((a, b) => b.value - a.value);
 }
 

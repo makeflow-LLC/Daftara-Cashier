@@ -49,8 +49,8 @@ export async function restoreBackup(db, data) {
       const { shop, warehouses } = foldByLocation(mv);
       let last = null;
       for (const m of mv) if (m.type === 'sale' && (!last || m.created_at > last)) last = m.created_at;
-      await db.stock.put({ product_id: pid, qty: shop.qty, avgCost: shop.avgCost, last_sale_at: last });
-      for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: pid, qty: w.qty, avgCost: w.avgCost });
+      await db.stock.put({ product_id: pid, ...shop, last_sale_at: last });
+      for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: pid, ...w });
     }
   });
 }

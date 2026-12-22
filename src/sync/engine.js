@@ -390,9 +390,9 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     const { shop, warehouses } = foldByLocation(mv);
     let last = null;
     for (const m of mv) if (m.type === 'sale' && (!last || m.created_at > last)) last = m.created_at;
-    await db.stock.put({ product_id: productId, qty: shop.qty, avgCost: shop.avgCost, last_sale_at: last });
+    await db.stock.put({ product_id: productId, ...shop, last_sale_at: last });
     await db.wh_stock.where('product_id').equals(productId).delete();
-    for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: productId, qty: w.qty, avgCost: w.avgCost });
+    for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: productId, ...w });
   }
 
   /** محل أُنشئ على هذا الجهاز ولم يُرفع بعد، ولم يُستعمل فعلًا: يبقى على الجهاز (worthUploading). */

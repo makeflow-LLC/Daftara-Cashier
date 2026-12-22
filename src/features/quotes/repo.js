@@ -80,7 +80,7 @@ export function createQuoteRepo({ db, store, getContext, clock, today, getCurren
         const r = productInBase(p0, { base: getCurrency(), rates: getRates(), pack: pack0 });
         if (r.error) return null;
         const s = smap.get(l.product_id);
-        return { product: r.product, pack: r.pack, avgCost: s ? s.avgCost : null };
+        return { product: r.product, pack: r.pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null };
       };
       const customer = q.customer_id ? await db.customers.get(q.customer_id) : null;
       return {

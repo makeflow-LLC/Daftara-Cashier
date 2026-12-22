@@ -9,7 +9,7 @@ import { chequeProblem, chequeEntries, chequeUndoEntry, chequesDue, chequeAction
 import { cancelledIds, isVoidEntry } from '../../domain/ledger.js';
 import { customCategories, expenseProblem, categoryName } from '../../domain/expenses.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
-import { stockValue } from '../../domain/stock.js';
+import { stockCost } from '../../domain/stock.js';
 import { openSessions } from '../../domain/cash.js';
 import { costCenters, centerProblem, centerReport } from '../../domain/centers.js';
 import { shopClosings, closingProblem, closingFigures, closingDrift, dayEnd } from '../../domain/closing.js';
@@ -38,7 +38,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
   async function stockNow() {
     if (!inventory) return null;
     const [ps, whs] = await Promise.all([inventory.productsWithStock(), inventory.warehouses()]);
-    return ps.reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0) + whs.reduce((a, w) => a + w.value, 0);
+    return ps.reduce((a, p) => a + stockCost(p), 0) + whs.reduce((a, w) => a + w.value, 0);
   }
 
   const repo = {

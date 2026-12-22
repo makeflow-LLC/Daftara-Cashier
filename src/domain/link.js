@@ -4,6 +4,7 @@
 // المخزون يبقى حركات (لا يُعدَّل رقم): تسوية تُخرج الكراتين، ثم رصيد بالحبات بتكلفة الحبة فيصح متوسط التكلفة.
 import { divRound } from './money.js';
 import { QTY_SCALE } from './units.js';
+import { fineCost, costFields, knownFine, pieceCost } from './stock.js';
 
 /** ref_type لحركات الربط: تحويل وحدة لا دخول بضاعة ولا خروجها (الدفاتر لا تقيّدها — domain/accounting.js). */
 export const LINK_REF = 'link';
@@ -41,18 +42,18 @@ export function linkPlan({ carton, cartonPack = null, cartonStock = { qty: 0, av
     product = {
       ...carton, barcode,
       sell_price: piecePrice ?? divRound((carton.sell_price || 0) * QTY_SCALE, count),
-      cost_price: divRound((carton.cost_price || 0) * QTY_SCALE, count),
+      ...costFields(pieceCost(fineCost(carton.cost_price, carton.cost_milli), count), 'cost_price'),
     };
     for (const st of [{ ...cartonStock, branch_id: null }, ...cartonWarehouses]) {
       const q = st.qty || 0;
       const at = { product_id: carton.id, branch_id: st.branch_id || null, ref_type: LINK_REF };
-      const cost = divRound((st.avgCost || carton.cost_price || 0) * QTY_SCALE, count);
+      const cost = pieceCost(knownFine(st, carton), count);
       const note = `${q / QTY_SCALE} ${packName} × ${n} حبة`;
       if (q !== 0) movements.push({ ...at, type: 'adjustment', qty: -q, unit_cost: null, note: `تحويل ${packName} إلى حبات` });
-      if (q > 0) { movements.push({ ...at, type: 'opening', qty: q * n, unit_cost: cost, note }); continue; }
+      if (q > 0) { movements.push({ ...at, type: 'opening', qty: q * n, ...costFields(cost), note }); continue; }
       // لا مخزون (أو بِيع أكثر من المسجّل): المتوسط باقٍ بسعر الكرتونة، فتُباع أول حبة كأنها كرتونة — يُنزل إلى سعر الحبة
-      if (cost > 0 && st.avgCost > 0) {
-        movements.push({ ...at, type: 'adjustment', qty: count, unit_cost: cost, note: 'إعادة تقييم التكلفة' });
+      if (cost > 0 && fineCost(st.avgCost, st.avgFine) > 0) {
+        movements.push({ ...at, type: 'adjustment', qty: count, ...costFields(cost), note: 'إعادة تقييم التكلفة' });
         movements.push({ ...at, type: 'adjustment', qty: -count, unit_cost: null, note: 'إعادة تقييم التكلفة' });
       }
       if (q < 0) movements.push({ ...at, type: 'adjustment', qty: q * n, unit_cost: null, note });
@@ -66,7 +67,7 @@ export function linkPlan({ carton, cartonPack = null, cartonStock = { qty: 0, av
       if (p === 0) continue;
       const at = { branch_id: st.branch_id || null, ref_type: LINK_REF };
       movements.push(p > 0
-        ? { ...at, product_id: carton.id, type: 'opening', qty: p, unit_cost: st.avgCost || piece.cost_price || 0, note: `دمج «${piece.name}»` }
+        ? { ...at, product_id: carton.id, type: 'opening', qty: p, ...costFields(knownFine(st, piece)), note: `دمج «${piece.name}»` }
         : { ...at, product_id: carton.id, type: 'adjustment', qty: p, unit_cost: null, note: `دمج «${piece.name}»` });
       movements.push({ ...at, product_id: piece.id, type: 'adjustment', qty: -p, unit_cost: null, note: `دُمج في «${carton.name}»` });
     }

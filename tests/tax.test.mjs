@@ -16,7 +16,7 @@ import { createAccountingRepo } from '../src/features/accounting/repo.js';
 import { makeLine, cartTotals } from '../src/domain/cart.js';
 import { purchaseLine, purchaseTax } from '../src/domain/inventory.js';
 import { makeClock } from '../src/domain/merge.js';
-import { stockValue } from '../src/domain/stock.js';
+import { stockCost } from '../src/domain/stock.js';
 import { taxConfig, taxOn, netOfTax, taxShare, taxOnTop, rateText, taxProblem } from '../src/domain/tax.js';
 import { trialBalance, balances, incomeStatement, taxReport, contraChoices, DRAWER } from '../src/domain/accounting.js';
 import { costCenters, centerProblem, centerReport, NO_CENTER } from '../src/domain/centers.js';
@@ -135,7 +135,7 @@ test('tax: sales, returns, purchases and the tax report — and tax never counts
   assert.equal(bal(b, 'sales_returns'), 1500);
   assert.equal(bal(b, DRAWER), 6960 - 1740);
   assert.equal(-bal(b, 'ap'), 9280);
-  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockValue(p.qty, p.avg_cost), 0);
+  const stock = (await t.inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
   assert.equal(stock, 5000);
   assert.equal(bal(b, 'inventory'), stock);
   assert.equal(bal(b, 'stock_diff'), 0);

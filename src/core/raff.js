@@ -360,6 +360,7 @@ export function createRaff(app, {
         ...orderCart(order, {
           productById: new Map(products.map((p) => [p.id, p])),
           avgCost: new Map(stock.map((s) => [s.product_id, s.avgCost])),
+          avgFine: new Map(stock.map((s) => [s.product_id, s.avgFine ?? null])),
           base: app.shop?.base_currency || 'ILS',
           rates: app.shop?.settings?.rates || {},
         }),

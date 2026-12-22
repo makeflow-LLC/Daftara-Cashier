@@ -130,6 +130,7 @@ create table if not exists public.cashier_products (
   category_id   uuid,
   unit          text not null default 'piece' check (unit in ('piece', 'meter', 'kg', 'gram', 'liter')),
   cost_price    bigint not null default 0,            -- تكلفة الوحدة الأساسية (أصغر وحدة عملة)
+  cost_milli    bigint,                                -- التكلفة نفسها بأجزاء الأغورة؛ null = بلا كسر (0022)
   sell_price    bigint not null default 0,
   wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
@@ -269,6 +270,7 @@ create table if not exists public.cashier_invoice_lines (  -- إضافة فقط
   discount bigint not null default 0,
   total bigint not null,
   unit_cost bigint not null default 0,
+  cost_milli bigint,                               -- unit_cost بأجزاء الأغورة؛ null = بلا كسر (0022)
   position smallint not null default 0,            -- ترتيب السطر كما في السلة
   created_at timestamptz not null default now(), server_seq bigint, server_at timestamptz
 );
@@ -299,6 +301,7 @@ create table if not exists public.cashier_inventory_movements (
                                      'adjustment', 'damage', 'transfer_in', 'transfer_out')),
   qty bigint not null,                             -- بالوحدة الأساسية، بالألف، بإشارة
   unit_cost bigint,                                -- تكلفة الوحدة الأساسية لحركات الدخول
+  cost_milli bigint,                               -- unit_cost بأجزاء الأغورة؛ null = بلا كسر (0022)
   ref_type text, ref_id uuid,                      -- invoice | stock_count | transfer …
   expiry_date date, note text,
   device_id uuid, created_by uuid,
