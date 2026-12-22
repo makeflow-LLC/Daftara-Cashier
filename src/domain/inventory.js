@@ -3,7 +3,7 @@ import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
 import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
 import { signedQty, stockLevel, stockValue, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
-import { returnableLines } from './cart.js';
+import { returnableLines, lineRefund } from './cart.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS, DEAD_STOCK_DAYS } from './features.js';
 import { netOfTax, taxShare, taxOn } from './tax.js';
 
@@ -68,10 +68,17 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     id: env.newId(), invoice_id: invoiceId, position, product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit,
     unit_factor: l.factor, qty: l.qty, unit_price: l.unit_cost, discount: 0, total: shares[position], unit_cost: l.unit_cost, created_at: env.now,
   }));
-  const movements = lines.map((l) => ({
-    id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),
-    unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
-  }));
+  // الصنف نفسه على سطرين: لكل حركة وقتها (بفارق ميلي ثانية) فيبقى ترتيبهما، ومعه متوسط التكلفة، واحدًا على كل الأجهزة
+  const nth = new Map();
+  const movements = lines.map((l) => {
+    const k = nth.get(l.product_id) || 0;
+    nth.set(l.product_id, k + 1);
+    return {
+      id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),
+      unit_cost: divRound(l.unit_cost * QTY_SCALE, l.factor), ref_type: 'invoice', ref_id: invoiceId,
+      created_at: k ? new Date(Date.parse(env.now) + k).toISOString() : env.now,
+    };
+  });
   const supplierEntries = [];
   const payments = [];
   if (supplierId) supplierEntries.push({ id: env.newId(), supplier_id: supplierId, type: 'purchase', amount: total, invoice_id: invoiceId, note: invoice.number, created_at: env.now });
@@ -87,7 +94,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
 /** ما اشتُري وما أُعيد من كل سطر: [{ line, bought, returned, returnable }]. previous: سطور مرتجعات الشراء السابقة. */
 export function purchaseReturnable(originalLines, previousReturnLines = []) {
   // المطابقة نفسها كمرتجع البيع: الصنف على سطرين بسعرين يُحسب كل مرتجع على سطره
-  return returnableLines(originalLines, previousReturnLines).map((r) => ({ line: r.line, bought: r.sold, returned: r.returned, returnable: r.returnable }));
+  return returnableLines(originalLines, previousReturnLines).map((r) => ({ line: r.line, bought: r.sold, returned: r.returned, returnable: r.returnable, refunded: r.refunded }));
 }
 
 /**
@@ -119,7 +126,7 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
   const lines = chosen.map((p, position) => {
     if (!originalLines.includes(p.line)) throw new Error('سطر غير موجود في الفاتورة');
     if (!Number.isSafeInteger(p.qty) || p.qty > p.line.qty) throw new Error('الكمية أكبر من المشتراة');
-    const total = p.qty === p.line.qty ? p.line.total : divRound(p.line.total * p.qty, p.line.qty);
+    const total = lineRefund(p.line.total, p.line, p.qty, (env.rows || []).find((r) => r.line === p.line));
     need.set(p.line.product_id, (need.get(p.line.product_id) || 0) + packToBase(p.qty, p.line.unit_factor));
     return {
       id: env.newId(), invoice_id: invoiceId, position: p.line.position ?? position, product_id: p.line.product_id, unit_id: p.line.unit_id, name: p.line.name, unit: p.line.unit,

@@ -23,7 +23,7 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
     } catch (e) {
       // الخادم يقول إن الجلسة انتهت (ساعة الجوال متأخرة، أو انتهت أثناء رفع طويل): نجدّدها ونعيد الطلب مرة واحدة
       if (!(e instanceof HttpError) || e.status !== 401 || opts.auth === false || !session || !session.refresh_token) throw e;
-      try { await refresh(); } catch (r) { if (r instanceof HttpError && r.transient) throw r; throw e; }
+      try { if (!(await adoptStored())) await refresh(); } catch (r) { if (r instanceof HttpError && r.transient) throw r; throw e; }
       return send(path, opts);
     }
   }
@@ -60,9 +60,25 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
   async function getSession() {
     if (!session && loadSession) session = await loadSession();
     if (session && session.expires_at && session.expires_at * 1000 < Date.now() + 60_000) {
-      try { await refresh(); } catch (e) { if (!(e instanceof HttpError) || !e.transient) { await setSession(null); } else throw e; }
+      if (await adoptStored()) return session;
+      try { await refresh(); } catch (e) {
+        if (e instanceof HttpError && e.transient) throw e;
+        // نافذة أخرى جدّدت الجلسة في اللحظة نفسها: رمزنا القديم رُفض ورمزها هو الساري
+        if (!(await adoptStored())) await setSession(null);
+      }
     }
     return session;
+  }
+  /**
+   * تبويبان (أو تبويب والتطبيق المثبّت) على الجلسة نفسها: من جدّدها أولًا حفظ رمزًا جديدًا، ورمز الآخر صار ملغى.
+   * نأخذ المحفوظة إن كانت غير التي في الذاكرة وما زالت سارية. يرجع true إن أُخذت.
+   */
+  async function adoptStored() {
+    const saved = loadSession ? await loadSession() : null;
+    if (!saved || !saved.refresh_token || !session || saved.refresh_token === session.refresh_token) return false;
+    if (saved.expires_at && saved.expires_at * 1000 < Date.now() + 60_000) return false;
+    session = saved;
+    return true;
   }
   // وقت الانتهاء يُحسب بساعة الجهاز (الآن + expires_in) لا بساعة الخادم: جوال ساعته متأخرة كان يظن الجلسة سارية وهي منتهية
   async function setSession(s) {

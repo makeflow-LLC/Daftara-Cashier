@@ -1,10 +1,11 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
+import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isOffsetEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
 import { signedQty, knownCost, stockValue } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
+import { formatQty } from '../../domain/units.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
@@ -158,7 +159,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
           const done = new Map(picks.map((p) => [p.line.id, p.qty]));
           const r = buildPurchaseReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
             newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, deviceId: ctx.deviceId,
-            stockOf: (pid) => stock.get(pid) || 0, prior, completes: rows.every((x) => (done.get(x.line.id) || 0) === x.returnable),
+            stockOf: (pid) => stock.get(pid) || 0, prior, rows, completes: rows.every((x) => (done.get(x.line.id) || 0) === x.returnable),
           });
           await w.put('invoices', r.invoice);
           for (const l of r.lines) await w.append('invoice_lines', l);
@@ -301,6 +302,22 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         return { customer, supplier };
       });
     },
+    /**
+     * المقاصّة كاملة من قيد أحد طرفيها: { customer: [...], supplier } أو null (أُلغيت، أو لم يُعرف طرفها الآخر).
+     * القيود كُتبت معًا على جهاز واحد: وقتها متتالٍ ومجموع الطرفين متساوٍ.
+     */
+    async offsetOf(entry, side) {
+      const near = (e) => Math.abs(Date.parse(e.created_at) - Date.parse(entry.created_at)) < 1000 && (e.device_id || null) === (entry.device_id || null);
+      const pick = async (table) => { const all = await db.table(table).filter((e) => isOffsetEntry(e) || isVoidEntry(e)).toArray(); const gone = cancelledIds(all); return all.filter((e) => isOffsetEntry(e) && !gone.has(e.id)); };
+      const [customers, suppliers] = [await pick('customer_entries'), (await pick('supplier_entries')).filter(near)];
+      const linked = new Map((await db.suppliers.toArray()).map((s) => [s.id, s.customer_id]));
+      for (const sup of suppliers) {
+        if (side === 'supplier' ? sup.id !== entry.id : linked.get(sup.supplier_id) !== entry.customer_id) continue;
+        const mine = customers.filter((e) => near(e) && e.customer_id === linked.get(sup.supplier_id));
+        if (mine.length && sum(mine, (e) => e.amount) === sup.amount && (side === 'supplier' || mine.some((e) => e.id === entry.id))) return { customer: mine, supplier: sup };
+      }
+      return null;
+    },
     /** تراجع عن مقاصّة: قيد عكسي لكل قيد منها، فتظهر «ملغاة» في الكشفين. */
     async undoOffset(r) {
       return store.write(async (w) => {
@@ -392,6 +409,8 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       if (!Number.isSafeInteger(qty) || qty <= 0) throw invalid({ qty: 'اكتب الكمية التالفة' });
       const s = await db.stock.get(productId);
       const p = await db.products.get(productId);
+      // «9» بدل «5»: التالف لا يزيد على الموجود. محل لا يتابع كمية الصنف (صفر أو أقل) يسجّل ما تلف كما هو
+      if (s && s.qty > 0 && qty > s.qty) throw invalid({ qty: `الموجود ${formatQty(s.qty)} فقط — صحّح الكمية بالجرد إن كان أكثر` });
       return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), unit_cost: knownCost(s ? s.avgCost : 0, p ? p.cost_price : 0) || null, note });
     },
 

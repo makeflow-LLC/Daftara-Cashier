@@ -102,6 +102,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       if (at && !(at < new Date(new Date(clock()).setHours(0, 0, 0, 0)).toISOString())) throw new Error('تاريخ الفاتورة القديمة قبل اليوم');
       return store.write(async (w) => {
         const now = clock();
+        const red = old && loyalty ? await loyalty.redeemedOn(old.invoice) : null;
         if (old) await writeVoid(w, old, { now, cashSessionId, action: 'invoice_edit' });
         const seq = old ? old.invoice.seq : await nextSeq('sale');
         const r = buildSale(sale, {
@@ -114,6 +115,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
         if (sale.inTx) await sale.inTx(w, r);
         // نقاط الولاء: صرف sale.points (إن طُلب) وكسب هذه الفاتورة — نقاط لا تكفي تلغي البيع كله
         const points = loyalty ? await loyalty.onSale(w, r.invoice, { redeem: sale.points || 0 }) : null;
+        if (red) await loyalty.onEdit(w, old.invoice, r.invoice, red);
         if (at) {
           await w.append('audit_log', {
             user_id: w.ctx.userId ?? null, action: 'invoice_backdated', entity: 'invoice', entity_id: r.invoice.id,
@@ -210,7 +212,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
       return store.write(async (w) => {
         const seq = await nextSeq('sale_return');
         const r = buildReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
-          newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes,
+          newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes, rows,
         });
         await writeAll(w, r);
         if (loyalty) await loyalty.onReturn(w, invoice, before + r.invoice.total, completes, r.invoice.number);

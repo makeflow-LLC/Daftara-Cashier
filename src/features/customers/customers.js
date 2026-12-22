@@ -9,8 +9,8 @@ import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { smsLink } from '../../domain/sms.js';
-import { partyCard, offsetSheet } from './party.js';
-import { entryLabel, entryNote, isDiscountEntry, editableEntry, normalizePhone, whatsappLink, reminderText, parseDaftaraBackup } from '../../domain/ledger.js';
+import { partyCard, offsetSheet, undoOffsetSheet } from './party.js';
+import { entryLabel, entryNote, isDiscountEntry, isPayoutEntry, isOffsetEntry, editableEntry, normalizePhone, whatsappLink, reminderText, parseDaftaraBackup } from '../../domain/ledger.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -186,7 +186,7 @@ export async function renderCustomer(el, params) {
       const canEdit = editableEntry(e) && app.can('delete');
       return e.invoice_id ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x', manage: true, onChanged: load })
         : e.type === 'payment' && e.payment_id ? () => showVoucher(e.payment_id, { doneLabel: 'إغلاق', onEdit: canEdit ? () => entrySheet(e) : null })
-          : canEdit ? () => entrySheet(e) : null;
+          : canEdit ? () => entrySheet(e) : isOffsetEntry(e) && app.can('delete') ? () => undoOffsetSheet(e, 'customer', load) : null;
     };
     if (isWide() && c.entries.length) {
       // الحاسوب: كشف حساب بأعمدة (عليه / دفع / الرصيد) كدفتر الأستاذ
@@ -243,6 +243,8 @@ export async function renderCustomer(el, params) {
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         if (v === Math.abs(e.amount) && (note.value.trim() || null) === entryNote(e)) { close(); return; }
         busy = true;
+        // زيادة دين يدوي تمرّ من حد الدين كأنها دين جديد بالفرق
+        if (e.amount > 0 && v > e.amount && !isPayoutEntry(e) && !(await creditGate(c.id, v - e.amount, { what: 'تعديل دين' }))) { busy = false; return; }
         try {
           await app.customers.editEntry(e, v, note.value);
           feedback.ok(); close(); await load();

@@ -446,13 +446,20 @@ export function planParties(list, existing, { update = true, hasBalance = true }
   for (const e of existing) {
     if (e.ref) byRef.set(e.ref, e);
     const k = normalizeArabic(e.name);
-    if (!byName.has(k)) byName.set(k, e);
+    byName.set(k, [...(byName.get(k) || []), e]);
   }
   const claimed = new Set();
+  const refs = new Set(list.map((p) => p.ref).filter(Boolean));
   const out = { add: [], change: [], same: 0, kept: 0 };
   for (const p of list) {
-    let found = byRef.get(p.ref) || byName.get(normalizeArabic(p.name)) || null;
+    // اسمان متطابقان في الملف (شركتان باسم واحد): كل سطر يأخذ واحدًا منهما بترتيب إدخالهما، فلا تُضاف نسخة ثالثة
+    // في كل استيراد. ومن له رمز آخر في هذا الملف يبقى لصاحب رمزه.
+    let found = byRef.get(p.ref) || null;
     if (found && claimed.has(found.id)) found = null;
+    if (!found) {
+      const same = (byName.get(normalizeArabic(p.name)) || []).filter((e) => !claimed.has(e.id) && !(e.ref && e.ref !== p.ref && refs.has(e.ref)));
+      found = same.find((e) => hasBalance && e.balance === p.balance) || same[0] || null;
+    }
     if (!found) { out.add.push(p); continue; }
     claimed.add(found.id);
     if (!update) { out.same++; continue; }

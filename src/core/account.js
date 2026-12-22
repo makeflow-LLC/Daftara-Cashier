@@ -130,6 +130,8 @@ export function createAccount(app) {
         app.ctx.shopId = prev;
         app.ctx.deviceId = prevDevice;
         if (replacing) await restoreDevice(app.db, snap);
+        // جهاز بلا محل: ما نزل قبل الانقطاع يُمسح، وإلا ظهرت أصناف هذا المحل في محل جديد يُنشأ بعده
+        else if (!prev) await clearShopData(app.db);
         else for (const k of (await app.db.meta.toCollection().primaryKeys())) if (String(k).startsWith('cursor:') || k === 'remote') await app.db.meta.delete(k);
         throw s && s.error ? friendly(s.error) : new AccountError('لم تنزل بيانات المحل، حاول مرة أخرى');
       }

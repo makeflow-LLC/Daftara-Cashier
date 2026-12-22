@@ -9,7 +9,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
-import { normalizePhone, whatsappLink, editableEntry, supplierEntryLabel, supplierEntryNote, supplierStatementText } from '../../domain/ledger.js';
+import { normalizePhone, whatsappLink, editableEntry, isOffsetEntry, supplierEntryLabel, supplierEntryNote, supplierStatementText } from '../../domain/ledger.js';
 import { normalizeArabic } from '../../domain/product.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
@@ -18,7 +18,7 @@ import { openLink } from '../customers/customers.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { dateInput } from '../accounting/common.js';
 import { debtTabs } from '../customers/tabs.js';
-import { partyCard, offsetSheet } from '../customers/party.js';
+import { partyCard, offsetSheet, undoOffsetSheet } from '../customers/party.js';
 import { showReceipt } from '../sale/receipt.js';
 import { dueStatus, supplierDues } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
@@ -226,7 +226,7 @@ export async function renderSupplier(el, params) {
         miniBtn('clipboard', 'طلبية', () => navigate('/inventory?reorder=1'))));
     if (isWide() && s.entries.length) {
       const amt = (v) => num(formatMoney(v, cur(), { symbol: false }));
-      const tapOf = (e) => (e.cancelled ? null : e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : null);
+      const tapOf = (e) => (e.cancelled ? null : e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : isOffsetEntry(e) && app.can('delete') ? () => undoOffsetSheet(e, 'supplier', load) : null);
       fill(list, h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'كشف الحساب'), dataTable({
         rows: s.entries,
         onRow: (e) => { const t = tapOf(e); if (t) t(); },
@@ -252,7 +252,7 @@ export async function renderSupplier(el, params) {
               h('span', { class: 'row-sub' }, num(dateText(e.created_at)))),
             h('span', { class: 'row-end' }, num(formatMoney(Math.abs(e.amount), cur(), { symbol: false }))));
         }
-        const tap = e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : null;
+        const tap = e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : isOffsetEntry(e) && app.can('delete') ? () => undoOffsetSheet(e, 'supplier', load) : null;
         return h(tap ? 'button' : 'div', { class: `row ${tap ? 'row-tap' : ''}`, type: tap ? 'button' : null, onclick: tap },
           h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? (e.type === 'purchase' ? 'truck' : 'plus') : 'check', 20)),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, label, supplierEntryNote(e) ? h('span', { class: 'muted' }, ` · ${supplierEntryNote(e)}`) : null),

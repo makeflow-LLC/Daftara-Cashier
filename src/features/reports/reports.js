@@ -28,7 +28,11 @@ export async function loadData(range) {
   const ids = new Set(invoices.map((i) => i.id));
   const [lines, payments, products, categories, methods, expenses, movements] = await Promise.all([
     db.invoice_lines.toArray().then((ls) => ls.filter((l) => ids.has(l.invoice_id))),
-    db.payments.where('created_at').between(range.from, range.to, true, false).toArray(),
+    // دفعات فواتير الفترة؛ المعدَّلة لاحقًا دفعاتها بتاريخ التعديل فتُقرأ برقم الفاتورة
+    Promise.all([
+      db.payments.where('created_at').between(range.from, range.to, true, false).toArray(),
+      db.payments.where('invoice_id').anyOf(invoices.filter((i) => i.type === 'sale' && i.original_invoice_id).map((i) => i.id)).toArray(),
+    ]).then(([a, b]) => [...new Map([...a, ...b].map((p) => [p.id, p])).values()]),
     db.products.toArray(), db.categories.toArray(), db.payment_methods.toArray(),
     db.expenses.where('spent_at').between(range.from, range.to, true, false).toArray(),
     db.movements.where('created_at').between(range.from, range.to, true, false).toArray(),

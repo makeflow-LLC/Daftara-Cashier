@@ -10,8 +10,8 @@ import { feedback } from '../../ui/feedback.js';
 import { formatQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { matchesInvoiceNumber } from '../../domain/numbering.js';
 import { normalizeArabic } from '../../domain/product.js';
-import { netLineTotals, refundSplit } from '../../domain/cart.js';
-import { divRound, cappedReturn } from '../../domain/money.js';
+import { netLineTotals, refundSplit, lineRefund } from '../../domain/cart.js';
+import { cappedReturn } from '../../domain/money.js';
 import { returnTax } from '../../domain/tax.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
@@ -69,7 +69,7 @@ export function renderReturns(el) {
     const refundNote = h('p', { class: 'ret-note' });
     function amount() {
       let t = 0;
-      rows.forEach((r) => { const qn = picks.get(r.line.id); const i = lines.indexOf(r.line); if (qn) t += qn === r.line.qty ? nets[i] : divRound(nets[i] * qn, r.line.qty); });
+      rows.forEach((r) => { const qn = picks.get(r.line.id); const i = lines.indexOf(r.line); if (qn) t += lineRefund(nets[i], r.line, qn, r); });
       if (!t) return 0;
       // نفس حساب الحفظ: لا يتجاوز ما بقي من الفاتورة، ومع الضريبة المضافة يُرد الصافي وضريبته
       const base = (invoice.subtotal || 0) - (invoice.discount || 0);

@@ -78,6 +78,18 @@ export function effectiveEntries(entries) {
   return entries.filter((e) => !isVoidEntry(e) && !gone.has(e.id));
 }
 
+/**
+ * القيود التي تسدّد فعلًا: بلا شيك استُلم ثم رجع (قيدان بـ payment_id نفسه مجموعهما صفر). الدين الذي غطّاه الشيك
+ * لم يُسدَّد، فيبقى عمره من يومه لا من يوم رجوع الشيك.
+ */
+export function settlingEntries(entries) {
+  const by = new Map();
+  for (const e of entries) if (e.payment_id) by.set(e.payment_id, [...(by.get(e.payment_id) || []), e]);
+  const gone = new Set();
+  for (const list of by.values()) if (list.length > 1 && sum(list, (e) => e.amount) === 0) for (const e of list) gone.add(e);
+  return gone.size ? entries.filter((e) => !gone.has(e)) : entries;
+}
+
 /** كشف للعرض: الأحدث أولًا، الملغى يظهر بعلامة cancelled ولا يدخل في الرصيد الجاري. */
 export function ledgerView(entries) {
   const gone = cancelledIds(entries);
@@ -115,7 +127,7 @@ export const editableEntry = (e) => !e.invoice_id && !isVoidEntry(e) && !e.cance
 
 /** عمر أقدم دين لم يُسدَّد (الدفعات تسدّد الأقدم أولًا). null إن لم يكن عليه شيء. */
 export function oldestUnpaidAt(entries) {
-  const rows = statement(entries);
+  const rows = statement(settlingEntries(entries));
   let credit = -sum(rows.filter((e) => e.amount < 0), (e) => e.amount);
   for (const e of rows) {
     if (e.amount <= 0) continue;
@@ -175,7 +187,7 @@ export function bucketOf(days) {
  * مجموع buckets = رصيده إن كان عليه دين، وصفر إن لم يكن.
  */
 export function agingOf(entries, now = Date.now()) {
-  const rows = statement(effectiveEntries(entries));
+  const rows = statement(settlingEntries(effectiveEntries(entries)));
   let credit = -sum(rows.filter((e) => e.amount < 0), (e) => e.amount);
   const buckets = AGING_BUCKETS.map(() => 0);
   let oldestAt = null;

@@ -65,6 +65,12 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
     });
   }
 
+  /** خصم سُجّل مع هذه الدفعة (قيده قبلها بجزء من الثانية) ولم يُلغَ، أو null. */
+  const discountOf = (all, pay) => {
+    const gone = cancelledIds(all);
+    return all.find((x) => isDiscountEntry(x) && !gone.has(x.id) && x.created_at === discountAt(pay.created_at)) || null;
+  };
+
   function limitOf(v) {
     if (v === undefined) return {};
     const r = cleanCreditLimit(v);
@@ -210,11 +216,26 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
 
     /**
      * حذف قيد (دين أو دفعة): لا يُمحى شيء، بل يُضاف قيد عكسي، والدفعة النقدية تُصحَّح في الدرج أيضًا.
-     * يرجع القيد العكسي (لـ «تراجع»: voidEntry عليه يعيد الأصلي).
+     * خصم سُجّل مع الدفعة نفسها (دفع 2700 وخصمت 10) يُلغى معها: الخصم كان لإقفال الدين بها.
+     * يرجع القيد العكسي (لـ «تراجع»: voidEntry عليه يعيد الأصلي، وخصمه معه).
      */
     async voidEntry(entry) {
       const session = await openSession();
-      return store.write((w) => writeVoid(w, entry, session));
+      return store.write(async (w) => {
+        const all = await db.customer_entries.where('customer_id').equals(entry.customer_id).toArray();
+        let mate = null;
+        if (entry.type === 'payment' && editableEntry(entry)) mate = discountOf(all, entry);
+        else if (isVoidEntry(entry) && entry.type === 'payment') {
+          // تراجع: إلغاء الخصم الذي كُتب مع إلغاء الدفعة يُلغى معه
+          const gone = cancelledIds(all);
+          const pay = all.find((x) => x.id === entry.note.slice(VOID_PREFIX.length));
+          const disc = pay && all.find((x) => isDiscountEntry(x) && x.created_at === discountAt(pay.created_at));
+          mate = (disc && all.find((x) => x.note === `${VOID_PREFIX}${disc.id}` && !gone.has(x.id) && Math.abs(Date.parse(x.created_at) - Date.parse(entry.created_at)) < 1000)) || null;
+        }
+        const done = await writeVoid(w, entry, session);
+        if (mate) await writeVoid(w, mate, session);
+        return done;
+      });
     },
 
     /** تعديل مبلغ قيد أو ملاحظته = إلغاؤه + قيد جديد مكانه (في نفس تاريخه بالكشف)، في معاملة واحدة. */

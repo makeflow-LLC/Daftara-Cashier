@@ -300,10 +300,10 @@ test('installments: a plan never owes more than the customer', async () => {
   const mk = (id, total, created_at, status = 'active') => ({ id, total, status, created_at, schedule: [{ due: '2027-01-01', amount: total }] });
   const plans = [mk('b', 3000, '2026-12-02'), mk('a', 5000, '2026-12-01'), mk('x', 9000, '2026-11-01', 'cancelled')];
   const entries = [{ id: '1', amount: 8000, created_at: '2026-11-30' }, { id: '2', amount: -1000, plan_id: 'b', created_at: '2026-12-05' }, { id: '3', amount: -3000, created_at: '2026-12-06' }];
-  // الدين 4000: الخطة الأقدم (a) تأخذ أولًا كل باقيها؟ لا — باقي a 5000 > 4000 فتأخذ 4000، وb مسدّدة بالقدر
+  // الدين 4000: دفعة عامة 3000 تسدّد الخطة الأقدم (a) أولًا، وباقي b (2000 بعد دفعتها) كما هو
   const paid = plansPaid(plans, entries);
-  assert.equal(paid.get('a'), 1000);
-  assert.equal(paid.get('b'), 3000);
+  assert.equal(paid.get('a'), 3000);
+  assert.equal(paid.get('b'), 1000);
   assert.equal(paid.get('x'), 0, 'cancelled plans keep their own count');
   assert.equal(plansPaid([mk('a', 5000, '2026-12-01')], [{ id: '1', amount: 9000 }]).get('a'), 0);
 });

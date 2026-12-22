@@ -62,3 +62,18 @@ export function offsetSheet({ customerId, name, owes, owed, plans = [], onDone }
   ), { title: `مقاصّة مع ${name}` });
   setTimeout(() => { amt.focus(); amt.select(); }, 150);
 }
+
+/** إلغاء مقاصّة سابقة من كشف الزبون أو التاجر: ترجع كما كانت في الحسابين معًا. entry: قيدها في أي منهما. */
+export async function undoOffsetSheet(entry, side, onDone) {
+  const r = await app.inventory.offsetOf(entry, side);
+  if (!r) { feedback.error(); toast('تعذّر إيجاد الطرف الآخر من هذه المقاصّة', { kind: 'error' }); return; }
+  let busy = false;
+  openSheet((close) => h('div', null,
+    h('p', { class: 'muted' }, 'مقاصّة بمبلغ ', m(r.supplier.amount), '. إلغاؤها يعيد المبلغ إلى حسابه كزبون وحسابه كتاجر معًا، بلا نقد.'),
+    button('إلغاء المقاصّة', { block: true, size: 'lg', icon: 'x', kind: 'danger', onclick: async () => {
+      if (busy) return;
+      busy = true;
+      try { await app.inventory.undoOffset(r); feedback.ok(); close(); await onDone(); toast('أُلغيت المقاصّة من الحسابين', { kind: 'ok' }); } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || err.message || 'تعذّر الحفظ', { kind: 'error' }); }
+    } }),
+  ), { title: 'مقاصّة' });
+}
