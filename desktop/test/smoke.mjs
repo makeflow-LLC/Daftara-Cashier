@@ -7,7 +7,8 @@ import { _electron as electron } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const exe = process.argv[2];
 const opts = { args: ['.'] };
@@ -93,6 +94,19 @@ async function drawer(win) {
   };
   const missing = await win.evaluate(() => window.cashierDesktop.openDrawer('no such printer'));
   if (missing.ok || missing.code !== 'NO_PRINTER') fail('drawer: an unknown printer was accepted');
+  // الأمر مباشرة، ومعه سبب الفشل كاملًا إن فشل
+  const t0 = Date.now();
+  const direct = await win.evaluate((n) => window.cashierDesktop.openDrawer(n), name);
+  console.log('drawer: first open', JSON.stringify(direct), Date.now() - t0, 'ms');
+  if (!direct.ok || !(await arrived()).equals(kick)) {
+    const { ARGS } = createRequire(import.meta.url)('../drawer.js');
+    const r = spawnSync('powershell.exe', ARGS, { input: Buffer.from(name).toString('base64') + '\n', encoding: 'utf8', timeout: 30000 });
+    console.log('drawer helper:', r.status, r.stdout, r.stderr);
+    console.log(ps("Get-Printer | Format-Table Name,PortName,PrinterStatus | Out-String -Width 200; Get-Printer | Get-PrintJob | Format-List | Out-String"));
+    fail('drawer: the command did not reach the printer');
+    return;
+  }
+  fs.rmSync(out, { force: true });
   // من الإعدادات كما يفعل صاحب المحل
   await win.evaluate(() => { location.hash = '#/settings/printer'; });
   await win.getByText('افتح الدرج مع البيع النقدي').click();

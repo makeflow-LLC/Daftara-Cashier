@@ -61,11 +61,14 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   } catch { [Console]::Out.WriteLine('R -1') }
 }`;
 
+// InputFormat None: بدونه ينتظر PowerShell إغلاق stdin قبل أن ينفّذ الأمر
+const ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command', SCRIPT];
+
 let helper = null; // { child, ready, next(ms), stop() }
 
 function start() {
   const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const child = spawn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn(exe, ARGS, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = [];
   const waiting = [];
   let dead = false;
@@ -120,4 +123,4 @@ function openDrawer(printerName) {
   return r;
 }
 
-module.exports = { KICK, SCRIPT, warmDrawer, openDrawer };
+module.exports = { KICK, SCRIPT, ARGS, warmDrawer, openDrawer };
