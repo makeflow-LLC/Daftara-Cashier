@@ -14,6 +14,7 @@ import { isVoidEntry, isDiscountEntry, isPayoutEntry, isOffsetEntry, DISCOUNT_NO
 import { formatMoney } from './currency.js';
 import { dateTimeText } from './invoice.js';
 import { closingLabel } from './closing.js';
+import { isLinkMovement } from './link.js';
 
 export const DRAWER = 'drawer';
 
@@ -213,12 +214,16 @@ export function simulateDrawer({ flows, sessions = [], now }) {
   for (const f of flows) ev.push({ at: f.at, order: 3, flow: f.delta });
   for (const s of sessions) {
     if (s.deleted || !s.opened_at) continue;
-    ev.push({ at: s.opened_at, order: 2, open: s });
+    // فتح تلا إغلاقًا من جهاز ساعته متقدمة: مكانه بعد ذلك الإغلاق
+    const after = s.expected?.after ? sessions.find((c) => c.id === s.expected.after) : null;
+    ev.push({ at: after && after.closed_at > s.opened_at ? after.closed_at : s.opened_at, order: 2, open: s });
     if (s.closed_at) ev.push({ at: s.closed_at, order: 1, close: s });
   }
   ev.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order));
   const steps = [];
-  let bal = 0, open = 0, last = null;
+  // درج واحد للمحل: الإغلاق ينهي كل ما فُتح قبله (domain/cash.js openSessions). وإغلاق ثانٍ لفترة أُغلقت من جهاز آخر
+  // عدّ النقد نفسه مرة ثانية: لا زيادة ولا عجز منه
+  let bal = 0, open = 0, last = null, lastClose = null;
   const newDay = (at) => {
     if (open === 0 && last !== null && bal !== 0 && dayKey(at) !== dayKey(last)) {
       steps.push({ at: nextDayStart(last), kind: 'day', before: bal });
@@ -232,9 +237,10 @@ export function simulateDrawer({ flows, sessions = [], now }) {
       if (opening !== bal) steps.push({ at: e.at, kind: 'open', before: bal, opening, session: e.open.id });
       bal = opening; open += 1;
     } else if (e.close) {
-      const c = e.close.counted && Number.isSafeInteger(e.close.counted.cash) ? e.close.counted.cash : bal;
+      const again = lastClose && e.close.opened_at < lastClose.closed_at && e.close.expected?.after !== lastClose.id;
+      const c = !again && e.close.counted && Number.isSafeInteger(e.close.counted.cash) ? e.close.counted.cash : bal;
       if (bal !== 0 || c !== 0) steps.push({ at: e.at, kind: 'close', before: bal, counted: c, session: e.close.id });
-      bal = 0; open = Math.max(0, open - 1);
+      bal = 0; open = 0; lastClose = e.close;
     } else bal += e.flow;
     last = e.at;
   }
@@ -411,7 +417,7 @@ export function buildJournal(data, chart) {
   // ----- المخزون خارج الفواتير: رصيد افتتاحي، جرد وتعديل، تالف — قيد واحد لكل يوم ونوع -----
   const stockDays = new Map();
   for (const m of movements) {
-    if (m.ref_type === 'invoice' || !['opening', 'adjustment', 'damage'].includes(m.type)) continue;
+    if (m.ref_type === 'invoice' || isLinkMovement(m) || !['opening', 'adjustment', 'damage'].includes(m.type)) continue;
     // كمية كُتبت في بطاقة الصنف (لا جرد): بضاعة دخلت بلا فاتورة = بضاعة أول المدة، لا ربح
     const type = m.type === 'adjustment' && m.qty > 0 && m.ref_type !== 'stock_count' ? 'opening' : m.type;
     const key = `${dayKey(m.created_at)}:${type}`;

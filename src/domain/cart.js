@@ -389,24 +389,24 @@ export function voidProblem(invoice, returns = []) {
 
 /**
  * الحركات العكسية لإلغاء فاتورة بيع (نقي). data: { invoice, lines, payments, entries } كما حُفظت.
- * env: { newId, now, cashSessionId }. env.at: فاتورة أُدخلت بتاريخ قديم — العكس بتاريخها، بلا حركات مخزون ولا درج اليوم.
+ * env: { newId(معرّف السجل الأصلي), now, cashSessionId }. env.at: فاتورة أُدخلت بتاريخ قديم — العكس بتاريخها، بلا حركات مخزون ولا درج اليوم.
  * يرجع { movements, payments, customerEntries, refund: ما يُرد للزبون (نقدًا وتحويلًا), credit: ما نزل من دينه }.
  */
 export function buildVoid({ invoice, lines, payments = [], entries = [] }, env) {
   const at = env.at || null;
   const stamp = at || env.now;
   const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
-    id: env.newId(), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
+    id: env.newId(l.id), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
     unit_cost: divRound(l.unit_cost * QTY_SCALE, l.unit_factor), ref_type: 'invoice', ref_id: invoice.id, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const back = payments.filter((p) => p.direction === 'in' && p.amount > 0).map((p) => ({
-    id: env.newId(), invoice_id: invoice.id, customer_id: p.customer_id ?? null,
+    id: env.newId(p.id), invoice_id: invoice.id, customer_id: p.customer_id ?? null,
     cash_session_id: p.method_kind === 'cash' && !at ? env.cashSessionId ?? null : null,
     direction: 'out', method_id: p.method_id ?? null, method_kind: p.method_kind, amount: p.amount, fee: 0,
     currency: p.currency || invoice.currency, amount_currency: p.amount_currency ?? null, rate: p.rate ?? null, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const customerEntries = entries.filter((e) => e.invoice_id === invoice.id && e.type === 'sale_credit' && e.amount > 0).map((e) => ({
-    id: env.newId(), customer_id: e.customer_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
+    id: env.newId(e.id), customer_id: e.customer_id, type: e.type, amount: -e.amount, invoice_id: invoice.id,
     note: `void:${e.id}`, created_at: stamp,
   }));
   return {

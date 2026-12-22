@@ -80,6 +80,10 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
         changed.add(table);
         return full;
       },
+      /** إضافة سجل بمعرّف مشتق (derivedUuid): إن كان وصل من جهاز آخر من قبل فهو نفسه، ولا يُكتب ثانية. */
+      async appendOnce(table, row) {
+        return (await db.table(table).get(row.id)) || this.append(table, row);
+      },
     };
   }
 
