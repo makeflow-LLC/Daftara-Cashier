@@ -237,7 +237,7 @@ adb shell "cat $PRINTED" | grep -q probe && echo "OK: test printer is listening"
 adb shell "rm -f $PRINTED"
 # ينتظر وصول $1 بايت على الأقل إلى الطابعة ثم ينسخها إلى printed.bin
 printed() {
-  for _ in $(seq 1 15); do n=$(adb shell "stat -c %s $PRINTED 2>/dev/null" | tr -d '\r'); [ "${n:-0}" -ge "$1" ] && break; sleep 1; done
+  for _ in $(seq 1 15); do n=$(adb shell "stat -c %s $PRINTED 2>/dev/null || echo 0" | tr -d '\r'); [ "${n:-0}" -ge "$1" ] && break; sleep 1; done
   sleep 1
   rm -f printed.bin; adb exec-out "cat $PRINTED 2>/dev/null" > printed.bin || true
   adb shell "rm -f $PRINTED"
