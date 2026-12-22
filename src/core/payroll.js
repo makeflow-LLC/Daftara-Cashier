@@ -1,6 +1,6 @@
 // رواتب الموظفين: القائمة في إعدادات المحل settings.payroll (تتزامن بين الأجهزة)، ودفع الراتب مصروف ببند «رواتب».
 // تذكير مرة في اليوم بما حان موعده أو تأخر (والرئيسية تعرضه في التنبيهات). المنطق في domain/expenses.js.
-import { payrollEmployees, payrollDue, payrollSummary, employeeProblem, salaryStatus, periodOf, SALARY } from '../domain/expenses.js';
+import { payrollEmployees, payrollDue, payrollSummary, employeeProblem, salaryStatus, periodOf, SALARY, ADVANCE, looseAdvances, periodBounds } from '../domain/expenses.js';
 import { localDay } from '../domain/offers.js';
 import { formatMoney } from '../domain/currency.js';
 import { uuid } from './ids.js';
@@ -48,10 +48,10 @@ export function createPayroll(app, { toast = () => {}, storage = globalThis.loca
       return p.employees().map((e) => salaryStatus(e, expenses, today(), period));
     },
     /** يدفع راتبًا (كله أو جزءًا): مصروف ببند «رواتب» باسم الموظف وشهره. */
-    async pay(employeeId, { amount, period = periodOf(today()), method = null, note = null }) {
+    async pay(employeeId, { amount, period = periodOf(today()), method = null, note = null, spent_at = null }) {
       const emp = p.get(employeeId);
       if (!emp) throw new Error('الموظف غير موجود');
-      return app.expenses.save({ category: SALARY, amount, method, period, employee_id: emp.id, note: note || `راتب ${emp.name}` });
+      return app.expenses.save({ category: SALARY, amount, method, period, spent_at, employee_id: emp.id, note: note || `راتب ${emp.name}` });
     },
     // ---------- العمولة وهدف المبيعات (domain/commission.js) ----------
     /** حال كل موظف له عمولة أو هدف في شهر، الأعلى مبيعًا أولًا. */
@@ -70,15 +70,20 @@ export function createPayroll(app, { toast = () => {}, storage = globalThis.loca
       return commissionStatus(emp, staffSales(invoices, period), expenses, period);
     },
     /** يدفع عمولة شهر (كلها أو جزءًا): مصروف ببند «عمولات» باسم الموظف وشهره. */
-    async payCommission(employeeId, { amount, period = periodOf(today()), method = null, note = null }) {
+    async payCommission(employeeId, { amount, period = periodOf(today()), method = null, note = null, spent_at = null }) {
       const emp = p.get(employeeId);
       if (!emp) throw new Error('الموظف غير موجود');
-      return app.expenses.save({ category: COMMISSION, amount, method, period, employee_id: emp.id, note: note || `عمولة ${emp.name}` });
+      return app.expenses.save({ category: COMMISSION, amount, method, period, spent_at, employee_id: emp.id, note: note || `عمولة ${emp.name}` });
     },
 
-    /** دفعات موظف، الأحدث أولًا. */
+    /** مصاريف صُرفت في شهر وتبدو سلفًا غير مربوطة بموظف. */
+    async loose(period = periodOf(today())) {
+      const { from, to } = periodBounds(period);
+      return looseAdvances(await app.expenses.list(from, to), p.employees());
+    },
+    /** دفعات موظف (راتب وسلف وعمولة)، الأحدث أولًا. */
     async payments(employeeId) {
-      return (await app.expenses.all()).filter((e) => (e.category === SALARY || e.category === COMMISSION) && e.employee_id === employeeId)
+      return (await app.expenses.all()).filter((e) => (e.category === SALARY || e.category === ADVANCE || e.category === COMMISSION) && e.employee_id === employeeId)
         .sort((a, b) => (a.spent_at < b.spent_at ? 1 : -1));
     },
 

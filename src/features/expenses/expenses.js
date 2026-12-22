@@ -10,7 +10,7 @@ import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import {
-  EXPENSE_CATEGORIES, SALARY, categoryName, categoryIcon, customCategories, expenseTotals,
+  EXPENSE_CATEGORIES, SALARY, ADVANCE, pickCategories, categoryName, categoryIcon, customCategories, expenseTotals,
   periodOf, addMonths, periodLabel, periodBounds,
 } from '../../domain/expenses.js';
 import { localDay } from '../../domain/offers.js';
@@ -34,8 +34,23 @@ export function methodPicker(methods, currentId = undefined) {
   return { el, get: () => method };
 }
 
-/** ورقة مصروف جديد أو تعديله. */
-export async function expenseSheet(expense = null, { onSaved = null } = {}) {
+/** تاريخ من خانة اليوم: اليوم = الآن (أو وقت السجل نفسه إن كان اليوم)، ويوم سابق = ظهره. */
+export function spentAt(day, current = null) {
+  if (current && localDay(new Date(current)) === day) return current;
+  return day && day !== localDay() ? new Date(`${day}T12:00:00`).toISOString() : null;
+}
+
+/** اسم الموظف وملاحظة المصروف كما يظهران في القوائم. */
+export function expenseNote(e) {
+  const who = e.employee_id ? app.payroll.get(e.employee_id)?.name : null;
+  return [who && !(e.note || '').includes(who) ? who : null, e.note].filter(Boolean).join(' — ');
+}
+
+/**
+ * ورقة مصروف جديد أو تعديله. preset: { category, employee_id, period } تُختار من البداية (سلفة من بطاقة الموظف،
+ * أو مصروف قديم يُحوَّل إلى سلفة).
+ */
+export async function expenseSheet(expense = null, { onSaved = null, preset = {} } = {}) {
   const minor = CURRENCIES[cur()].minor;
   const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', value: expense ? formatDecimal(expense.amount, minor, { trim: true, group: false }) : '' });
   const note = input({ maxlength: 120, placeholder: 'مثال: فاتورة شهر 10 (اختياري)', value: expense ? expense.note || '' : '' });
@@ -43,14 +58,49 @@ export async function expenseSheet(expense = null, { onSaved = null } = {}) {
   // طرق الدفع، ومعها صناديق المحل الإضافية (خزنة، حساب بنك) إن وُجدت
   const methods = [...await app.sales.paymentMethods(), ...(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => m.box) : [])];
   const pick = methodPicker(methods, expense ? expense.method_id : undefined);
-  let category = expense ? expense.category : null;
+  let category = preset.category || (expense ? expense.category : null);
+  // الراتب والسلفة باسم موظف، ومن راتب أي شهر تُخصم. لصاحب المحل وحده
+  const owner = app.payroll.allowed();
+  let employeeId = preset.employee_id || (expense ? expense.employee_id : null) || null;
+  let period = preset.period || (expense ? expense.period : null) || null;
+  let periodSet = !!period; // اختار الشهر بيده؛ وإلا يتبع التاريخ
+  const forStaff = () => owner && (category === ADVANCE || category === SALARY || (category === 'commission' && !!employeeId));
+  const monthOf = () => (periodSet && period) || periodOf(date.value || localDay());
+  const staffBox = h('div', { hidden: true });
+  let turn = 0;
+  const paintStaff = async () => {
+    const me = ++turn;
+    staffBox.hidden = !forStaff();
+    if (staffBox.hidden) return;
+    const emps = app.payroll.employees();
+    const gone = employeeId && !emps.some((e) => e.id === employeeId) ? app.payroll.get(employeeId) : null;
+    const people = gone ? [...emps, gone] : emps;
+    const month = monthOf();
+    const st = employeeId && category !== 'commission' ? (await app.payroll.statuses(month)).find((s) => s.employee.id === employeeId) : null;
+    // هذا المصروف نفسه محسوب في المدفوع إن كان راتبًا أو سلفة لهذا الموظف والشهر
+    const mine = st && expense && expense.employee_id === employeeId && expense.period === month && (expense.category === ADVANCE || expense.category === SALARY) ? expense.amount : 0;
+    if (me !== turn) return; // تغيّر الاختيار ونحن نقرأ
+    const move = (n) => { period = addMonths(monthOf(), n); periodSet = true; paintStaff(); };
+    fill(staffBox,
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, category === ADVANCE ? 'من أخذ السلفة؟' : 'الموظف'),
+        people.length ? h('div', { class: 'chips' }, ...people.map((e) => h('button', { class: `chip ${employeeId === e.id ? 'on' : ''}`, type: 'button', onclick: () => { employeeId = employeeId === e.id ? null : e.id; paintStaff(); } }, e.name)))
+          : h('span', { class: 'field-hint' }, 'لا موظفين بعد: أضف الموظف براتبه من «رواتب الموظفين» ثم سجّل السلفة.')),
+      employeeId ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, category === ADVANCE ? 'تُخصم من راتب' : 'عن راتب'),
+        h('div', { class: 'month-nav' },
+          h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'الشهر السابق', onclick: () => move(-1) }, icon('back')),
+          h('strong', null, periodLabel(month)),
+          h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'الشهر التالي', onclick: () => move(1) }, icon('chevron'))),
+        st ? h('span', { class: 'field-hint' }, 'الباقي من راتبه قبل هذه الدفعة ', num(formatMoney(Math.max(0, st.employee.salary - st.paid + mine), cur())), ' من ', num(formatMoney(st.employee.salary, cur()))) : null) : null);
+  };
+  date.addEventListener('change', () => paintStaff());
   const cats = h('div', { class: 'chips' });
   const paintCats = () => {
+    paintStaff();
     const custom = customCategories(app.shop?.settings?.expenseCategories);
     // بند قديم حُذف من القائمة يبقى ظاهرًا لمصروفه
     const extra = category && !EXPENSE_CATEGORIES.some((c) => c.key === category) && !custom.includes(category) ? [category] : [];
     fill(cats,
-      ...EXPENSE_CATEGORIES.map((c) => h('button', { class: `chip ${category === c.key ? 'on' : ''}`, type: 'button', onclick: () => { category = c.key; paintCats(); } }, icon(c.icon, 16), c.name)),
+      ...pickCategories({ advances: owner }).map((c) => h('button', { class: `chip ${category === c.key ? 'on' : ''}`, type: 'button', onclick: () => { category = c.key; paintCats(); } }, icon(c.icon, 16), c.name)),
       ...[...custom, ...extra].map((n) => h('button', { class: `chip ${category === n ? 'on' : ''}`, type: 'button', onclick: () => { category = n; paintCats(); } }, n)),
       h('button', { class: 'chip chip-ghost', type: 'button', onclick: newCategory }, icon('plus', 16), 'بند جديد'));
   };
@@ -78,28 +128,32 @@ export async function expenseSheet(expense = null, { onSaved = null } = {}) {
       const v = parseMoney(amt.value || '', cur());
       if (!v || v <= 0) { feedback.error(); toast('اكتب مبلغ المصروف', { kind: 'error' }); amt.focus(); return; }
       if (!category) { feedback.error(); toast('اختر بند المصروف', { kind: 'error' }); return; }
+      if (category === ADVANCE && !employeeId) { feedback.error(); toast('اختر الموظف الذي أخذ السلفة', { kind: 'error' }); return; }
       busy = true;
       try {
-        // تاريخ اليوم = الآن؛ يوم سابق = ظهر ذلك اليوم
-        const spent = date.value && date.value !== localDay() ? new Date(`${date.value}T12:00:00`).toISOString() : (expense && localDay(new Date(expense.spent_at)) === localDay() ? expense.spent_at : null);
+        const spent = spentAt(date.value, expense ? expense.spent_at : null);
+        const who = forStaff() ? employeeId : null; // بند آخر: لا يبقى مربوطًا براتب
         const saved = await app.expenses.save({
           id: expense ? expense.id : null, category, amount: v, method: pick.get(), note: note.value, spent_at: spent,
-          employee_id: expense ? expense.employee_id : null, period: expense ? expense.period : null,
+          employee_id: who, period: who ? monthOf() : null,
           ...(center.el ? { cost_center: center.get() } : {}),
         });
         feedback.ok(); close();
-        toast(expense ? 'عُدّل المصروف' : `سُجّل مصروف ${categoryName(category)}: ${formatMoney(v, cur())}`, { kind: 'ok' });
+        const left = category === ADVANCE ? (await app.payroll.statuses(monthOf())).find((s) => s.employee.id === who) : null;
+        toast(left ? `سُجّلت سلفة ${left.employee.name}: ${formatMoney(v, cur())} — باقي راتبه ${formatMoney(left.remaining, cur())}` : expense ? 'عُدّل المصروف' : `سُجّل مصروف ${categoryName(category)}: ${formatMoney(v, cur())}`, { kind: 'ok' });
         if (onSaved) onSaved(saved);
       } catch (err) { busy = false; feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error' }); }
     },
   },
     field('المبلغ', amt),
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'البند'), cats),
+    // «سجّل سلفة»: البند معروف
+    !expense && preset.category === ADVANCE ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'البند'), cats),
+    staffBox,
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'من أين دُفع؟'), pick.el,
       h('span', { class: 'field-hint' }, '«من الدرج» ينقص النقد المتوقع في الصندوق.')),
     center.el,
     h('div', { class: 'grid-2' }, field('التاريخ', date), field('ملاحظة', note)),
-    button(expense ? 'حفظ التعديل' : 'حفظ المصروف', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+    button(expense ? 'حفظ التعديل' : preset.category === ADVANCE ? 'حفظ السلفة' : 'حفظ المصروف', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
     expense ? h('button', {
       class: 'btn btn-text btn-block btn-danger-text', type: 'button',
       onclick: async () => {
@@ -111,7 +165,7 @@ export async function expenseSheet(expense = null, { onSaved = null } = {}) {
         if (onSaved) onSaved(null);
       },
     }, icon('trash', 20), h('span', null, 'حذف هذا المصروف')) : null,
-  ), { title: expense ? 'تعديل المصروف' : 'مصروف جديد' });
+  ), { title: expense ? 'تعديل المصروف' : preset.category === ADVANCE ? 'سلفة موظف' : 'مصروف جديد' });
   if (!expense) setTimeout(() => amt.focus(), 150);
 }
 
@@ -127,7 +181,7 @@ export function renderExpenses(el) {
   async function load() {
     const { from, to } = periodBounds(period);
     const [items, methods] = await Promise.all([app.expenses.list(from, to), app.db.payment_methods.toArray()]);
-    const shown = seeSalaries ? items : items.filter((e) => e.category !== SALARY && e.category !== 'commission');
+    const shown = seeSalaries ? items : items.filter((e) => e.category !== SALARY && e.category !== ADVANCE && e.category !== 'commission');
     const t = expenseTotals(shown);
     const mName = new Map([...methods.map((m) => [m.id, m.kind === 'cash' ? 'من الدرج' : m.name]), ...app.accounting.boxes().map((b) => [b.id, b.name])]);
     const isNow = period === periodOf(localDay());
@@ -155,14 +209,14 @@ export function renderExpenses(el) {
         columns: [
           { key: 'date', label: 'التاريخ', by: (e) => e.spent_at, cell: (e) => num(dayText(e.spent_at)) },
           { key: 'cat', label: 'البند', by: (e) => categoryName(e.category), cell: (e) => h('span', { class: 'dt-name' }, h('span', { class: 'row-ic ic-debt' }, icon(categoryIcon(e.category), 18)), h('span', null, categoryName(e.category))) },
-          { key: 'note', label: 'ملاحظة', grow: true, cell: (e) => e.note || '' },
+          { key: 'note', label: 'ملاحظة', grow: true, cell: (e) => expenseNote(e) },
           { key: 'method', label: 'دُفع من', by: (e) => (e.method_id ? (mName.get(e.method_id) || 'تحويل') : 'خارج'), cell: (e) => (e.method_id ? (mName.get(e.method_id) || 'تحويل') : h('span', { class: 'muted' }, 'من خارج الصندوق')) },
           { key: 'amount', label: 'المبلغ', num: true, by: (e) => e.amount, cell: (e) => h('span', { class: 'owed' }, money(e.amount)) },
         ],
       }) : h('div', { class: 'list' }, ...shown.map((e) => h('button', { class: 'row row-tap', type: 'button', onclick: () => expenseSheet(e) },
         h('span', { class: 'row-ic ic-debt' }, icon(categoryIcon(e.category), 20)),
         h('span', { class: 'row-main' },
-          h('span', { class: 'row-title' }, categoryName(e.category), e.note ? h('span', { class: 'muted' }, ` · ${e.note}`) : null),
+          h('span', { class: 'row-title' }, categoryName(e.category), expenseNote(e) ? h('span', { class: 'muted' }, ` · ${expenseNote(e)}`) : null),
           h('span', { class: 'row-sub' }, num(dayText(e.spent_at)), ' · ', e.method_id ? (mName.get(e.method_id) || 'تحويل') : 'من خارج الصندوق')),
         h('span', { class: 'row-end owed' }, money(e.amount))))))
       : emptyState('coins', 'لا مصاريف في هذا الشهر', 'سجّل الكهرباء والإيجار والمواصلات وكل ما يدفعه المحل، فيحسب التطبيق صافي ربحك الحقيقي.'));
