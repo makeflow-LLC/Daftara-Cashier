@@ -7,7 +7,9 @@ import { _electron as electron } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import net from 'node:net';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const exe = process.argv[2];
 const opts = { args: ['.'] };
@@ -66,12 +68,63 @@ try {
   if (!cart.includes('Sugar')) fail('USB barcode scan did not add the product');
   else console.log('USB scan added the product to the cart');
 
+  if (process.platform === 'win32') await drawer(win);
+
   await win.screenshot({ path: 'desktop-screenshot.png' });
   if (errors.length) fail('page errors: ' + errors.join(' | '));
 } catch (e) {
   fail(String(e && e.stack || e));
 } finally {
   await app.close();
+}
+
+// درج النقد: طابعة ويندوز حقيقية على الشبكة المحلية (منفذ 9100 كطابعات الفواتير)، فنقرأ ما يصل الطابعة بالضبط
+async function drawer(win) {
+  let got = Buffer.alloc(0);
+  const server = net.createServer((c) => { c.on('data', (d) => { got = Buffer.concat([got, d]); }); c.on('error', () => {}); });
+  await new Promise((r) => server.listen(9100, '127.0.0.1', r));
+  server.unref();
+  const name = 'درج Test';
+  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'; " + cmd], { encoding: 'utf8' });
+  ps(`Add-PrinterDriver -Name 'Generic / Text Only'; Add-PrinterPort -Name 'drawer-test' -PrinterHostAddress '127.0.0.1' -PortNumber 9100; Add-Printer -Name ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(name).toString('base64')}'))) -DriverName 'Generic / Text Only' -PortName 'drawer-test'`);
+  const kick = Buffer.from([0x1b, 0x70, 0, 0x19, 0xfa, 0x1b, 0x70, 1, 0x19, 0xfa]);
+  const arrived = async () => {
+    for (let i = 0; i < 80 && got.length < kick.length; i++) await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 500)); // لا يصل أمر ثانٍ زائد
+    const b = got;
+    got = Buffer.alloc(0);
+    return b;
+  };
+  const missing = await win.evaluate(() => window.cashierDesktop.openDrawer('no such printer'));
+  if (missing.ok || missing.code !== 'NO_PRINTER') fail('drawer: an unknown printer was accepted');
+  // الأمر مباشرة، ومعه سبب الفشل كاملًا إن فشل
+  const t0 = Date.now();
+  const direct = await win.evaluate((n) => window.cashierDesktop.openDrawer(n), name);
+  console.log('drawer: first open', JSON.stringify(direct), Date.now() - t0, 'ms');
+  if (!direct.ok || !(await arrived()).equals(kick)) {
+    const { ARGS } = createRequire(import.meta.url)('../drawer.js');
+    const r = spawnSync('powershell.exe', ARGS, { input: Buffer.from(name).toString('base64') + '\n', encoding: 'utf8', timeout: 30000 });
+    console.log('drawer helper:', r.status, r.stdout, r.stderr);
+    console.log(ps("Get-Printer | Format-Table Name,PortName,PrinterStatus | Out-String -Width 200; Get-Printer | Get-PrintJob | Format-List | Out-String"));
+    fail('drawer: the command did not reach the printer');
+    return;
+  }
+  // من الإعدادات كما يفعل صاحب المحل
+  await win.evaluate(() => { location.hash = '#/settings/printer'; });
+  await win.getByText('افتح الدرج مع البيع النقدي').click();
+  await win.getByText(name, { exact: true }).click();
+  await win.getByText('جرّب الدرج', { exact: true }).click();
+  let sent = await arrived();
+  if (!sent.equals(kick)) { fail('drawer test button sent ' + (sent.toString('hex') || 'nothing')); return; }
+  console.log('drawer test button: the open command reached the printer');
+  // بيع نقدي من شاشة البيع: الصنف في السلة من اختبار القارئ
+  await win.evaluate(() => { location.hash = '#/sale'; });
+  await win.waitForSelector('input[type=search]', { state: 'visible' });
+  await win.waitForTimeout(800);
+  await win.keyboard.press('F10');
+  await win.locator('.pay-method.pay-cash').click();
+  sent = await arrived();
+  if (!sent.equals(kick)) fail('cash sale sent to the drawer: ' + (sent.toString('hex') || 'nothing')); else console.log('cash sale opened the drawer');
 }
 
 async function packaged() {

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toMono, trimBottom, escposRaster, toBase64, PAPER } from '../src/domain/printer.js';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { toMono, trimBottom, escposRaster, toBase64, PAPER, needsDrawer } from '../src/domain/printer.js';
 
 function img(w, h, dark) {
   const a = new Uint8ClampedArray(w * h * 4).fill(255);
@@ -45,4 +47,28 @@ test('printPace: Bluetooth bytes per second follow the print speed of the paper 
   assert.equal(printPace(1).rate, 2048);                             // حد أدنى
   // فاتورة 40 صنفًا (~2,250 سطر نقاط على 58 ملم) تُرسل في نحو 5–6 ثوانٍ — زمن طباعتها أصلًا
   assert.ok(Math.abs(2250 * 48 / printPace(48).rate - 5.6) < 0.1);
+});
+
+test('cash drawer opens only when cash really moves', () => {
+  const cash = (amount) => ({ kind: 'cash', amount });
+  const bank = (amount) => ({ kind: 'transfer', amount });
+  assert.equal(needsDrawer([cash(500)]), true);
+  assert.equal(needsDrawer([bank(500)]), false);
+  assert.equal(needsDrawer([{ kind: 'credit', amount: 500 }]), false);
+  assert.equal(needsDrawer([bank(300), cash(200)]), true, 'split payment');
+  // عربون نقدي والباقي تحويل: لا نقد الآن
+  assert.equal(needsDrawer([cash(200), bank(300)], { prior: [cash(200)] }), false);
+  assert.equal(needsDrawer([cash(500)], { prior: [cash(200)] }), true);
+  assert.equal(needsDrawer([cash(100)], { prior: [cash(200)] }), true, 'cash back to the customer');
+  // تبديل: رصيد المرتجع يُسجَّل نقدًا ولا يُقبض
+  assert.equal(needsDrawer([cash(300), bank(50)], { exchange: 300 }), false);
+  assert.equal(needsDrawer([cash(200)], { exchange: 300 }), true);
+});
+
+test('Windows drawer helper: ESC p on both pins, script quoting safe, file is packaged', () => {
+  const { KICK, SCRIPT } = createRequire(import.meta.url)('../desktop/drawer.js');
+  assert.deepEqual([...KICK], [0x1b, 0x70, 0, 0x19, 0xfa, 0x1b, 0x70, 1, 0x19, 0xfa]);
+  const code = SCRIPT.slice(SCRIPT.indexOf("-TypeDefinition '") + 17);
+  assert.ok(code.slice(0, code.indexOf("'")).trim().endsWith('}'), 'the C# code must not contain a single quote');
+  assert.ok(JSON.parse(readFileSync('desktop/package.json', 'utf8')).build.files.includes('drawer.js'));
 });

@@ -1,9 +1,11 @@
 // طابعة الفواتير: أندرويد ← طابعة حرارية بلوتوث (ThermalPrinterPlugin)، والحاسوب والمتصفح ← نافذة الطباعة
-// (طابعة USB أو أي طابعة معرّفة في ويندوز). الإعداد لكل جهاز (meta 'printer'): { address, name, paper, auto }.
+// (طابعة USB أو أي طابعة معرّفة في ويندوز). الإعداد لكل جهاز (meta 'printer'): { address, name, paper, auto, drawer, drawerPrinter }.
+// درج النقد (برنامج ويندوز): موصول بطابعة الفواتير، ويفتحه أمر خام يرسله desktop/drawer.js إلى الطابعة المختارة.
 import { PAPER, toMono, trimBottom, escposRaster, toBase64, printPace } from '../domain/printer.js';
 import { loadInvoiceData, renderInvoiceCanvas } from '../features/invoices/render.js';
 import { app } from './app.js';
 
+const desk = () => (globalThis.cashierDesktop?.openDrawer && app.info.os === 'win32' ? globalThis.cashierDesktop : null);
 const native = () => globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.Plugins.ThermalPrinter || null : null;
 
 export const printer = {
@@ -11,7 +13,7 @@ export const printer = {
   get bluetooth() { return !!native(); },
   async settings() {
     const s = (await app.meta.get('printer')) || {};
-    return { address: s.address || null, name: s.name || null, paper: PAPER[s.paper] ? s.paper : 58, auto: !!s.auto };
+    return { address: s.address || null, name: s.name || null, paper: PAPER[s.paper] ? s.paper : 58, auto: !!s.auto, drawer: !!s.drawer, drawerPrinter: s.drawerPrinter || null };
   },
   async save(patch) { await app.meta.set('printer', { ...(await printer.settings()), ...patch }); },
   /** جاهزة للطباعة؟ (بلوتوث: طابعة مختارة. الحاسوب/المتصفح: دائمًا) */
@@ -19,6 +21,26 @@ export const printer = {
   /** الطابعات المقترنة بالجوال. يرمي خطأ مفهومًا (البلوتوث مطفأ، بلا إذن…). */
   async paired() {
     try { return (await native().list()).devices || []; } catch (e) { throw friendly(e); }
+  },
+  /** هل يستطيع هذا الجهاز فتح درج النقد؟ (برنامج ويندوز فقط) */
+  get drawerSupported() { return !!desk(); },
+  /** طابعات ويندوز: [{ name, label }] */
+  async systemPrinters() { return desk() ? desk().printers() : []; },
+  async drawerReady() {
+    if (!desk()) return false;
+    const s = await printer.settings();
+    return s.drawer && !!s.drawerPrinter;
+  },
+  /** يجهّز الدرج عند فتح شاشة البيع حتى لا يتأخر مع أول زبون. */
+  async warmDrawer() { if (await printer.drawerReady()) await desk().warmDrawer(); },
+  /** يفتح الدرج. يرمي خطأ مفهومًا. */
+  async openDrawer() {
+    const { drawerPrinter } = await printer.settings();
+    if (!desk() || !drawerPrinter) throw new Error('اختر الطابعة الموصول بها الدرج من الإعدادات أولًا');
+    const r = await desk().openDrawer(drawerPrinter);
+    if (r.ok) return;
+    if (r.code === 'NO_PRINTER') throw new Error(`الطابعة «${drawerPrinter}» لم تعد في ويندوز — اختر طابعة الدرج من الإعدادات`);
+    throw new Error(`لم يُفتح الدرج — تأكد أن الطابعة مشغّلة وموصولة (${r.code})`);
   },
   async printInvoice(invoiceId) {
     const { model, logoUrl } = await loadInvoiceData(invoiceId);

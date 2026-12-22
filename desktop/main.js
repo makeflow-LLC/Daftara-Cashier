@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const { warmDrawer, openDrawer } = require('./drawer.js');
 
 const WWW = path.join(__dirname, 'www');
 const ORIGIN = 'app://cashier';
@@ -74,6 +75,18 @@ ipcMain.handle('info', () => ({
   version: app.getVersion(),
   os: process.platform,
 }));
+
+/* ---------- درج النقد (موصول بطابعة الفواتير) ---------- */
+const printerNames = async (ev) => (await ev.sender.getPrintersAsync()).map((p) => ({ name: p.name, label: p.displayName || p.name }));
+ipcMain.handle('printers', printerNames);
+ipcMain.handle('drawer:warm', () => { warmDrawer(); });
+ipcMain.handle('drawer:open', async (ev, name) => {
+  if (!(await printerNames(ev)).some((p) => p.name === name)) return { ok: false, code: 'NO_PRINTER' };
+  try {
+    const code = await openDrawer(name);
+    return { ok: code === 0, code };
+  } catch (e) { return { ok: false, code: 'HELPER' }; }
+});
 
 function createWindow() {
   const win = new BrowserWindow({

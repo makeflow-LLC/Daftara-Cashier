@@ -83,6 +83,15 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
       const session = await store.put('cash_sessions', { ...base, closed_at: now, expected, counted: { cash: counted }, difference: r.difference, note });
       return { session: { ...session, counted_cash: counted }, summary: s, ...r };
     },
+    /** فُتح الدرج بلا بيع (زر «افتح الدرج»): من فتحه ومتى. لا يغيّر حساب الصندوق. */
+    async logDrawerOpen() {
+      const ctx = getContext();
+      return store.append('audit_log', { user_id: ctx.userId ?? null, device_id: ctx.deviceId, action: 'drawer_open', entity: 'cash_drawer', entity_id: null, data: {} });
+    },
+    /** آخر مرات فُتح فيها الدرج بلا بيع، الأحدث أولًا. */
+    async drawerOpens(limit = 10) {
+      return (await db.audit_log.filter((a) => a.action === 'drawer_open').toArray()).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, limit);
+    },
     async history(limit = 30) {
       return (await db.cash_sessions.orderBy('opened_at').reverse().limit(limit * 2).toArray()).filter((s) => !s.deleted && s.closed_at).slice(0, limit);
     },
