@@ -2043,9 +2043,7 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .find-pill .ic{color:var(--brand)}
 .find-pill:active{background:var(--brand-100)}
 .page > .find-pill{margin-bottom:var(--space-3);box-shadow:none}
-.omni-ask{flex:none;display:flex;align-items:center;gap:6px;min-height:58px;padding:0 14px 0 10px;border-radius:18px;background:var(--grad-brand);color:#fff;font-size:16px;font-weight:700;border:2px solid #fff;box-shadow:0 8px 20px rgba(14,122,81,.3)}
-.omni-ask:active{transform:scale(.97)}
-/* زر «تكلّم» ظاهر في الرئيسية: الوجه العائم (وهو نفسه) يظهر حين تنزل عنه، أو حين عنده اقتراح */
+/* بطاقة المحاسب ظاهرة في الرئيسية: الوجه العائم (وهو نفسه) يظهر حين تنزل عنه، أو حين عنده اقتراح */
 @media (max-width:999px){.talk-near .coach:not(.talking):not(.drag){opacity:0;visibility:hidden;pointer-events:none;transform:scale(.6)}}
 
 /* أزرار السلة (مبلغ، خصم، زبون، علّق): كانت قاعدة ‎.pill‎ العامة تكسر صفّها فيخرج الاسم من الزر */
@@ -2169,7 +2167,7 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .ask-bar.typed .ask-photo,.ask-bar.typed .ask-mic:not(.on){display:none}
 
 @media (prefers-reduced-motion:reduce){.wk-track i,.won-ic,.won-ic path,.won-confetti i{animation:none}.won-confetti{display:none}}
-@media (max-width:380px){.omni-ask{padding:0 10px 0 8px}.quick-pins{gap:7px}.quick-pins .quick-btn{font-size:14px}.hero-pill{padding:9px 10px;font-size:16px}}
+@media (max-width:380px){.quick-pins{gap:7px}.quick-pins .quick-btn{font-size:14px}.hero-pill{padding:9px 10px;font-size:16px}}
 @media (min-width:1000px){
   .side-find{display:flex;align-items:center;gap:var(--space-2);min-height:46px;padding:0 var(--space-3);border-radius:var(--radius-md);background:var(--color-bg);border:2px solid var(--frame);color:var(--color-muted);font-size:15px;font-weight:600;text-align:right}
   .side-find span:not(.ic){flex:1;white-space:nowrap}
@@ -2234,13 +2232,19 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
   .big-text .hub{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 }
 
-/* رأس الرئيسية: موجتان تتحركان ببطء فوق التدرّج (إزاحة فقط، فلا ترهق الجهاز)، وشعار المحل شفافًا من الحافة يتلاشى قبل الكلام */
+/* رأس الرئيسية: موجتان تتحركان ببطء فوق التدرّج (إزاحة فقط، فلا ترهق الجهاز) */
 .home-waves{position:absolute;z-index:0;right:0;left:0;bottom:0;height:64%;overflow:hidden;pointer-events:none}
 .home-waves i{position:absolute;left:0;bottom:0;width:200%;height:100%;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.11' d='M0 50C60 15 140 15 200 50S340 85 400 50V100H0Z'/%3E%3C/svg%3E") 0 100%/50% 100% repeat-x;animation:homeWave 16s linear infinite;will-change:transform}
 .home-waves i+i{height:72%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.09' d='M0 45C40 70 90 80 140 60S250 5 310 15S370 26 400 45V100H0Z'/%3E%3C/svg%3E");animation-duration:25s;animation-direction:reverse}
 @keyframes homeWave{to{transform:translateX(-50%)}}
-.home-mark{position:absolute;z-index:0;left:0;top:calc(var(--sat) + 62px);width:46%;height:128px;background:left center/contain no-repeat;opacity:0;pointer-events:none;transition:opacity .4s ease;
-  -webkit-mask-image:linear-gradient(to right,#000 24%,transparent 84%);mask-image:linear-gradient(to right,#000 24%,transparent 84%)}
-.home-mark.on{opacity:.5}
-@media (min-width:900px){.home-mark{top:62px;left:var(--space-6);width:150px;height:92px}}
-@media (max-width:380px){.home-mark{height:100px}}
+.askhero-card{margin-bottom:var(--space-4);padding:14px;border:2px solid #b56cff;border-radius:24px;background:linear-gradient(150deg,#f3e9ff,#fff 62%);box-shadow:0 5px 14px rgba(84,32,184,.13)}
+.askhero-main{display:flex;align-items:center;gap:12px;width:100%;text-align:right;color:#0b1736}
+.askhero-main .row-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.askhero-main strong{font-size:19px;line-height:1.25}
+.askhero-main .row-main span{font-size:14.5px;line-height:1.35;color:#4a5270}
+.askhero-btns{display:flex;gap:var(--space-2);margin-top:12px}
+.askhero-btn{flex:1 1 0;min-width:0;min-height:50px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 8px;border-radius:16px;border:2px solid #b56cff;background:#fff;color:#5420b8;font-size:16px;font-weight:700}
+.askhero-btn.voice{border-color:transparent;color:#fff;background:linear-gradient(145deg,#9a4df0,#5420b8);background-origin:border-box}
+.askhero-btn[hidden]{display:none}
+.askhero-btn:active{transform:scale(.97)}
+@media (min-width:900px){.askhero-card{display:flex;align-items:center;gap:var(--space-4)}.askhero-main{flex:1}.askhero-btns{margin:0;flex:0 0 380px}}
