@@ -15,6 +15,7 @@ import { formatMoney } from './currency.js';
 import { dateTimeText, replacedIds } from './invoice.js';
 import { closingLabel } from './closing.js';
 import { isLinkMovement } from './link.js';
+import { splitDrawers } from './cash.js';
 
 export const DRAWER = 'drawer';
 
@@ -199,7 +200,7 @@ function nextDayStart(iso) {
 /** هل هذا السند قائم وله أثر مالي مباشر؟ (سند المصروف أثره في جدول المصاريف) */
 export const liveVoucher = (v) => !v.deleted && v.status !== 'void' && !v.ref_table;
 
-/** حركات الدرج من السندات والشيكات: [{ at, delta, source }]. */
+/** حركات الدرج من السندات والشيكات: [{ at, delta, source, by }]. من صرف الشيك لا يُحفظ معه: نقده في صندوق صاحب المحل. */
 export function drawerExtraFlows({ vouchers = [], cheques = [] }, chart) {
   const out = [];
   for (const v of vouchers) {
@@ -207,16 +208,16 @@ export function drawerExtraFlows({ vouchers = [], cheques = [] }, chart) {
     if (v.type === 'journal') {
       // قيد يدوي على حساب الدرج: مدينه نقد دخل، ودائنه نقد خرج
       const delta = (Array.isArray(v.lines) ? v.lines : []).reduce((a, l) => a + (l.account === DRAWER ? (l.debit || 0) - (l.credit || 0) : 0), 0);
-      if (delta) out.push({ at: v.created_at, delta, source: 'journal' });
+      if (delta) out.push({ at: v.created_at, delta, source: 'journal', by: v.created_by });
       continue;
     }
     const from = chart.money(v.account, null);
     const to = v.type === 'transfer' ? chart.money(v.to_account, null) : null;
-    if (v.type === 'receipt' && from === DRAWER) out.push({ at: v.created_at, delta: v.amount, source: 'voucher' });
-    if (v.type === 'payment' && from === DRAWER) out.push({ at: v.created_at, delta: -v.amount, source: 'voucher' });
+    if (v.type === 'receipt' && from === DRAWER) out.push({ at: v.created_at, delta: v.amount, source: 'voucher', by: v.created_by });
+    if (v.type === 'payment' && from === DRAWER) out.push({ at: v.created_at, delta: -v.amount, source: 'voucher', by: v.created_by });
     if (v.type === 'transfer' && from !== to) {
-      if (from === DRAWER) out.push({ at: v.created_at, delta: -v.amount, source: 'transfer' });
-      if (to === DRAWER) out.push({ at: v.created_at, delta: v.amount, source: 'transfer' });
+      if (from === DRAWER) out.push({ at: v.created_at, delta: -v.amount, source: 'transfer', by: v.created_by });
+      if (to === DRAWER) out.push({ at: v.created_at, delta: v.amount, source: 'transfer', by: v.created_by });
     }
   }
   for (const c of cheques) {
@@ -226,11 +227,11 @@ export function drawerExtraFlows({ vouchers = [], cheques = [] }, chart) {
   return out;
 }
 
-/** مجموع ما دخل الدرج وخرج منه بالسندات والشيكات منذ since: { in, out }. */
-export function drawerExtras(data, chart, since) {
+/** مجموع ما دخل الدرج وخرج منه بالسندات والشيكات منذ since: { in, out }. mine(by, at): حركات درج واحد فقط. */
+export function drawerExtras(data, chart, since, mine = null) {
   let i = 0, o = 0;
   for (const f of drawerExtraFlows(data, chart)) {
-    if (f.at < since) continue;
+    if (f.at < since || (mine && !mine(f.by, f.at))) continue;
     if (f.delta > 0) i += f.delta; else o -= f.delta;
   }
   return { in: i, out: o };
@@ -297,7 +298,7 @@ function chequeMemo(c, entry, name, supplierSide = false) {
  *         boxes, stockValue (قيمة المخزون الآن بالتكلفة، أو null), now (ISO),
  *         closings: إقفالات السنة المالية من shopClosings() — [{ id, date, end }],
  *         backdated: Set معرّفات فواتير البيع التي أُدخلت بتاريخ قديم (سجل العمليات invoice_backdated)،
- *         customerNames / supplierNames: Map(id → اسم) لبيان القيد (اختياري) }
+ *         customerNames / supplierNames: Map(id → اسم) لبيان القيد (اختياري)، userNames(مفتاح الدرج) → اسم صاحبه }
  * يرجع القيود مرتبة بالتاريخ: [{ id, date, kind, memo, number, ref: { type, id } | null, lines: [{ account, debit, credit }] }]
  * كل قيد متوازن دائمًا: ما لا يجد مقابله (سجل لم يصل من جهاز آخر بعد) يذهب إلى «فروقات تحتاج مراجعة».
  */
@@ -305,7 +306,7 @@ export function buildJournal(data, chart) {
   const {
     invoices = [], payments = [], customerEntries = [], supplierEntries = [], movements = [], expenses = [],
     sessions = [], vouchers = [], cheques = [], boxes = [], stockValue = null, now = null, closings = [], backdated = new Set(),
-    customerNames = new Map(), supplierNames = new Map(),
+    customerNames = new Map(), supplierNames = new Map(), userNames = () => 'موظف',
   } = data;
   const cn = (id) => customerNames.get(id) || 'زبون';
   const sn = (id) => supplierNames.get(id) || 'تاجر';
@@ -554,23 +555,25 @@ export function buildJournal(data, chart) {
 
   // ----- الدرج: بداية اليوم، الإغلاق، ونهاية يوم بلا إغلاق -----
   const flows = [];
-  for (const p of payments) if (p.method_kind === 'cash' && !backdated.has(p.invoice_id)) flows.push({ at: p.created_at, delta: p.direction === 'in' ? p.amount : -p.amount });
-  for (const x of expenses) if (!x.deleted && x.method_id && chart.money(x.method_id) === DRAWER) flows.push({ at: x.created_at, delta: -x.amount });
+  for (const p of payments) if (p.method_kind === 'cash' && !backdated.has(p.invoice_id)) flows.push({ at: p.created_at, delta: p.direction === 'in' ? p.amount : -p.amount, by: p.created_by });
+  for (const x of expenses) if (!x.deleted && x.method_id && chart.money(x.method_id) === DRAWER) flows.push({ at: x.created_at, delta: -x.amount, by: x.created_by });
   flows.push(...drawerExtraFlows({ vouchers, cheques }, chart));
-  const sim = simulateDrawer({ flows, sessions, now });
-  sim.steps.forEach((s, i) => {
+  // صندوق لكل كاشير: كل درج يُحسب وحده بجلساته، ومجموعها حساب الدرج (domain/cash.js splitDrawers)
+  const steps = splitDrawers(flows, sessions).flatMap((d) => simulateDrawer({ ...d, now }).steps.map((s) => ({ ...s, who: d.key })));
+  steps.forEach((s, i) => {
+    const who = s.who ? ` — ${userNames(s.who)}` : '';
     const id = `drawer:${s.kind}:${s.session || s.at}:${i}`;
     if (s.kind === 'open') {
-      const e = entry(id, s.at, 'drawer', 'بداية اليوم: نقد في الدرج', { ref: { type: 'drawer' } });
+      const e = entry(id, s.at, 'drawer', `بداية اليوم: نقد في الدرج${who}`, { ref: { type: 'drawer' } });
       e.dr(DRAWER, s.opening - s.before).cr('owner', s.opening - s.before);
       e.done();
     } else if (s.kind === 'close') {
       const diff = s.counted - s.before;
-      const e = entry(id, s.at, 'drawer', diff === 0 ? 'إغلاق الصندوق: مطابق' : diff > 0 ? 'إغلاق الصندوق: زيادة' : 'إغلاق الصندوق: عجز', { ref: { type: 'drawer' } });
+      const e = entry(id, s.at, 'drawer', `إغلاق الصندوق: ${diff === 0 ? 'مطابق' : diff > 0 ? 'زيادة' : 'عجز'}${who}`, { ref: { type: 'drawer' } });
       e.cr(DRAWER, s.before).dr('owner', s.counted).cr('cash_diff', diff);
       e.done();
     } else {
-      const e = entry(id, s.at, 'drawer', 'نقد نهاية يوم بلا إغلاق للصندوق', { ref: { type: 'drawer' } });
+      const e = entry(id, s.at, 'drawer', `نقد نهاية يوم بلا إغلاق للصندوق${who}`, { ref: { type: 'drawer' } });
       e.cr(DRAWER, s.before).dr('owner', s.before);
       e.done();
     }

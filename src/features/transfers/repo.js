@@ -6,7 +6,7 @@ import { localDay } from '../../domain/offers.js';
 import { paymentReversals } from '../cash/reversals.js';
 
 export function createTransferRepo({ db, store, getSettings = () => ({}), getCurrency = () => 'ILS', today = () => localDay() }) {
-  const logs = () => db.audit_log.filter((a) => a.action === NOTICE || a.action === CONFIRM).toArray();
+  const logs = () => db.audit_log.where('action').anyOf(NOTICE, CONFIRM).toArray();
   const add = (w, action, paymentId, data) => w.append('audit_log', { user_id: w.ctx.userId ?? null, action, entity: 'payment', entity_id: paymentId, data });
 
   const repo = {

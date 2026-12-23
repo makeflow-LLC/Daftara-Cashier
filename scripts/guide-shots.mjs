@@ -81,6 +81,24 @@ const invoiceRead = async () => {
   setTimeout(() => sendToPurchase({ files: [], images: [], reading: { kind: 'invoice', problem: null, invoice: { supplier: 'مؤسسة النور للتوزيع', number: '4471', date: null, currency: 'ILS', discount: null, tax: null, total: 246, lines: [
     l('تونة 160 غم', 24, 'حبة', 5.5), l('شاي أسود 100 كيس', 6, 'علبة', 9.5), l('سكر أبيض 1 كيلو', 12, 'حبة', 4.75)] } } }), 700);
 };
+// موظفان لكل منهما صندوقه، وتعديلات بأسمائهم (آخر اللقطات: يبقى نظام الموظفين مفعّلًا بعدها)
+const teamOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeCustomLine } = await import('/src/domain/cart.js');
+  if (app.staff) return;
+  if (await app.cash.openSession()) await app.cash.close((await app.cash.summary()).expectedCash);
+  const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+  const m = (id, name) => ({ id, name, role: 'cashier', perms: ['sell'], pv: 2, pin: { salt: 'x', hash: 'x' }, active: true });
+  await app.updateShopSettings({ staff: { enabled: true, owner: { name: 'أبو محمد', pin: { salt: 'x', hash: 'x' } }, members: [m(a, 'سامي'), m(b, 'رامي')] }, cashierDrawers: true });
+  const cash = (await app.sales.paymentMethods()).find((x) => x.kind === 'cash');
+  const sell = (amount) => app.sales.checkout({ lines: [makeCustomLine({ name: 'بضاعة', amount, key: `t${amount}` })], payments: [{ kind: 'cash', method_id: cash.id, amount }] });
+  await app.setUser(a); await app.cash.open(10000); await sell(18500); await sell(7250);
+  await app.setUser(b); await app.cash.open(10000); const r = await sell(9400); await sell(12600); await app.sales.voidInvoice(r.invoice.id); await app.cash.close(22100);
+  const p = (await app.products.list())[0]; await app.products.save({ ...p, sell_price: p.sell_price + 100 });
+  await app.setUser(a);
+  const c = (await app.db.customers.toArray())[0]; await app.store.patch('customers', c.id, { credit_limit: 50000 });
+  await app.setUser('owner');
+};
 const proTools = async () => { const { app } = await import('/src/core/app.js'); await app.meta.set('acc:advanced', true); };
 const taxOn = async () => { const { app } = await import('/src/core/app.js'); await app.updateShopSettings({ tax: { enabled: true, rate: 1600, inclusive: true, number: '562481357' } }); };
 const directOn = async () => {
@@ -174,6 +192,8 @@ const SHOTS = [
   { name: 'order', path: '/orders', before: ordersOn, steps: [{ text: 'أم علي' }] },
   { name: 'closing-new', path: '/accounting/closing', before: closingData, steps: [{ text: 'أقفل سنة مالية' }] },
   { name: 'closing', path: '/accounting/closing', before: closingOn },
+  // نظام الموظفين يبقى مفعّلًا بعد هاتين
+  { name: 'drawers', path: '/cash', before: teamOn }, { name: 'trail', path: '/trail', before: teamOn },
   // أجهزة الكاشير: آخر الصور، لأن posDesk يحوّل الصفحة إلى برنامج ويندوز بأجهزة وهمية
   { name: 'devices', path: '/settings/devices', before: posDesk }, { name: 'printer', path: '/settings/printer', before: posDesk },
   { name: 'scanner', path: '/settings/scanner', before: posDesk, steps: [{ type: '6291003000010' }, { press: 'Enter' }] },

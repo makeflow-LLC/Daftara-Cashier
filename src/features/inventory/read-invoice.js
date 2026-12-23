@@ -45,7 +45,7 @@ export async function reviewInvoice({ reading, onAdd, onClose = null }) {
   let addSupplier = !supplier && !!inv.supplier;
   let discounted = false, busy = false, done = false;
   const fmt = (v) => (v === null ? '' : formatDecimal(v, minor, { trim: true, group: false }));
-  const top = h('div'), listEl = h('div', { class: 'ri-lines' }), foot = h('div', { class: 'sticky-save' });
+  const top = h('div'), listEl = h('div', { class: 'ri-lines' }), foot = h('div', { class: 'ri-foot' });
 
   const live = () => lines.filter((l) => l.state !== 'skip');
   const total = () => live().reduce((a, l) => a + (l.cost === null ? 0 : lineAmount(l.cost, l.qty)), 0);

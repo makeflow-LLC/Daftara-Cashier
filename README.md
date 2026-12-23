@@ -548,6 +548,28 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   empty (`cashier_shop_empty`: no account, sale, payment or paid plan, one member); `cashier_admin_data`
   adds `sales`, `products`, `replaced_by`. The panel lists those under «فارغة»; nothing is deleted.
 
+## Starter packs, transfer notices, reading pictures, edit log and drawers per cashier (1.47.0)
+
+- **Starter packs** — ready-made items by kind of shop (`src/domain/starter.js`): names, categories and units only,
+  never prices or barcodes. The owner picks items; one left without a price is asked for at its first sale.
+- **Transfers** — `/transfers` (`src/features/transfers/`): the notice's reference is checked against every earlier one
+  before the sale is accepted (accepting a reused one is written to `audit_log`), and a bank or wallet statement is
+  matched to the shop's transfers.
+- **Reading pictures** — a purchase invoice, a transfer notice or a statement, on paper or a phone screen, is read
+  through the `site/ai/` proxy and always shown for review before anything is saved. `scripts/ai-read-check.mjs` checks
+  it with the real model on invented pictures (CI job `ai-read`, does not block a release).
+- **Edit log** — `/trail`, owner only. `createStore({ trail })` compares every `put` with the stored row and appends one
+  `audit_log` row per changed record inside the same transaction, so a failed save leaves none. `src/domain/trail.js`
+  (pure) lists the watched tables and fields, folds more than 20 edits of one save into a `bulk_edit` row, never records
+  a PIN, its hash or any setting that is not in `SETTINGS`, and turns the log plus price history, movements, voids and
+  drawer closings into the lines shown.
+- **A drawer per cashier** — `shop.settings.cashierDrawers`, switched in `/settings/staff` only while no drawer is open.
+  A session's owner is `expected.user` (no new column); a shared session has none. `splitDrawers` / `drawerFinder`
+  (`src/domain/cash.js`) give each cash flow to the drawer of whoever recorded it (`created_by`), and both the cash screen
+  and the accounting books use them, so their totals agree (`tests/books-fuzz.test.mjs`). `app.can('drawer')` opens
+  `/cash`: with the `cash` permission all drawers and their total, otherwise one's own drawer, counted blind (no expected
+  amount, no difference). An older version treats a cashier's session as the shop's drawer: update every device first.
+
 ## Windows (desktop) and releases
 
 - `desktop/` — Electron wrapper (same `www`, flavor `desktop`): pages served from `app://cashier` (ES modules,

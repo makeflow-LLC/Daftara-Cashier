@@ -1,12 +1,12 @@
 // المصاريف على الجهاز: إضافة وتعديل وحذف (مع تراجع)، وقراءة مصاريف فترة. ودفع راتب موظف = مصروف ببند «رواتب».
 // المصروف المدفوع نقدًا يخرج من الدرج (features/cash/repo.js يطرحه من المتوقع).
 import { expenseProblem, expensesInRange, SALARY, ADVANCE, isPeriod } from '../../domain/expenses.js';
+import { openSessionId as sessionIdFor } from '../cash/session.js';
 
-export function createExpenseRepo({ db, store, clock }) {
+export function createExpenseRepo({ db, store, clock, getContext = () => ({}) }) {
   function invalid(message) { return Object.assign(new Error(message), { errors: { amount: message } }); }
   async function openSessionId() {
-    const s = (await db.cash_sessions.orderBy('opened_at').reverse().limit(5).toArray()).find((x) => !x.deleted && !x.closed_at);
-    return s ? s.id : null;
+    return sessionIdFor(db, getContext());
   }
 
   const repo = {

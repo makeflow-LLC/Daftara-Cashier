@@ -165,7 +165,24 @@ export function renderStaff(el) {
           icon('chevron', 20))))
           : emptyState('users', 'لا موظفين بعد', 'أضف أول موظف واختر ما يستطيعه.'),
         button('موظف جديد', { block: true, icon: 'plus', onclick: () => editMember(null) })),
+      h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الصندوق'),
+        h('div', { class: 'list' }, switchRow({
+          title: 'صندوق لكل موظف', sub: 'كل واحد يعدّ نقد بيعه ويغلق صندوقه وحده، فتعرف العجز ممن. الكاشير لا يرى كم المتوقع',
+          checked: !!app.shop?.settings?.cashierDrawers, onchange: setDrawers,
+        }))),
       button('أوقف نظام الموظفين', { kind: 'text', block: true, onclick: disable }));
+  }
+
+  /** لا يُبدَّل نظام الصناديق وفيها صندوق مفتوح: نقده يضيع بين النظامين. */
+  async function setDrawers(on) {
+    if (await app.cash.anyOpen()) {
+      feedback.error(); paint();
+      toast(on ? 'أغلق الصندوق المفتوح أولًا ثم شغّل صندوق كل موظف' : 'أغلق صناديق الموظفين المفتوحة أولًا', { kind: 'error', ms: 5000 });
+      return;
+    }
+    await app.updateShopSettings({ cashierDrawers: on });
+    feedback.ok(); paint();
+    toast(on ? 'لكل موظف صندوقه الآن — تجدها كلها في «الصندوق»' : 'رجع الصندوق واحدًا للمحل', { kind: 'ok', ms: 4000 });
   }
 
   function enable() {
@@ -272,8 +289,9 @@ export function renderStaff(el) {
     setTimeout(() => { if (!m) name.focus(); }, 150);
   }
 
-  function disable() {
+  async function disable() {
     const st = app.shop.settings.staff;
+    if (app.shop.settings.cashierDrawers && await app.cash.anyOpen()) { feedback.error(); toast('أغلق صناديق الموظفين المفتوحة أولًا', { kind: 'error', ms: 5000 }); return; }
     const pad = pinPad({
       title: 'رمز صاحب المحل', sub: 'لإيقاف نظام الموظفين',
       onDone: async (pin) => {

@@ -1908,3 +1908,11 @@ select.input{appearance:auto;min-height:48px}
 .ri-sum{font-weight:700;min-width:72px;text-align:left;padding-bottom:11px}
 .ri-total{display:flex;justify-content:space-between;font-weight:700;margin-bottom:8px}
 .tr-stats~.btn{margin-bottom:var(--space-3)}
+.blind-name{font-size:1.6rem}
+.trail-row{align-items:flex-start}
+.trail-row .row-title{white-space:normal}
+.trail-row .row-sub{display:block;white-space:normal;overflow-wrap:anywhere}
+.trail-who{color:var(--color-muted);font-weight:600}
+.page>.input[type=search]{margin-bottom:var(--space-3)}
+/* داخل النافذة نفسها لا على عرض الصفحة: يبقى في مكانه على شاشة الحاسوب */
+.ri-foot{position:sticky;bottom:calc(-1*(var(--space-4) + var(--sab)));z-index:2;margin:0 calc(-1*var(--space-4));padding:var(--space-2) var(--space-4) calc(var(--space-2) + var(--sab));background:var(--color-bg);box-shadow:0 -1px 0 var(--color-divider),0 24px 0 var(--color-bg)}

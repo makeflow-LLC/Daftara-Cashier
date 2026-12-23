@@ -4,12 +4,14 @@ import { sum } from '../../domain/money.js';
 import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
+import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 export function createCustomerRepo({ db, store, getContext = () => ({}), transfers = null }) {
   function invalid(errors) { return Object.assign(new Error('invalid'), { errors }); }
 
   async function openSession() {
-    return (await db.cash_sessions.orderBy('opened_at').reverse().limit(5).toArray()).find((x) => !x.deleted && !x.closed_at) || null;
+    const id = await sessionIdFor(db, getContext());
+    return id ? { id } : null;
   }
   /** رقم سند القبض التالي من عدّاد هذا الجهاز (A-V0001) — داخل نفس معاملة الحفظ. */
   async function nextReceiptNumber() {

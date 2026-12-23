@@ -10,11 +10,13 @@ import { cancelledIds, isVoidEntry } from '../../domain/ledger.js';
 import { customCategories, expenseProblem, categoryName } from '../../domain/expenses.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { stockCost } from '../../domain/stock.js';
-import { openSessions } from '../../domain/cash.js';
+import { openSessions, OWNER_DRAWER } from '../../domain/cash.js';
+import { staffName } from '../../domain/staff.js';
 import { costCenters, centerProblem, centerReport } from '../../domain/centers.js';
 import { shopClosings, closingProblem, closingFigures, closingDrift, dayEnd } from '../../domain/closing.js';
 import { localDay } from '../../domain/offers.js';
 import { uuid } from '../../core/ids.js';
+import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 /**
  * getSettings: إعدادات المحل الحالية. saveSettings(patch): يحفظها (دمج سطحي).
@@ -32,8 +34,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
     return { seq, number: formatInvoiceNumber(/^[A-Z]{1,3}$/.test(prefix || '') ? prefix : 'A', type, seq) };
   }
   async function openSessionId() {
-    const s = (await db.cash_sessions.orderBy('opened_at').reverse().limit(5).toArray()).find((x) => !x.deleted && !x.closed_at);
-    return s ? s.id : null;
+    return sessionIdFor(db, getContext());
   }
   async function stockNow() {
     if (!inventory) return null;
@@ -58,12 +59,12 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       const [invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, chart, stock, cs, ss, old] = await Promise.all([
         db.invoices.toArray(), db.payments.toArray(), db.customer_entries.toArray(), db.supplier_entries.toArray(), db.movements.toArray(),
         db.expenses.toArray(), db.cash_sessions.toArray(), db.vouchers.toArray(), db.cheques.toArray(), repo.chart(), stockNow(),
-        db.customers.toArray(), db.suppliers.toArray(), db.audit_log.filter((a) => a.action === 'invoice_backdated').toArray(),
+        db.customers.toArray(), db.suppliers.toArray(), db.audit_log.where('action').equals('invoice_backdated').toArray(),
       ]);
       const now = clock(); // ساعة التطبيق (لا تسبقها سجلاته أبدًا)
       const entries = buildJournal({
         invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques,
-        boxes: repo.boxes(), stockValue: stock, now, closings: shopClosings(getSettings()), backdated: new Set(old.map((a) => a.entity_id)), customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
+        userNames: (key) => staffName(getSettings().staff, key === OWNER_DRAWER ? null : key), boxes: repo.boxes(), stockValue: stock, now, closings: shopClosings(getSettings()), backdated: new Set(old.map((a) => a.entity_id)), customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
       }, chart);
       cache = { entries, chart, at: now };
       return cache;

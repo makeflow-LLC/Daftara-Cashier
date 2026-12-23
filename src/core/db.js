@@ -52,5 +52,7 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(6).stores({ quotes: 'id, status, valid_until', installment_plans: 'id, customer_id, status' });
   // نقاط الولاء
   db.version(7).stores({ loyalty_entries: 'id, customer_id, invoice_id' });
+  // 8: سجل العمليات يُقرأ بالإجراء وبالسجل المعني (كبر مع سجل التعديلات)
+  db.version(8).stores({ audit_log: 'id, created_at, action, entity_id' });
   return db;
 }

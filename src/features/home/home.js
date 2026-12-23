@@ -126,7 +126,9 @@ export function renderHome(el) {
     // مجموع ما لك عند الزبائن: لصاحب المحل ومن أعطاه صلاحية «يرى مجموع الديون»
     const debts = app.can('see_debts') ? await app.customers.totals() : null;
     const owed = app.can('purchases') ? await app.inventory.supplierTotals() : null;
-    const drawer = await app.cash.summary();
+    // صندوق لكل موظف: من له الصندوق يرى مجموع الأدراج، والبائع يفتح صندوقه دون أن يرى المتوقع
+    const blind = !!app.ctx.drawer && !app.can('cash');
+    const drawer = blind ? null : await app.cash.overview();
     const showProfit = app.can('see_profit');
     fill(kpis,
       h('button', { class: 'hero-main', type: 'button', onclick: () => navigate('/reports') },
@@ -137,7 +139,7 @@ export function renderHome(el) {
         h('button', { class: 'hero-pill', type: 'button', onclick: () => navigate('/reports') }, h('span', { class: 'hero-mini-label' }, 'التقارير'), icon('chart', 22))),
     );
     fill(stats,
-      h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/cash') }, h('div', { class: 'stat-label' }, icon('cash', 18), 'النقد في الدرج'), h('div', { class: 'stat-value' }, money(drawer.expectedCash))),
+      h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/cash') }, h('div', { class: 'stat-label' }, icon('cash', 18), blind ? 'صندوقي' : drawer.drawers.length > 1 ? 'النقد في الأدراج' : 'النقد في الدرج'), h('div', { class: 'stat-value' }, blind ? 'عُدّه وأغلقه' : money(drawer.total))),
       debts ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/customers') }, h('div', { class: 'stat-label' }, icon('users', 18), 'لك عند الزبائن'), h('div', { class: 'stat-value' }, secretMoney(debts.total))) : null,
       // ما عليك للتجار: ظاهر دائمًا في الرئيسية بجانب ما لك (كان مدفونًا في «المزيد»)
       owed ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/suppliers') }, h('div', { class: 'stat-label' }, icon('truck', 18), 'عليك للتجار'), h('div', { class: 'stat-value' }, money(owed.total))) : null,

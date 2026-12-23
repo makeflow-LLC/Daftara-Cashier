@@ -12,11 +12,11 @@ export const SIDE = [
   { path: '/inventory', icon: 'truck', label: 'المخزون', match: ['/inventory'], perm: 'purchases' },
   { path: '/ask', icon: 'bulb', label: 'اسأل دفترة', match: ['/ask'], perm: 'reports' },
   { path: '/reports', icon: 'chart', label: 'التقارير', match: ['/reports'], perm: 'reports' },
-  { path: '/cash', icon: 'cash', label: 'الصندوق', match: ['/cash'], perm: 'cash' },
+  { path: '/cash', icon: 'cash', label: 'الصندوق', match: ['/cash'], perm: 'drawer' },
   { path: '/transfers', icon: 'swap', label: 'التحويلات', match: ['/transfers'], perm: 'cash' },
   { path: '/expenses', icon: 'coins', label: 'المصاريف', match: ['/expenses', '/payroll'], perm: 'cash' },
   { path: '/accounting', icon: 'scale', label: 'المحاسبة', match: ['/accounting'], perm: 'cash', feature: 'accounting' },
-  { path: '/more', icon: 'more', label: 'المزيد', match: ['/more', '/settings', '/account', '/subscribe', '/chat', '/wallet', '/raff'] },
+  { path: '/more', icon: 'more', label: 'المزيد', match: ['/more', '/trail', '/settings', '/account', '/subscribe', '/chat', '/wallet', '/raff'] },
   { path: '/help', icon: 'help', label: 'المساعدة', match: ['/help'] },
 ];
 

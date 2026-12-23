@@ -1,5 +1,6 @@
 // «اسأل دفترة»: يحسب الإجابة من بيانات المحل على الجهاز، حسب صلاحيات من يسأل.
 // الفهم في domain/ask.js. الإجابة: { text, rows?: [{ title, sub, end }], route?, routeLabel? }.
+import { drawerName } from '../cash/names.js';
 import { understand, findByName, countOf, EXAMPLES } from '../../domain/ask.js';
 import { buildReport, periodRange } from '../../domain/reports.js';
 import { formatMoney } from '../../domain/currency.js';
@@ -148,6 +149,11 @@ export async function answer(question, now = new Date()) {
 
     case 'cash': {
       if (!app.can('cash')) return NO('الصندوق');
+      if (app.ctx.drawer) {
+        const all = await app.cash.overview();
+        const rows = all.drawers.filter((d) => d.session || d.expectedCash).map((d) => ({ title: drawerName(d.key), end: m(d.expectedCash), route: `/cash?who=${d.key}` }));
+        return { text: `المتوقع في كل الأدراج الآن: ${m(all.total)}.`, rows, route: '/cash', routeLabel: 'الصناديق' };
+      }
       const s = await app.cash.summary();
       return { text: `المتوقع في الدرج الآن: ${m(s.expectedCash)}.`, route: '/cash', routeLabel: 'الصندوق' };
     }

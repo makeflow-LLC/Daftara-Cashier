@@ -1,4 +1,5 @@
 // سجلّ الوحدات: كل وحدة تضيف شاشاتها هنا. وحدة جديدة = مجلد جديد + سطر هنا، دون لمس الوحدات الأخرى.
+import { renderTrail } from './trail/trail.js';
 import { renderHome } from './home/home.js';
 import { renderSale } from './sale/sale.js';
 import { renderReturns } from './sale/returns.js';
@@ -60,7 +61,7 @@ import {
   renderPayments, renderSync, renderAppearance, renderAbout,
 } from './settings/settings.js';
 
-// perm: صلاحية الموظف المطلوبة لفتح الشاشة (domain/staff.js)، و 'owner' لصاحب المحل وحده.
+// perm: صلاحية الموظف المطلوبة لفتح الشاشة (domain/staff.js)، و 'owner' لصاحب المحل وحده، و 'drawer' لمن له الصندوق أو له صندوقه الخاص (app.can).
 // write: true = شاشة كتابة (بيع، شراء، تعديل أصناف): في وضع القراءة فقط تُحوَّل إلى «الاشتراك».
 export const MODULES = [
   { id: 'home', routes: [{ path: '/', tab: 'home', render: renderHome }] },
@@ -159,7 +160,9 @@ export const MODULES = [
     { path: '/transfers', perm: 'cash', tab: 'settings', chrome: false, render: renderTransfers },
     { path: '/transfers/match', perm: 'cash', tab: 'settings', chrome: false, render: renderMatch },
   ] },
-  { id: 'cash', routes: [{ path: '/cash', perm: 'cash', tab: 'settings', chrome: false, render: renderCash }] },
+  { id: 'cash', routes: [{ path: '/cash', perm: 'drawer', tab: 'settings', chrome: false, render: renderCash }] },
+  // سجل التعديلات: من غيّر ماذا ومتى (صاحب المحل وحده)
+  { id: 'trail', routes: [{ path: '/trail', perm: 'owner', tab: 'settings', chrome: false, render: renderTrail }] },
   { id: 'invoices', routes: [{ path: '/invoices', tab: 'settings', chrome: false, render: renderInvoices }] },
   {
     id: 'inventory',
