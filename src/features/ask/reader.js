@@ -8,11 +8,12 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { pickImage, readableImage } from '../../core/media.js';
 import { parseReading } from '../../domain/reading.js';
-import { readImages, readState, errorText } from './agent.js';
+import { app } from '../../core/app.js';
+import { readImages, readState, errorText, spentToday } from './agent.js';
 
 const NAMES = { invoice: 'فاتورة', notice: 'إشعار تحويل', statement: 'كشف حساب', other: 'شيء آخر' };
 export const READ_OFF = {
-  off: 'المساعد الذكي متوقف — شغّله من «اسأل دفترة» لتُقرأ الصور، أو اكتب البيانات بيدك',
+  off: 'المساعد الذكي متوقف — شغّله من «محاسبك الافتراضي» لتُقرأ الصور، أو اكتب البيانات بيدك',
   offline: 'قراءة الصورة تحتاج الإنترنت — اكتب البيانات بيدك الآن',
 };
 
@@ -51,7 +52,7 @@ export const readingLine = (text = 'أقرأ الصورة… لحظات') => h('
  */
 export function openPhotoReader({ want, title, hint, first = null, onRead, onClose = null }) {
   let files = first ? [first] : [];
-  let busy = false, done = false;
+  let busy = false, done = false, spent = false;
   const body = h('div', { class: 'photo-reader' });
   const urls = [];
   const sheet = openSheet((close) => {
@@ -68,6 +69,8 @@ export function openPhotoReader({ want, title, hint, first = null, onRead, onClo
     function paint() {
       urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
       fill(body,
+        // قبل أن يصوّر، لا بعده
+        spent && !busy ? h('p', { class: 'notice-note' }, `انتهت أسئلة المساعد المجانية لليوم، وقراءة الصورة سؤال منها. ترجع غدًا${app.license?.hasBilling ? '' : '، أو فعّل المساعد من «الاشتراك»'}.`) : null,
         files.length ? h('div', { class: 'photo-pages' }, ...files.map((f, i) => { const u = URL.createObjectURL(f); urls.push(u);
           return h('div', { class: 'photo-page' }, h('img', { src: u, alt: `صفحة ${i + 1}` }),
             busy ? null : h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': `أزل صفحة ${i + 1}`, onclick: () => { files = files.filter((_, j) => j !== i); paint(); } }, icon('x', 16))); })) : null,
@@ -79,6 +82,7 @@ export function openPhotoReader({ want, title, hint, first = null, onRead, onClo
         h('p', { class: 'muted small' }, 'تُرسل الصورة عبر الإنترنت إلى المساعد الذكي ليقرأها، وتُحسب سؤالًا واحدًا من أسئلة اليوم. لا يُحفظ شيء قبل أن تراجعه.'));
     }
     paint();
+    spentToday().then((v) => { if (v) { spent = true; paint(); } });
     if (first) go();
     return body;
   }, { title, onClose: () => { urls.forEach((u) => URL.revokeObjectURL(u)); if (onClose && !done) onClose(); } });

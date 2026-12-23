@@ -17,6 +17,7 @@ import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { productThumb } from './thumb.js';
 import { productMenu } from './menu.js';
+import { shootInvoice } from '../inventory/read-invoice.js';
 import { onLongPress } from '../../ui/longpress.js';
 
 const PAGE = 50;
@@ -87,6 +88,7 @@ export function renderProducts(el) {
       fill(body, emptyState('box', 'لا أصناف بعد', 'اختر نوع بضاعتك فتدخل أصنافها جاهزة بأسمائها. أصنافك في ملف Excel؟ ارفعه فتدخل كلها مرة واحدة. أو «إضافة سريعة بالمسح»: امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
         h('div', { class: 'empty-actions' },
           app.can('products') ? button('أصناف جاهزة', { icon: 'sparkles', onclick: () => navigate('/products/starter') }) : null,
+          app.can('products') && app.can('purchases') ? button('صوّر فاتورة تاجر فتدخل أصنافها', { kind: 'outline', icon: 'camera', onclick: () => shootInvoice() }) : null,
           app.can('products') ? button('ارفع ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/tools/import') }) : null,
           !app.staff || app.user?.owner ? button('انقل أصنافك من الأصيل الذهبي', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/migrate?kind=items') }) : null)));
       return;

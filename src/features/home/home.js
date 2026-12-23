@@ -14,7 +14,8 @@ import { backupBanner } from '../tools/export.js';
 import { userChip } from '../staff/staff.js';
 import { dailyReportBanner } from '../reports/daily.js';
 import { notifyBanner } from '../reports/notify.js';
-import { askBar } from '../ask/ask.js';
+import { askBar, canAsk } from '../ask/ask.js';
+import { shootInvoice } from '../inventory/read-invoice.js';
 import { updateBanner } from '../settings/update.js';
 import { raffBanner } from '../raff/raff.js';
 import { localDay } from '../../domain/offers.js';
@@ -46,7 +47,7 @@ export function renderHome(el) {
       kpis),
     h('div', { class: 'page home-page' },
       // المساعد أول ما يُرى تحت الأرقام: زر «تكلّم» يفتح الميكروفون مباشرة
-      askBar(),
+      canAsk() ? askBar() : null,
       updateBox,
       installBanner(),
       updateBox,
@@ -64,6 +65,9 @@ export function renderHome(el) {
         app.can('purchases') ? quick('box', 'المخزون', () => navigate('/inventory')) : null,
         quick('users', 'الديون: لك وعليك', () => navigate('/customers')),
       ),
+      // فاتورة التاجر بالكاميرا بدل كتابة أصنافها واحدًا واحدًا
+      app.can('purchases') ? h('button', { class: 'wallet-btn', type: 'button', onclick: () => shootInvoice() },
+        icon('camera', 26), h('span', { class: 'row-main' }, h('strong', null, 'صوّر فاتورة التاجر'), h('span', null, 'تُقرأ أصنافها وكمياتها وأسعارها، تراجعها ثم تدخل المخزون')), icon('chevron', 20)) : null,
       // استلام أي مبلغ من أي مشترٍ بالمحفظة (غير مرتبط بزبون). بلا رقم محفظة: الشاشة تقود إلى الإعدادات
       app.can('sell') ? h('button', { class: 'wallet-btn', type: 'button', onclick: () => navigate('/wallet') },
         icon('wallet', 26), h('span', { class: 'row-main' }, h('strong', null, 'استلام بالمحفظة (QR)'), h('span', null, 'جوال باي وبال باي: الزبون يمسح الرمز ويحوّل')), icon('chevron', 20)) : null,

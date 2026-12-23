@@ -12,6 +12,7 @@ import { topicForPath } from '../../domain/guide.js';
 import { SIDE, sideItemFor } from '../../domain/nav.js';
 import { app } from '../../core/app.js';
 import { openHelpSheet } from '../help/sheet.js';
+import { mountBubble } from '../ask/bubble.js';
 import { handleGlobalScan } from './scan.js';
 
 const TABS = [
@@ -84,4 +85,5 @@ export function mountShell(root) {
     ...SIDE.slice(0, 9).map((_, i) => ({ key: `Alt+${i + 1}`, label: i === 0 ? 'Alt + رقم: التنقل بين أقسام القائمة' : null, run: () => { if (isWide() && visible[i]) navigate(visible[i].path); } })),
   ]);
   setDefaultScanHandler(handleGlobalScan);
+  mountBubble(root); // «محاسبك الافتراضي» في كل صفحة
 }

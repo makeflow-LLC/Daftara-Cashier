@@ -7,6 +7,7 @@ import { feedback, configureFeedback } from '../../ui/feedback.js';
 import { FEATURES, SHOP_TYPES, missingWallets } from '../../domain/features.js';
 import { CURRENCIES, PRESET_CURRENCIES, MAX_SHOP_CURRENCIES, parseRate, shopCurrencies, cleanCurrency, customCode, rateText } from '../../domain/currency.js';
 import { shopWallets } from '../../domain/wallet.js';
+import { COACH_NAME } from '../../domain/coach.js';
 import { formatDecimal, normalizeDigits, parseDecimal } from '../../domain/money.js';
 import { transferSettings } from '../transfers/transfers.js';
 import { app } from '../../core/app.js';
@@ -408,6 +409,11 @@ export function renderAppearance(el) {
         switchRow({ title: 'أخفِ الأسماء عند اختيار زبون', sub: 'لا يظهر اسم حتى تكتب حرفين منه. الديون لا تظهر هناك في كل الأحوال.', checked: prefs.hideNames !== false, onchange: (v) => { prefs.hideNames = v; savePrefs(prefs); feedback.ok(); } }),
         switchRow({ title: 'أخفِ الديون في صفحة الزبائن', sub: 'نجوم مكان ديون الزبائن حتى تضغط العين أعلى الصفحة.', checked: prefs.hideDebts === true, onchange: (v) => { prefs.hideDebts = v; savePrefs(prefs); feedback.ok(); } }),
       )),
+      // وجه المساعد في كل صفحة، والفقاعة التي تخرج منه (features/ask/bubble.js)
+      section(COACH_NAME, h('div', { class: 'list' },
+        switchRow({ title: 'أظهره في كل صفحة', sub: 'زر صغير عائم تسأله منه دون أن تترك صفحتك. اسحبه إلى المكان الذي يناسبك.', checked: prefs.bubble !== false, onchange: (v) => { prefs.bubble = v; savePrefs(prefs); bus.emit('coach'); } }),
+        switchRow({ title: 'يقترح عليّ أحيانًا', sub: 'اقتراح قصير يناسب الصفحة، مرات قليلة في اليوم. لا يظهر وأنت تبيع أو تكتب، ولا بعد أن تنتهي أسئلة اليوم.', checked: prefs.hints !== false, onchange: (v) => { prefs.hints = v; savePrefs(prefs); bus.emit('coach'); } }),
+      )),
       section('عند المسح', h('div', { class: 'list' },
         switchRow({ title: 'صوت', checked: prefs.sound, onchange: (v) => { prefs.sound = v; savePrefs(prefs); configureFeedback({ sound: v }); feedback.ok(); } }),
         switchRow({ title: 'اهتزاز', checked: prefs.vibrate, onchange: (v) => { prefs.vibrate = v; savePrefs(prefs); configureFeedback({ vibrate: v }); feedback.ok(); } }),
@@ -447,7 +453,7 @@ export function readPrefs() {
   const base = { theme: 'auto', sound: true, vibrate: true, hideNames: true, hideDebts: isDesktop() };
   try { return { ...base, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return base; }
 }
-function savePrefs(p) {
+export function savePrefs(p) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* وضع خاص */ }
 }
 /** التطبيق فاتح دائمًا (لا وضع ليلي). */

@@ -308,7 +308,7 @@ export async function startInlineScanner({ box, onCode, onStatus = () => {} }) {
   let overlay = null;
 
   function handle(raw) {
-    if (stopped || paused) return;
+    if (stopped || paused || document.body.classList.contains('chat-open')) return; // المحادثة مفتوحة فوق الصفحة: لا نضيف من خلفها
     const code = normalizeBarcode(raw);
     if (!code) return;
     const now = Date.now();

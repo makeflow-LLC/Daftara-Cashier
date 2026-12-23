@@ -43,7 +43,9 @@ export async function renderPurchase(el, params) {
   const search = input({ type: 'search', placeholder: 'ابحث بالاسم أو اكتب الباركود', enterkeyhint: 'search', autocomplete: 'off' });
   const results = h('div', { class: 'search-results', hidden: true });
   const supEl = h('div');
-  const readBox = h('div', { class: 'read-box' }, button('اقرأ الفاتورة من صورة', { kind: 'outline', icon: 'sparkles', block: true, onclick: () => readFromPhoto() }));
+  // فاتورة كاملة بصورة بدل صنف صنف. بعد أول سطر تصغر حتى لا تزاحم القائمة
+  const readBox = h('button', { class: 'read-box', type: 'button', onclick: () => readFromPhoto() }, h('span', { class: 'read-ic' }, icon('camera', 26)),
+    h('span', { class: 'row-main' }, h('strong', null, 'صوّر الفاتورة'), h('span', null, 'تُقرأ أصنافها كلها مرة واحدة: ورقة أو صورة من الجوال')), icon('chevron', 20));
   const listEl = h('div', { class: 'cart' });
   const totalEl = h('div', { class: 'paybar-total' });
   const saveBtn = h('button', { class: 'btn btn-primary btn-lg paybtn', type: 'button', onclick: finish }, icon('check', 22), h('span', null, 'حفظ'), kbd('F10'));
@@ -68,6 +70,7 @@ export async function renderPurchase(el, params) {
       : emptyState('truck', 'امسح البضاعة التي وصلت', 'لكل صنف: الكمية وتكلفة الشراء. المخزون يزيد تلقائيًا.'));
     fill(totalEl, h('div', { class: 'pt-main' }, money(purchaseTotal(draft.lines), base)), h('div', { class: 'pt-sub' }, `${draft.lines.length} صنف`));
     saveBtn.disabled = !draft.lines.length;
+    readBox.classList.toggle('small', !!draft.lines.length);
     photoBtn.classList.toggle('on', !!photo);
   }
 
@@ -269,7 +272,7 @@ export async function renderPurchase(el, params) {
   if (params.supplier) { const s = await app.inventory.supplier(params.supplier); if (s) draft.supplier = { id: s.id, name: s.name }; }
   products = await app.products.list();
   paint();
-  const ready = takeWaiting(); // فاتورة قُرئت في «اسأل دفترة»
+  const ready = takeWaiting(); // فاتورة قُرئت في محادثة المساعد
   if (ready || params.photo) readFromPhoto(ready); else if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();
   const offKeys = listenKeyScanner(onCode);
   const offShortcuts = pageShortcuts([{ key: 'F10', label: 'احفظ الشراء', run: () => { if (!saveBtn.disabled) finish(); } }]);
