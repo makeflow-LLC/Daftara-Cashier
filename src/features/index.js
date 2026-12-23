@@ -5,6 +5,7 @@ import { renderReturns } from './sale/returns.js';
 import { renderProducts } from './products/products.js';
 import { renderProductForm } from './products/form.js';
 import { renderRapidAdd } from './products/rapid.js';
+import { renderStarter } from './products/starter.js';
 import { renderCategories } from './products/categories.js';
 import { renderCustomers, renderCustomer } from './customers/customers.js';
 import { renderRemind } from './customers/remind.js';
@@ -74,6 +75,7 @@ export const MODULES = [
       { path: '/products', tab: 'products', render: renderProducts },
       { path: '/products/edit', perm: 'products', write: true, tab: 'products', chrome: false, render: renderProductForm },
       { path: '/products/rapid', perm: 'products', write: true, tab: 'products', chrome: false, render: renderRapidAdd },
+      { path: '/products/starter', perm: 'products', write: true, tab: 'products', chrome: false, render: renderStarter },
       { path: '/offers', perm: 'products', tab: 'settings', chrome: false, render: renderOffers },
       { path: '/settings/categories', perm: 'products', tab: 'settings', chrome: false, render: renderCategories },
     ],

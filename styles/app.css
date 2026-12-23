@@ -528,7 +528,7 @@ html.scanning-inline .sale{background:transparent}
 .product-actions{display:grid;grid-template-columns:1.4fr 1fr;gap:var(--space-2);margin:var(--space-3) 0}
 .product-actions .btn{padding:0 var(--space-2);font-size:15px}
 .product-actions .btn + .btn{margin-top:0}
-.product-actions .btn:nth-child(3){grid-column:1 / -1}
+.product-actions .btn:nth-child(n+3){grid-column:1 / -1}
 .chips-scroll{flex-wrap:nowrap;overflow-x:auto;margin:0 calc(-1 * var(--space-4)) var(--space-2);padding:2px var(--space-4) 6px;scrollbar-width:none}
 .chips-scroll::-webkit-scrollbar{display:none}
 .chips-scroll .chip{flex:none}
@@ -1826,3 +1826,30 @@ select.input{appearance:auto;min-height:48px}
 .live-weight[hidden]{display:none}
 .lw-val{flex:1;font-size:20px;font-weight:700}
 .scale-live{font-size:34px;font-weight:700;color:var(--brand-700);min-height:44px}
+
+/* ---------- أصناف جاهزة ---------- */
+.st-packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:var(--space-3) 0 var(--space-4)}
+.st-pack{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px 12px;border-radius:var(--radius-md);border:2px solid var(--frame);background:#fff;font-weight:700;font-size:16px;text-align:right}
+.st-pack.on{border-color:var(--brand);background:var(--brand-100);color:var(--brand-700)}
+.st-check{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--neutral-400);display:flex;align-items:center;justify-content:center;color:transparent}
+.st-pack.on .st-check{background:var(--brand);border-color:var(--brand);color:#fff}
+.st-group{margin-bottom:var(--space-3);border:2px solid var(--frame);border-radius:var(--radius-lg);background:#fff;overflow:hidden}
+.st-group summary{display:flex;align-items:center;gap:10px;min-height:54px;padding:8px var(--space-3);cursor:pointer;list-style:none;font-size:17px}
+.st-group summary::-webkit-details-marker{display:none}
+.st-group summary strong{flex:1}
+.st-group summary .num{color:var(--color-muted);font-weight:700}
+.st-group summary .ic{transition:transform .2s;transform:rotate(-90deg)}
+.st-group[open] summary .ic{transform:rotate(90deg)}
+.st-tools{padding:0 var(--space-3) 8px}
+.st-line{display:flex;align-items:center;gap:8px;min-height:54px;padding:4px var(--space-3);border-top:1.5px solid var(--color-hairline)}
+.st-line.off .st-name{color:var(--color-muted);text-decoration:line-through}
+.st-line.have{color:var(--color-muted)}
+.st-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer}
+.st-pick input{flex:none;width:24px;height:24px;accent-color:var(--brand)}
+.st-box{flex:none;width:24px;display:flex;justify-content:center;color:var(--brand)}
+.st-name{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.st-price{flex:none;width:92px;min-height:44px;padding:6px 10px;text-align:center}
+.st-price.bad{border-color:var(--danger)}
+.st-unit{flex:none;min-width:58px}
+.st-foot{position:sticky;bottom:0;margin:var(--space-3) calc(-1 * var(--space-4)) 0;padding:var(--space-3) var(--space-4) calc(var(--space-2) + var(--sab));background:var(--color-bg);border-top:1.5px solid var(--color-divider)}
+.st-foot p{margin:8px 0 0}

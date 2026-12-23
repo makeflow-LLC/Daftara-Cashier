@@ -124,6 +124,7 @@ export const PRODUCT_FILTERS = [
   { id: 'out', label: 'نفد', test: (p, level) => level === 'out' },
   { id: 'nobarcode', label: 'بلا باركود', test: (p) => !p.barcode },
   { id: 'quick', label: 'أزرار البيع', test: (p) => !!p.is_quick },
+  { id: 'noprice', label: 'بلا سعر', test: (p) => !(p.sell_price > 0) },
   { id: 'nocost', label: 'بلا تكلفة', test: (p) => !(p.cost_price > 0) },
 ];
 

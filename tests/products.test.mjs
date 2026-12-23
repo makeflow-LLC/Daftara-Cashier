@@ -90,7 +90,7 @@ test('list filters: category, stock level, no barcode — with counts', () => {
   const levelOf = (p) => (p.qty <= 0 ? 'out' : p.qty <= 5 ? 'low' : null);
   const all = filterProducts(items, { levelOf });
   assert.equal(all.rows.length, 3);
-  assert.deepEqual(all.counts, { low: 1, out: 1, nobarcode: 2, quick: 1, nocost: 1 });
+  assert.deepEqual(all.counts, { low: 1, out: 1, nobarcode: 2, quick: 1, noprice: 3, nocost: 1 });
   assert.deepEqual(filterProducts(items, { filter: 'nobarcode', levelOf }).rows.map((p) => p.id), [2, 3]);
   const x = filterProducts(items, { category: 'x', filter: 'out', levelOf });
   assert.deepEqual(x.rows.map((p) => p.id), [1]);

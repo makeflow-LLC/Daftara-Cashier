@@ -279,7 +279,8 @@ export function stockAlerts(products, { now = Date.now(), expiry = true } = {}) 
   for (const p of products) {
     if (p.deleted) continue;
     const lvl = stockLevel(p.qty, thresholdOf(p));
-    if (lvl === 'out') out.push(p); else if (lvl === 'low') low.push(p);
+    // صنف لم تدخل منه بضاعة ولم يُبَع قط (من الأصناف الجاهزة مثلًا) لم «ينفد»: لا ينبَّه عنه
+    if (lvl === 'out') { if (p.tracked !== false) out.push(p); } else if (lvl === 'low') low.push(p);
     if (expiry && p.expiry_date && p.qty > 0 && p.expiry_date <= soon) expiring.push(p);
     if (p.qty > 0 && p.created_at < deadBefore && (!p.last_sale_at || p.last_sale_at < deadBefore)) dead.push(p);
   }

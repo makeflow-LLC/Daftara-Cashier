@@ -95,7 +95,7 @@ export function renderHome(el) {
     if (await app.meta.get('guideDismissed')) { fill(guide); return; }
     const [products, sales, customers] = await Promise.all([app.db.products.count(), app.db.invoices.where('type').equals('sale').count(), app.db.customers.count()]);
     const steps = [
-      { done: products > 0, title: 'أضف أصنافك', sub: 'امسح الباركود واكتب الاسم والسعر', go: '/products/rapid' },
+      { done: products > 0, title: 'أضف أصنافك', sub: 'اختر من الأصناف الجاهزة، أو امسح الباركود', go: '/products' },
       { done: sales > 0, title: 'بِع أول فاتورة', sub: 'من الزر الأخضر «بيع»', go: '/sale' },
       { done: customers > 0, title: 'أضف زبائنك', sub: 'أو انقلهم من تطبيق دفترة', go: '/customers' },
     ];
@@ -110,6 +110,10 @@ export function renderHome(el) {
         h('span', { class: 'guide-dot' }, st.done ? icon('check', 18) : h('span', { class: 'num' }, String(i + 1))),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, st.title), h('span', { class: 'row-sub' }, st.sub)),
         st.done ? null : icon('chevron', 20))),
+      !products && app.can('products') ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/products/starter') },
+        h('span', { class: 'guide-dot' }, icon('sparkles', 18)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أصناف جاهزة'), h('span', { class: 'row-sub' }, 'فواكه، خضار، بقالة، سوبرماركت، عطارة… بضغطة')),
+        icon('chevron', 20)) : null,
       // صاحب محل قادم من برنامج آخر: لا يكتب أصنافه وديونه من جديد
       !app.staff || app.user?.owner ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/tools/migrate') },
         h('span', { class: 'guide-dot' }, icon('swap', 18)),

@@ -44,6 +44,12 @@ const posDesk = async () => {
   await devices.save('scale', { on: true, path: 'COM3', baud: 9600 });
   await devices.save('labels', { target: { kind: 'win', name: 'XP-365B' }, size: '40x30' });
 };
+// صنف جاهز بلا سعر: أول بيع يسأل عن سعره
+const starterOne = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.sales.saveCurrent({ lines: [], discount: null });
+  await app.products.addStarter([{ key: 'موز', name: 'موز', unit: 'kg', category: 'فواكه', quick: true }]);
+};
 const proTools = async () => { const { app } = await import('/src/core/app.js'); await app.meta.set('acc:advanced', true); };
 const taxOn = async () => { const { app } = await import('/src/core/app.js'); await app.updateShopSettings({ tax: { enabled: true, rate: 1600, inclusive: true, number: '562481357' } }); };
 const directOn = async () => {
@@ -104,7 +110,9 @@ const SHOTS = [
   { name: 'sale-receipt', path: '/sale', before: cart, steps: [{ click: '.paybar .btn-primary' }, { click: '.sheet .pay-method' }] },
   { name: 'returns', path: '/sale/returns' }, { name: 'invoices', path: '/invoices' }, { name: 'wallets', path: '/settings/wallets' },
   { name: 'offers', path: '/offers' }, { name: 'products', path: '/products' }, { name: 'product-form', path: '/products/edit?id={product}' },
-  { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' }, { name: 'migrate', path: '/tools/migrate' },
+  { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' },
+  { name: 'starter', path: '/products/starter', steps: [{ text: 'محل خضار وفواكه' }, { scroll: '.st-group' }] }, { name: 'starter-price', path: '/sale', before: starterOne, steps: [{ text: 'موز' }] },
+  { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
   { name: 'customers', path: '/customers' }, { name: 'customers-import', path: '/customers/import' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
@@ -189,6 +197,7 @@ try {
     for (const step of s.steps || []) {
       if (step.click) await page.locator(step.click).first().click();
       if (step.text) await page.getByText(step.text, { exact: !!step.exact }).first().click();
+      if (step.scroll) await page.locator(step.scroll).first().evaluate((n) => n.scrollIntoView({ block: 'start' }));
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
       await idle(step.wait || 450);

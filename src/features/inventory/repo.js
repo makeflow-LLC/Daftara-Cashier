@@ -384,7 +384,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     async productsWithStock() {
       const [products, stock] = await Promise.all([db.products.toArray(), db.stock.toArray()]);
       const st = new Map(stock.map((s) => [s.product_id, s]));
-      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
+      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, tracked: st.has(p.id), ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
     },
     /** المباع من كل صنف منذ تاريخ (بالوحدة الأساسية وبالألف، بعد طرح المرتجع): Map(product_id → qty) */
     async soldSince(fromIso) {
