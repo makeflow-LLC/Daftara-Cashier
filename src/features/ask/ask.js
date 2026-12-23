@@ -63,10 +63,13 @@ export function openAssistant(opts = {}) {
   return sheet;
 }
 
-/** زر المساعد بجانب خانة البحث في الرئيسية: «تكلّم» يفتح المحادثة والميكروفون يسمع مباشرة، وبلا ميكروفون يفتحها للكتابة. */
-export function talkButton() {
-  const label = h('span', null, 'اسأل');
-  const b = h('button', { class: 'omni-ask', type: 'button', 'aria-label': `اسأل ${COACH_NAME}`, title: COACH_NAME, onclick: () => openAssistant({ talk: true }) }, coachFace(34), label);
-  canListen().then((yes) => { if (yes) { label.textContent = 'تكلّم'; b.setAttribute('aria-label', `تكلّم مع ${COACH_NAME}`); } });
-  return b;
+/** بطاقة المحاسب في الرئيسية: من هو، وماذا يفعل، وزران واضحان: كتابة أو صوت (الصوت يظهر إن كان الجهاز يسمع). */
+export function askCard() {
+  const voice = h('button', { class: 'askhero-btn voice', type: 'button', hidden: true, onclick: () => openAssistant({ talk: true }) }, icon('mic', 22), 'اسأله بصوتك');
+  canListen().then((yes) => { voice.hidden = !yes; });
+  return h('section', { class: 'askhero-card', 'aria-label': COACH_NAME },
+    h('button', { class: 'askhero-main', type: 'button', onclick: () => openAssistant() }, coachFace(58, 'on-brand'),
+      h('span', { class: 'row-main' }, h('strong', null, COACH_NAME), h('span', null, 'يجيبك عن مبيعاتك وديونك وبضاعتك، ويسجّل عنك'))),
+    h('div', { class: 'askhero-btns' },
+      h('button', { class: 'askhero-btn', type: 'button', onclick: () => openAssistant() }, icon('edit', 20), 'اكتب سؤالك'), voice));
 }

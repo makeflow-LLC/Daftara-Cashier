@@ -36,7 +36,7 @@ export function salesPulse(invoices, now = new Date()) {
  */
 export function pulseLine(pulse, todayTotal, now = new Date()) {
   if (!pulse || todayTotal <= 0) return null;
-  if (pulse.active >= 5 && todayTotal > pulse.best) return { text: 'أعلى يوم بيع منذ شهر 🎉', tone: 'best' };
+  if (pulse.active >= 5 && todayTotal > pulse.best) return { text: 'أعلى يوم بيع منذ شهر', tone: 'best' };
   if (pulse.base <= 0) return null;
   const pct = Math.round((todayTotal / pulse.base - 1) * 100), name = DAY_NAMES[now.getDay()];
   if (Math.abs(pct) < 3) return { text: `مثل ${name} الماضي لهذا الوقت`, tone: 'up' };
@@ -44,13 +44,8 @@ export function pulseLine(pulse, todayTotal, now = new Date()) {
   return { text: `${pct > 0 ? 'أعلى' : 'أقل'} ${Math.abs(pct)}% من ${name} الماضي لهذا الوقت`, tone: pct > 0 ? 'up' : 'down' };
 }
 
-/** ما يُقال بعد البيع: { text, party }. count: فواتير البيع اليوم ومعها هذه. party: احتفال صغير عند الأرقام المستديرة. */
-export function saleCheer(count) {
-  if (!(count > 0)) return { text: 'بالبركة', party: false };
-  if (count === 1) return { text: 'أول بيعة اليوم — استفتاح مبارك', party: false };
-  if ([10, 25, 50, 75, 100, 150, 200, 300, 400, 500].includes(count)) return { text: `الفاتورة ${count} اليوم 🎉`, party: true };
-  return { text: `الفاتورة ${count} اليوم`, party: false };
-}
+/** السطر الثاني في «تم البيع»: ترتيب الفاتورة اليوم. count: فواتير البيع اليوم ومعها هذه. */
+export const saleNote = (count) => (count > 0 ? (count === 1 ? 'أول فاتورة اليوم' : `الفاتورة ${count} اليوم`) : 'حُفظت الفاتورة');
 
 /** أوراق النقد التي قد يعطيها الزبون لمبلغ total (بأصغر وحدة): ما يكفي ويزيد، من الأقرب. أربعة على الأكثر. minor: خانات العملة. */
 const BILLS = { ILS: [10, 20, 50, 100, 200], USD: [5, 10, 20, 50, 100], EUR: [5, 10, 20, 50, 100], JOD: [1, 5, 10, 20, 50], EGP: [10, 20, 50, 100, 200] };

@@ -36,7 +36,7 @@ import { readPrefs } from '../settings/settings.js';
 import { wholesaleOf, repriceLines, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
 import { creditGate } from '../customers/limit.js';
 import { todaySummary } from '../../core/queries.js';
-import { saleCheer } from '../../domain/pulse.js';
+import { saleNote } from '../../domain/pulse.js';
 import { saveQuoteSheet, showQuoteCard } from '../quotes/quotes.js';
 import { redeemPlan, maxRedeem, pointsValue, pointsText } from '../../domain/loyalty.js';
 
@@ -892,11 +892,11 @@ export function renderSale(el, params = {}) {
       }
       cart = empty();
       changed();
-      feedback.win();
+      feedback.ok();
       const today = await todaySummary(app.db).catch(() => null);
       const total = r.invoice.total;
       done(r, { won: {
-        change: changeOf(total, payments), cheer: saleCheer(today ? today.invoiceCount : 0),
+        change: changeOf(total, payments), note: saleNote(today ? today.invoiceCount : 0),
         // كله نقدًا بعملة المحل وبلا عربون ولا تبديل: يسأل «كم أعطاك؟»، والباقي يظهر أيضًا على شاشة الزبون
         cash: !exchanged && !deposit && payments.every((p) => p.kind === 'cash' && (!p.currency || p.currency === base)) ? total : 0,
         onGiven: (paid, change) => customerDisplay.show({ kind: 'done', total, paid, change }),

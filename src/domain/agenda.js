@@ -125,7 +125,7 @@ export function notificationPlan({ now, today, daily, notify, agendaOn, shopName
     }
     if (daily && daily.enabled && isTime(daily.time)) {
       const at = atTime(day, daily.time);
-      if (at > now) out.push({ id: ID_DAILY + i, at, title: 'ملخص اليوم جاهز 📊', body: `${shopName ? `${shopName}: ` : ''}المبيعات والربح مقارنة بأمس، وما ينتظرك غدًا`, route: `/reports/daily?day=${day}` });
+      if (at > now) out.push({ id: ID_DAILY + i, at, title: 'ملخص اليوم جاهز', body: `${shopName ? `${shopName}: ` : ''}المبيعات والربح مقارنة بأمس، وما ينتظرك غدًا`, route: `/reports/daily?day=${day}` });
     }
   }
   return out.sort((a, b) => a.at - b.at);

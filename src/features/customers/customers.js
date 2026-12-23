@@ -74,12 +74,12 @@ export function renderCustomers(el) {
       credit ? { label: 'استيراد الزبائن من ملف Excel', sub: 'كل الزبائن وديونهم مرة واحدة', icon: 'clipboard', onclick: () => navigate('/customers/import') } : null,
     ];
     const see = app.can('see_debts') ? [
-      { label: 'ذكّر الزبائن', sub: 'واتساب لكل من عليه دين', icon: 'chat', onclick: () => navigate('/customers/remind') },
-      { label: 'أعمار الديون', sub: 'من تأخر ومنذ متى', icon: 'chart', onclick: () => navigate('/customers/aging') },
+      { label: 'ذكّر الزبائن', tone: 'teal', sub: 'واتساب لكل من عليه دين', icon: 'chat', onclick: () => navigate('/customers/remind') },
+      { label: 'أعمار الديون', tone: 'amber', sub: 'من تأخر ومنذ متى', icon: 'chart', onclick: () => navigate('/customers/aging') },
       app.feature('installments') ? { label: 'التقسيط', icon: 'calendar', onclick: () => navigate('/installments') } : null,
     ] : [];
     // محل بلا زبائن: النقل والاستيراد ظاهران. بعدها: الإضافة والتذكير، والباقي في «المزيد»
-    fill(tools, all.length ? actionRow([add, ...see, ...bring], { title: 'المزيد للديون', lead: see.length ? 2 : 1 }) : actionRow([add, ...bring], { all: true }));
+    fill(tools, all.length ? actionRow([add, ...see, ...bring], { title: 'المزيد للديون', lead: see.length ? 3 : 1 }) : actionRow([add, ...bring], { all: true }));
   };
 
   el.append(
@@ -123,7 +123,7 @@ export function renderCustomers(el) {
       }));
       return;
     }
-    fill(body, items.length ? h('div', { class: 'list' }, ...items.slice(0, 200).map((c) => h('button', {
+    fill(body, items.length ? h('div', { class: 'list soft-list' }, ...items.slice(0, 200).map((c) => h('button', {
       class: 'row row-tap', type: 'button', onclick: () => navigate(`/customers/view?id=${c.id}`),
     }, h('span', { class: `avatar ${!hidden && c.balance > 0 ? 'owed' : ''}` }, c.name.trim().charAt(0)),
       h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name, hidden ? null : custTags(c)), c.phone ? h('span', { class: 'row-sub num' }, c.phone) : null),

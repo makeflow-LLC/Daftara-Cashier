@@ -15,7 +15,7 @@ import { backupBanner } from '../tools/export.js';
 import { userChip } from '../staff/staff.js';
 import { dailyReportBanner } from '../reports/daily.js';
 import { notifyBanner } from '../reports/notify.js';
-import { talkButton, canAsk } from '../ask/ask.js';
+import { askCard, canAsk } from '../ask/ask.js';
 import { searchPill } from '../search/search.js';
 import { actionCtx, runAction } from '../actions.js';
 import { readPrefs } from '../settings/settings.js';
@@ -37,7 +37,8 @@ export function renderHome(el) {
   const stats = h('div', { class: 'stats' });
   const goalBox = h('div');
   const today = new Date();
-  const dateText = today.toLocaleDateString('ar-PS-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+  // ca-gregory: بعض الأجهزة تعرض التاريخ العربي هجريًا إن لم يُطلب الميلادي صراحة
+  const dateText = today.toLocaleDateString('ar-PS-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   const guide = h('div');
   const dailyBox = h('div', null, dailyReportBanner());
@@ -55,18 +56,19 @@ export function renderHome(el) {
   }, icon(a.icon, 26), h('span', null, a.label))));
   paintPins();
 
-  const talk = canAsk() ? talkButton() : null;
-  // «تكلّم» ظاهر على الشاشة: لا داعي للوجه العائم نفسه فوق الاختصارات (على الجوال)
+  const talk = canAsk() ? askCard() : null;
+  // بطاقة المحاسب ظاهرة على الشاشة: لا داعي للوجه العائم نفسه فوق الاختصارات (على الجوال)
   const near = talk && typeof IntersectionObserver === 'function' ? new IntersectionObserver((list) => document.body.classList.toggle('talk-near', list[list.length - 1].isIntersecting)) : null;
 
   el.append(
-    h('div', { class: 'home-top' },
+    h('div', { class: 'home-top' }, h('div', { class: 'home-waves', 'aria-hidden': 'true' }, h('i'), h('i')),
       h('div', { class: 'home-head' },
-        h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, `${greet} 👋`), h('h1', null, app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
+        h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, greet), h('h1', null, app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
         h('div', { class: 'home-badges' }, userChip(), syncBadge(), helpButton({ dark: true, compact: true }))),
       kpis),
     h('div', { class: 'page home-page' },
-      h('div', { class: 'omni' }, searchPill(), talk),
+      h('div', { class: 'omni' }, searchPill()),
+      talk,
       // لا يُؤخَّر: توقف الاشتراك، ورسالة أو تعميم من أهل المحل، وطلب جديد من المتجر
       urgent ? licenseBanner() : null,
       chatBox,

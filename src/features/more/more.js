@@ -15,6 +15,8 @@ import { COACH_NAME } from '../../domain/coach.js';
 export function renderMore(el) {
   const can = (p) => app.can(p);
   const tile = (ic, label, tone, onclick, show = true) => !show ? null : h('button', { class: `hub-tile hub-${tone}`, type: 'button', onclick }, h('span', { class: 'hub-ic' }, icon(ic, 28)), h('span', { class: 'hub-label' }, label));
+  // قسم بعنوانه، ويختفي العنوان إن لم يبقَ تحته شيء لصلاحيات هذا المستخدم
+  const group = (title, ...tiles) => (tiles.some(Boolean) ? [h('h2', { class: 'section-title' }, title), h('div', { class: 'hub' }, ...tiles)] : []);
   const isOwner = !app.staff || !!app.user?.owner;
   // المحادثة: شارة بعدد الرسائل والتعميمات غير المقروءة
   const chatTile = tile('chat', 'المحادثة والتعميمات', 'pink', () => navigate('/chat'));
@@ -38,31 +40,33 @@ export function renderMore(el) {
   el.append(header('المزيد', { actions: [syncBadge()] }), h('div', { class: 'page' },
     searchPill('ابحث عن أي قسم أو اسم أو فاتورة'),
     shopCard,
-    h('h2', { class: 'section-title' }, 'إدارة المحل'),
-    h('div', { class: 'hub' },
+    ...group('البيع',
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
       tile('bulb', COACH_NAME, 'violet', go('/ask'), can('reports')),
       tile('receipt', 'الفواتير', 'blue', go('/invoices')),
+      tile('star', 'نقاط الولاء', 'amber', go('/loyalty'), app.feature('loyalty') && can('reports')),
+      tile('star', 'العروض', 'green', go('/offers'), can('products')),
+      tile('undo', 'مرتجع وتبديل', 'amber', go('/sale/returns'), can('returns')),
       ordersTile,
       quotesTile,
-      plansTile,
-      tile('star', 'نقاط الولاء', 'amber', go('/loyalty'), app.feature('loyalty') && can('reports')),
+      plansTile),
+    ...group('المال',
       tile('cash', can('cash') ? 'الصندوق' : 'صندوقي', 'amber', go('/cash'), can('drawer')),
       tile('swap', 'التحويلات والمطابقة', 'teal', go('/transfers'), can('cash')),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
-      tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),
       tile('scale', 'المحاسبة والشيكات', 'green', go('/accounting'), can('cash') && app.feature('accounting')),
+      tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner)),
+    ...group('البضاعة',
       tile('box', 'المخزون', 'violet', go('/inventory'), can('purchases')),
       tile('camera', 'صوّر فاتورة التاجر', 'green', () => shootInvoice(), can('purchases')),
       tile('truck', 'ديون التجار', 'teal', go('/suppliers'), can('purchases')),
       tile('warehouse', 'المخازن والنقل', 'blue', go('/inventory/warehouses'), can('purchases')),
-      tile('undo', 'مرتجع وتبديل', 'amber', go('/sale/returns'), can('returns')),
-      tile('star', 'العروض', 'green', go('/offers'), can('products')),
-      raffTile,
+      tile('tag', 'أدوات', 'pink', go('/tools'), can('products'))),
+    ...group('المحل والتواصل',
       tile('store', 'كتالوج واتساب', 'teal', go('/settings/catalog'), can('settings')),
-      tile('tag', 'أدوات', 'pink', go('/tools'), can('products')),
       tile('lock', 'الموظفون والصلاحيات', 'blue', go('/settings/staff'), isOwner),
       tile('clipboard', 'سجل التعديلات', 'pink', go('/trail'), isOwner),
+      raffTile,
       chatTile),
     h('h2', { class: 'section-title' }, 'التطبيق'),
     h('div', { class: 'hub' },

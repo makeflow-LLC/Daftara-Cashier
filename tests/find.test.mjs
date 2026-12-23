@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ACTIONS, allowedAction, pinnedActions, PIN_MAX } from '../src/domain/actions.js';
 import { findAll, findPeople, findActions, pushRecent, RECENT_MAX } from '../src/domain/find.js';
-import { salesPulse, pulseLine, saleCheer, billsFor } from '../src/domain/pulse.js';
+import { salesPulse, pulseLine, saleNote, billsFor } from '../src/domain/pulse.js';
 import { scaledPx, TEXT_SIZES } from '../src/ui/textsize.js';
 
 const all = { can: () => true, feature: () => true, owner: true };
@@ -93,11 +93,10 @@ test('نبض المبيعات: المقارنة حتى الساعة نفسها،
   assert.equal(pulseLine({ ...p, active: 6 }, 100001, now).tone, 'best');
 });
 
-test('كلمة بعد البيع: الأولى تُبارَك، والاحتفال عند الأرقام المستديرة فقط', () => {
-  assert.match(saleCheer(1).text, /أول بيعة/);
-  assert.equal(saleCheer(10).party, true);
-  assert.equal(saleCheer(11).party, false);
-  assert.equal(saleCheer(0).party, false);
+test('سطر «تم البيع»: رقم الفاتورة اليوم بلا رموز احتفال', () => {
+  assert.equal(saleNote(1), 'أول فاتورة اليوم');
+  assert.equal(saleNote(10), 'الفاتورة 10 اليوم');
+  assert.equal(saleNote(0), 'حُفظت الفاتورة');
 });
 
 test('حجم الخط: العادي لا يغيّر شيئًا، والصغير يكبر كاملًا، والأرقام الضخمة قليلًا', () => {

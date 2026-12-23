@@ -36,16 +36,19 @@ export function renderProducts(el) {
   const filters = h('div', { class: 'chips chips-scroll prod-filter' });
   const levelOf = (p) => stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
   const count = h('div', { class: 'list-count muted small' });
-  const list = h('div', { class: 'list' });
+  const list = h('div', { class: 'list soft-list' });
+  // لون واحد لكل تصنيف: العين تميّز المجموعة قبل قراءة الاسم
+  const TONES = ['green', 'blue', 'violet', 'amber', 'teal', 'pink'];
+  const toneOf = (p) => { const i = cats.findIndex((c) => c.id === p.category_id); return i < 0 ? 'gray' : TONES[i % TONES.length]; };
   const sentinel = h('div', { class: 'sentinel' });
   const body = h('div');
   const tools = h('div');
   const go = (p) => () => navigate(p);
   const paintTools = () => fill(tools, app.can('products') ? actionRow([
     { label: 'صنف جديد', icon: 'plus', onclick: go('/products/edit') },
-    { label: 'أضف بالمسح', icon: 'scan', onclick: go('/products/rapid') },
-    { label: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، عطارة…', icon: 'sparkles', onclick: go('/products/starter') },
-    app.can('purchases') ? { label: 'صوّر فاتورة تاجر', sub: 'تدخل أصنافها وكمياتها وأسعارها', icon: 'camera', onclick: () => shootInvoice() } : null,
+    { label: 'أضف بالمسح', tone: 'blue', icon: 'scan', onclick: go('/products/rapid') },
+    app.can('purchases') ? { label: 'صوّر فاتورة', sub: 'تدخل أصنافها وكمياتها وأسعارها', icon: 'camera', onclick: () => shootInvoice(), tone: 'violet' } : null,
+    { label: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، عطارة…', icon: 'sparkles', onclick: go('/products/starter'), tone: 'amber' },
     { label: 'استيراد أصناف من ملف Excel', sub: 'كل أصنافك مرة واحدة', icon: 'clipboard', onclick: go('/tools/import') },
     { label: 'تحديث الأسعار', sub: 'ارفع أو خفّض مجموعة أصناف معًا', icon: 'tag', onclick: go('/tools/prices') },
     { label: 'ملصقات الباركود', icon: 'printer', onclick: go('/tools/labels') },
@@ -83,7 +86,7 @@ export function renderProducts(el) {
   function paintFilters(counts) {
     const shownF = PRODUCT_FILTERS.filter((f) => counts[f.id] > 0 || f.id === flt);
     filters.hidden = !shownF.length;
-    fill(filters, ...shownF.map((f) => h('button', { class: `chip ${flt === f.id ? 'on' : ''}`, type: 'button', onclick: () => { flt = flt === f.id ? '' : f.id; apply(); } }, f.label, num(String(counts[f.id])))));
+    fill(filters, ...shownF.map((f) => h('button', { class: `chip flt-${f.id} ${flt === f.id ? 'on' : ''}`, type: 'button', onclick: () => { flt = flt === f.id ? '' : f.id; apply(); } }, f.label, num(String(counts[f.id])))));
   }
 
   function apply() {
@@ -142,7 +145,7 @@ export function renderProducts(el) {
     const u = unit(p.unit);
     const lvl = stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
     // ضغطة تفتح بطاقة الصنف، وضغط مطوّل يفتح قائمته: تعديل، تغيير السعر، حذف
-    return onLongPress(h('button', { class: 'row row-tap product-row', type: 'button', onclick: () => navigate(`/products/edit?id=${p.id}`) },
+    return onLongPress(h('button', { class: `row row-tap product-row q-${toneOf(p)}`, type: 'button', onclick: () => navigate(`/products/edit?id=${p.id}`) },
       productThumb(p, 48),
       h('span', { class: 'row-main' },
         h('span', { class: 'row-title' }, p.name),
