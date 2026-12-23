@@ -6,6 +6,7 @@ PKG=com.makeflow.daftara.cashier
 on_exit() {
   adb exec-out screencap -p > screenshot.png || true
   echo "--- on screen:"; grep -o 'text="[^"]*"' ui.xml 2>/dev/null | sort -u | head -40 || true
+  echo "--- tab bar and screen edges:"; grep -oE '<node [^>]*(text|content-desc)="المزيد"[^>]*>' ui.xml 2>/dev/null | grep -oE 'bounds="[^"]*"' || true
   echo "--- logcat:"; adb logcat -d | grep -iE "Capacitor|chromium|FATAL|AndroidRuntime" | tail -n 60 || true
 }
 trap on_exit EXIT
@@ -17,10 +18,10 @@ dump() {
 
 # يضغط على أول عنصر نصّه (أو وصفه) يحتوي $1، كما يراه UiAutomator داخل الـ WebView
 tap() {
-  local covered=
+  local covered= scrolled=
   for try in $(seq 1 15); do
     dump
-    xy=$(python3 - "$1" <<'PY'
+    xy=$(python3 - "$1" "$scrolled" <<'PY'
 import re, sys
 xml = open('ui.xml', encoding='utf-8', errors='ignore').read()
 want = sys.argv[1]
@@ -39,6 +40,8 @@ for node in re.findall(r'<node [^>]*>', xml):
     if 'المزيد' in labels and y1 > 1700: bar = min(bar or y1, y1 - 20)
     if want in labels: exact.append(hit)
     elif any(want in l for l in labels): partial.append(hit)
+# بعد تمرير الصفحة لا يعود الشريط الثابت في مكانه في شجرة WebView القديم، فلا نعرف أعلاه منها: نعدّ أسفل الشاشة كله تحته
+if sys.argv[2]: bar = min(bar or 1900, 1900)
 for x, y in exact[:1] or partial[:1]:
     print(x, y, 'covered' if bar and y >= bar and want not in tabs else '')
 PY
@@ -49,7 +52,7 @@ PY
     sleep 2
     # لم يظهر بعد بضع محاولات: لعله أسفل الشاشة، نمرّر قليلًا
     # ثم ننتظر توقف التمرير: موضع العنصر أثناء الحركة قديم فتقع الضغطة على غيره
-    [ "$try" -ge 4 ] && { adb shell input swipe 540 1400 540 900 300; sleep 2; }
+    [ "$try" -ge 4 ] && { adb shell input swipe 540 1400 540 900 300; scrolled=1; sleep 2; }
   done
   echo "::error::'$1' not found on screen"; return 1
 }
