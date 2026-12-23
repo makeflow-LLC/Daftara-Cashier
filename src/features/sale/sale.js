@@ -35,6 +35,8 @@ import { printer } from '../../core/printer.js';
 import { readPrefs } from '../settings/settings.js';
 import { wholesaleOf, repriceLines, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
 import { creditGate } from '../customers/limit.js';
+import { todaySummary } from '../../core/queries.js';
+import { saleCheer } from '../../domain/pulse.js';
 import { saveQuoteSheet, showQuoteCard } from '../quotes/quotes.js';
 import { redeemPlan, maxRedeem, pointsValue, pointsText } from '../../domain/loyalty.js';
 
@@ -818,10 +820,11 @@ export function renderSale(el, params = {}) {
 
   /** شاشة الزبون بعد الدفع: المجموع وما دفعه والباقي له. */
   function showPaid(total, payments) {
-    const paid = payments.filter((p) => p.kind !== 'credit').reduce((a, p) => a + p.amount, 0);
     paidShown = true;
-    customerDisplay.show({ kind: 'done', total, paid, change: Math.max(0, paid - total) });
+    customerDisplay.show({ kind: 'done', total, paid: paidOf(payments), change: changeOf(total, payments) });
   }
+  const paidOf = (payments) => payments.filter((p) => p.kind !== 'credit').reduce((a, p) => a + p.amount, 0);
+  const changeOf = (total, payments) => Math.max(0, paidOf(payments) - total);
 
   // ---------- الدفع ----------
   async function pay() {
@@ -889,8 +892,15 @@ export function renderSale(el, params = {}) {
       }
       cart = empty();
       changed();
-      feedback.ok();
-      done(r);
+      feedback.win();
+      const today = await todaySummary(app.db).catch(() => null);
+      const total = r.invoice.total;
+      done(r, { won: {
+        change: changeOf(total, payments), cheer: saleCheer(today ? today.invoiceCount : 0),
+        // كله نقدًا بعملة المحل وبلا عربون ولا تبديل: يسأل «كم أعطاك؟»، والباقي يظهر أيضًا على شاشة الزبون
+        cash: !exchanged && !deposit && payments.every((p) => p.kind === 'cash' && (!p.currency || p.currency === base)) ? total : 0,
+        onGiven: (paid, change) => customerDisplay.show({ kind: 'done', total, paid, change }),
+      } });
     };
     const onClose = () => { if (scanner) scanner.resume(); if (cart.lines.length) paint(); };
     // فاتورة آجلة كلها وزبونها لم يتغير: لا أسئلة دفع — الفرق ينزل أو يزيد على حسابه مباشرة
@@ -1059,6 +1069,8 @@ export function renderSale(el, params = {}) {
     await loadProducts();
     // قادم من مسح القارئ في شاشة أخرى («بِعه الآن»): الصنف يدخل السلة مباشرة
     if (params.scan) { history.replaceState(null, '', '#/sale'); onCode(params.scan); }
+    // قادم من البحث الشامل («بِعه»): الصنف يدخل السلة مباشرة
+    if (params.add) { history.replaceState(null, '', '#/sale'); const p = products.find((x) => x.id === params.add); if (p) addProduct(p); }
     if (params.manual) { history.replaceState(null, '', '#/sale'); openManualSheet(); }
   }, 0);
   // الحاسوب: قارئ باركود USB بدل الكاميرا، والمؤشر في البحث جاهز للكتابة

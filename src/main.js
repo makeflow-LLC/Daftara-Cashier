@@ -6,6 +6,7 @@ import { mountShell } from './features/shell/shell.js';
 import { renderSetup } from './features/setup/setup.js';
 import { readPrefs, applyTheme } from './features/settings/settings.js';
 import { configureFeedback } from './ui/feedback.js';
+import { applyTextSize } from './ui/textsize.js';
 import { closeTopSheet, closeAllSheets, toast } from './ui/overlay.js';
 import { closeScanner } from './ui/scanner.js';
 import { startPwa } from './core/pwa.js';
@@ -22,6 +23,7 @@ async function start() {
   startPwa(); // نسخة الويب: تعمل بلا إنترنت وتُثبَّت على الشاشة الرئيسية
   const prefs = readPrefs();
   applyTheme(prefs.theme);
+  applyTextSize(prefs.text);
   configureFeedback({ sound: prefs.sound, vibrate: prefs.vibrate });
 
   await app.boot();

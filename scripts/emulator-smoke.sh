@@ -84,6 +84,12 @@ expect() {
   echo "::error::'$1' not on screen"; return 1
 }
 
+# كـ expect لما قد يكون أسفل الشاشة: شجرة الواجهة لا تذكر إلا الظاهر، فنمرّر قليلًا حتى يظهر
+expect_down() {
+  for _ in $(seq 1 10); do dump; grep -q "$1" ui.xml && { echo "OK: $1"; return 0; }; adb shell input swipe 540 1400 540 1000 300; sleep 2; done
+  echo "::error::'$1' not on screen"; return 1
+}
+
 hide_kb() {
   sleep 1
   if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
@@ -125,7 +131,7 @@ expect 'مبيعات اليوم'
 # 4) إضافة سريعة بالمسح (بالكتابة اليدوية: المحاكي بلا باركود حقيقي أمام الكاميرا)
 tap 'الأصناف'
 expect 'لا أصناف بعد'
-tap 'إضافة سريعة بالمسح'
+tap 'أضف بالمسح'
 expect 'إضافة سريعة'
 sleep 3
 tap_edit
@@ -185,7 +191,7 @@ dump; grep -q '20.00' ui.xml && echo "OK: debt recorded" || { echo "::error::deb
 adb shell input keyevent 4
 sleep 2
 tap 'الرئيسية'
-expect 'لك عند الزبائن'
+expect_down 'لك عند الزبائن'
 
 # 6ب) ديون التجار: من بطاقة الرئيسية ← أول تاجر ← دين جديد عليه ← يظهر في كشفه
 tap 'عليك للتجار'
@@ -206,7 +212,7 @@ expect 'حدّد موعد الدفع'
 adb shell input keyevent 4
 sleep 2
 tap 'الرئيسية'
-expect 'عليك للتجار'
+expect_down 'عليك للتجار'
 
 # 7) المخزون: الصفحة تفتح على «كل الأصناف» (من أضاف بضاعة يجدها)، ثم التنبيهات (Milk بيع منه 1 بلا رصيد ← نفد)
 tap 'المخزون'
@@ -218,7 +224,7 @@ adb shell input keyevent 4
 sleep 2
 
 # 8) إغلاق الصندوق: بيع نقدي 25.00 ← المتوقع 25.00 ← نعدّ 25 ← مطابق
-tap 'النقد في الدرج'
+tap 'في الدرج'
 expect 'يجب أن يكون في الدرج الآن'
 tap 'أغلق الصندوق'
 sleep 2

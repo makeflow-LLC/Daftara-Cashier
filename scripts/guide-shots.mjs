@@ -163,8 +163,16 @@ const payOn = () => {
   const real = globalThis.fetch;
   globalThis.fetch = (u, o) => (String(u).startsWith('https://makeflow.tech/apps/pay/') ? Promise.resolve(new Response('{"ok":true,"on":true}')) : real(u, o));
 };
+// مبيعات الأسبوع الماضي لأعمدة الرئيسية، وتُزال بعد صورتها حتى لا تدخل بقية الصور
+const weekOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const one = (await app.db.invoices.where('type').equals('sale').toArray())[0];
+  const totals = [42000, 51500, 38000, 47500, 61000, 45000, 39000];
+  await app.db.invoices.bulkPut(totals.map((total, i) => ({ ...one, id: `week-${i}`, number: `W-${i}`, total, created_at: new Date(Date.now() - (i + 1) * 86400000 - 60000).toISOString() })));
+};
+const weekOff = async () => { const { app } = await import('/src/core/app.js'); await app.db.invoices.bulkDelete([0, 1, 2, 3, 4, 5, 6].map((i) => `week-${i}`)); };
 const SHOTS = [
-  { name: 'home', path: '/' }, { name: 'more', path: '/more' },
+  { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
   { name: 'coach', path: '/customers', coach: true, before: coachReady, wait: 8500 },
   { name: 'coach-chat', path: '/customers/view?id={customer}', coach: true, before: coachReady, steps: [{ click: '.coach-btn', wait: 700 }, { click: '.chat-strip .chip:nth-child(2)', wait: 1600 }] },
@@ -189,6 +197,9 @@ const SHOTS = [
   { name: 'staff', path: '/settings/staff' }, { name: 'chat', path: '/chat' }, { name: 'subscribe', path: '/subscribe', before: payOn },
   { name: 'settings', path: '/settings' }, { name: 'shop', path: '/settings/shop' }, { name: 'features', path: '/settings/features' },
   { name: 'currencies', path: '/settings/currencies' }, { name: 'payments', path: '/settings/payments' },   { name: 'appearance', coach: true, path: '/settings/appearance' }, { name: 'about', path: '/settings/about' },
+  { name: 'pins', path: '/', steps: [{ click: '.sec-link', wait: 500 }] },
+  { name: 'find', path: '/', steps: [{ click: '.find-pill', wait: 500 }, { type: 'محم' }] },
+  { name: 'textsize', path: '/more', steps: [{ text: 'حجم الخط', wait: 400 }] },
   { name: 'help-sheet', path: '/customers', steps: [{ click: '.topbar .help-btn' }] },
   { name: 'accounting', path: '/accounting', before: proTools },
   { name: 'boxes', path: '/accounting/boxes' }, { name: 'box-transfer', path: '/accounting/boxes', steps: [{ click: '.big-btn.pay' }] },

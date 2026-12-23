@@ -2,7 +2,7 @@
 // تُرسم على دفعات (50 صنفًا) حتى تبقى سريعة مع مئات الأصناف على جوال رخيص.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, iconButton, emptyState, syncBadge, button, money, dataTable } from '../../ui/components.js';
+import { header, iconButton, emptyState, actionRow, button, money, dataTable } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { listenKeyScanner } from '../../ui/keyscan.js';
 import { toast } from '../../ui/overlay.js';
@@ -39,18 +39,25 @@ export function renderProducts(el) {
   const list = h('div', { class: 'list' });
   const sentinel = h('div', { class: 'sentinel' });
   const body = h('div');
+  const tools = h('div');
+  const go = (p) => () => navigate(p);
+  const paintTools = () => fill(tools, app.can('products') ? actionRow([
+    { label: 'صنف جديد', icon: 'plus', onclick: go('/products/edit') },
+    { label: 'أضف بالمسح', icon: 'scan', onclick: go('/products/rapid') },
+    { label: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، عطارة…', icon: 'sparkles', onclick: go('/products/starter') },
+    app.can('purchases') ? { label: 'صوّر فاتورة تاجر', sub: 'تدخل أصنافها وكمياتها وأسعارها', icon: 'camera', onclick: () => shootInvoice() } : null,
+    { label: 'استيراد أصناف من ملف Excel', sub: 'كل أصنافك مرة واحدة', icon: 'clipboard', onclick: go('/tools/import') },
+    { label: 'تحديث الأسعار', sub: 'ارفع أو خفّض مجموعة أصناف معًا', icon: 'tag', onclick: go('/tools/prices') },
+    { label: 'ملصقات الباركود', icon: 'printer', onclick: go('/tools/labels') },
+    { label: 'التصنيفات', icon: 'edit', onclick: go('/settings/categories') },
+    { label: 'كل الأدوات', icon: 'sliders', onclick: go('/tools') },
+  ], { title: 'أدوات الأصناف' }) : null);
 
   el.append(
-    header('الأصناف', { actions: [iconButton('sliders', 'أدوات: استيراد، أسعار، ملصقات', () => navigate('/tools')), iconButton('scan', 'ابحث بالمسح', findByScan), syncBadge()] }),
+    header('الأصناف'),
     h('div', { class: 'page' },
-      h('div', { class: 'search-row' }, icon('search', 20), search),
-      h('div', { class: 'product-actions' },
-        app.can('products') ? button('إضافة سريعة بالمسح', { icon: 'scan', onclick: () => navigate('/products/rapid') }) : null,
-        app.can('products') ? button('صنف جديد', { kind: 'outline', icon: 'plus', onclick: () => navigate('/products/edit') }) : null,
-        app.can('products') ? button('أصناف جاهزة (فواكه، خضار، بقالة…)', { kind: 'outline', icon: 'sparkles', onclick: () => navigate('/products/starter') }) : null,
-        // أصناف المحل في ملف Excel؟ تدخل كلها مرة واحدة
-        app.can('products') ? button('استيراد أصناف من ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/tools/import') }) : null,
-      ),
+      h('div', { class: 'search-row' }, icon('search', 20), search, iconButton('scan', 'ابحث بالمسح', findByScan)),
+      tools,
       chips,
       filters,
       body,
@@ -59,6 +66,7 @@ export function renderProducts(el) {
 
   async function load() {
     [all, cats] = await Promise.all([app.products.list(), app.products.categories()]);
+    paintTools();
     paintChips();
     apply();
   }
@@ -85,7 +93,7 @@ export function renderProducts(el) {
     shown = 0;
     fill(list);
     if (!all.length) {
-      fill(body, emptyState('box', 'لا أصناف بعد', 'اختر نوع بضاعتك فتدخل أصنافها جاهزة بأسمائها. أصنافك في ملف Excel؟ ارفعه فتدخل كلها مرة واحدة. أو «إضافة سريعة بالمسح»: امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
+      fill(body, emptyState('box', 'لا أصناف بعد', 'اختر نوع بضاعتك فتدخل أصنافها جاهزة بأسمائها. أصنافك في ملف Excel؟ ارفعه فتدخل كلها مرة واحدة. أو «أضف بالمسح»: امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
         h('div', { class: 'empty-actions' },
           app.can('products') ? button('أصناف جاهزة', { icon: 'sparkles', onclick: () => navigate('/products/starter') }) : null,
           app.can('products') && app.can('purchases') ? button('صوّر فاتورة تاجر فتدخل أصنافها', { kind: 'outline', icon: 'camera', onclick: () => shootInvoice() }) : null,

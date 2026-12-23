@@ -374,16 +374,15 @@ export function dailyReportBanner() {
   return box;
 }
 
-/** يراقب الساعة والتطبيق مفتوح: عند موعد التقرير تنبيه مرة واحدة في اليوم. */
+/** يراقب الساعة والتطبيق مفتوح: عند موعد التقرير تظهر لافتته في الرئيسية، ومعها تنبيه النظام. لا رسالة فوق الشاشة وأنت تعمل. */
 export function watchDailyReport() {
-  let lastToast = null;
+  let told = null;
   const tick = async () => {
     try {
       const day = await readyDay();
-      if (!day || day !== localDay() || lastToast === day) return;
-      lastToast = day;
+      if (!day || day !== localDay() || told === day) return;
+      told = day;
       app.bus.emit('dailyReport', day);
-      toast('📊 تقرير اليوم جاهز — افتحه من الرئيسية', { kind: 'ok', ms: 6000 });
       // الحاسوب والمتصفح: تنبيه النظام إن كان مسموحًا
       if (globalThis.Notification && Notification.permission === 'granted') {
         try { const n = new Notification('تقرير اليوم جاهز 📊', { body: app.shop?.name || '', tag: `daily-${day}` }); n.onclick = () => { window.focus(); navigate(`/reports/daily?day=${day}`); }; } catch { /* */ }

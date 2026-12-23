@@ -2,7 +2,7 @@
 // تذكير وكشف عبر واتساب، والاستيراد من دفترة.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { noteEl, noteInput, header, iconButton, emptyState, syncBadge, button, money, secretMoney, input, field, dataTable, helpButton, switchRow } from '../../ui/components.js';
+import { noteEl, noteInput, header, iconButton, emptyState, actionRow, button, money, secretMoney, input, field, dataTable, helpButton, switchRow } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
@@ -64,25 +64,32 @@ export function renderCustomers(el) {
   const body = h('div');
   const brokenEl = h('div');
   const tabs = debtTabs('customers');
+  const tools = h('div');
+  // من يراقب فقط (لا يبيع ولا يسجّل ديونًا) يرى القائمة ولا يضيف
+  const paintTools = () => {
+    const credit = canWrite() && app.can('credit');
+    const add = canWrite() ? { label: 'زبون جديد', icon: 'plus', onclick: () => editCustomer(null, (c) => navigate(`/customers/view?id=${c.id}`)) } : null;
+    const bring = [
+      credit ? { label: 'نقل من دفترة', sub: 'زبائنك وديونهم وحركاتهم بملف واحد', icon: 'swap', onclick: () => navigate('/tools/daftara') } : null,
+      credit ? { label: 'استيراد الزبائن من ملف Excel', sub: 'كل الزبائن وديونهم مرة واحدة', icon: 'clipboard', onclick: () => navigate('/customers/import') } : null,
+    ];
+    const see = app.can('see_debts') ? [
+      { label: 'ذكّر الزبائن', sub: 'واتساب لكل من عليه دين', icon: 'chat', onclick: () => navigate('/customers/remind') },
+      { label: 'أعمار الديون', sub: 'من تأخر ومنذ متى', icon: 'chart', onclick: () => navigate('/customers/aging') },
+      app.feature('installments') ? { label: 'التقسيط', icon: 'calendar', onclick: () => navigate('/installments') } : null,
+    ] : [];
+    // محل بلا زبائن: النقل والاستيراد ظاهران. بعدها: الإضافة والتذكير، والباقي في «المزيد»
+    fill(tools, all.length ? actionRow([add, ...see, ...bring], { title: 'المزيد للديون', lead: see.length ? 2 : 1 }) : actionRow([add, ...bring], { all: true }));
+  };
 
   el.append(
-    header('الزبائن', { actions: [eye, syncBadge()].filter(Boolean) }),
+    header('الزبائن', { actions: [eye] }),
     h('div', { class: 'page' },
       tabs.el,
       brokenEl,
       totalEl,
       h('div', { class: 'search-row' }, icon('search', 20), search),
-      // من يراقب فقط (لا يبيع ولا يسجّل ديونًا) يرى القائمة ولا يضيف
-      canWrite() ? h('div', { class: 'product-actions' },
-        button('زبون جديد', { icon: 'plus', onclick: () => editCustomer(null, (c) => navigate(`/customers/view?id=${c.id}`)) }),
-        app.can('credit') ? button('نقل من دفترة', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/daftara') }) : null,
-        // زبائن المحل وديونهم في ملف Excel؟ يدخلون كلهم مرة واحدة
-        app.can('credit') ? button('استيراد الزبائن من ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/customers/import') }) : null,
-      ) : null,
-      app.can('see_debts') ? h('div', { class: 'product-actions' },
-        button('ذكّر الزبائن بديونهم', { kind: 'outline', icon: 'chat', onclick: () => navigate('/customers/remind') }),
-        button('أعمار الديون', { kind: 'outline', icon: 'chart', onclick: () => navigate('/customers/aging') }),
-        app.feature('installments') ? button('التقسيط', { kind: 'outline', icon: 'calendar', onclick: () => navigate('/installments') }) : null) : null,
+      tools,
       body,
     ),
   );
@@ -91,10 +98,12 @@ export function renderCustomers(el) {
     const owing = all.filter((c) => c.balance > 0);
     const total = owing.reduce((a, c) => a + c.balance, 0);
     // المجموع لمن له صلاحية «يرى مجموع الديون»؛ رصيد كل زبون يبقى ظاهرًا ليُخدم
-    fill(totalEl, all.length && app.can('see_debts') ? h('div', { class: 'debt-card' },
+    // فوقها مفتاح «الزبائن / التجار» بمجموع كل منهما: لا نكرّره في بطاقة ثانية
+    const count = `${owing.length} زبون عليه دين من ${all.length}`;
+    fill(totalEl, !all.length || !app.can('see_debts') ? null : tabs.el ? h('p', { class: 'debt-note' }, count) : h('div', { class: 'debt-card' },
       h('div', { class: 'hero-label' }, 'لك عند الزبائن'),
       h('div', { class: 'hero-value' }, secretMoney(total)),
-      h('div', { class: 'hero-mini-label' }, `${owing.length} زبون عليه دين من ${all.length}`)) : null);
+      h('div', { class: 'hero-mini-label' }, count)));
     if (!all.length) {
       fill(body, emptyState('users', 'لا زبائن بعد', 'أضف زبونًا، أو ارفع ملف Excel فيه زبائنك وديونهم فيدخلون كلهم مرة واحدة، أو انقلهم من تطبيق دفترة بضغطة.',
         canWrite() && app.can('credit') ? button('انقل من دفترة', { icon: 'swap', onclick: () => navigate('/tools/daftara') }) : null));
@@ -126,7 +135,7 @@ export function renderCustomers(el) {
     all = await app.customers.list();
     const broken = canWrite() && app.can('credit') ? brokenImport(all).length : 0;
     fill(brokenEl, broken ? brokenCard(broken) : null);
-    paint(); tabs.refresh();
+    paintTools(); paint(); tabs.refresh();
   }
   load();
   return bus.on('data', (e) => { if (e.tables.includes('customers') || e.tables.includes('customer_entries')) load(); });
@@ -474,6 +483,11 @@ export async function renderCustomer(el, params) {
     if (next) { c = next; paint(); }
   }
   paint();
+  // قادم من «قبض دفعة» أو «دين جديد» (الرئيسية والبحث): ورقته تُفتح فوق صفحته. تُمسح من العنوان حتى لا تتكرر عند الرجوع
+  if (params.do) {
+    history.replaceState(null, '', `#/customers/view?id=${c.id}`);
+    if (canWrite() && (params.do === 'payment' || (params.do === 'debt' && app.can('credit')))) amountSheet(params.do);
+  }
   return bus.on('data', (e) => { if ((e.source === 'remote' && (e.tables.includes('customers') || e.tables.includes('customer_entries'))) || e.tables.includes('installment_plans') || e.tables.includes('loyalty_entries')) load(); });
 }
 
