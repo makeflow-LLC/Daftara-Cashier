@@ -91,6 +91,12 @@ export const customerDisplay = {
     const r = await desk().displayExtend();
     if (!r.ok || r.value < 2) throw new Error('لم يفصل ويندوز الشاشتين. اضغط Windows مع P واختر «توسيع» (Extend)، وتأكد من سلك الشاشة الثانية');
   },
+  /** بعد الفصل قد يذهب اللمس إلى الشاشة الأخرى: يفتح أداة ويندوز التي تسأل أي شاشة هي شاشة اللمس، وينتظر إغلاقها. */
+  get canFixTouch() { return devices.platform === 'windows' && !!desk()?.displayTouch; },
+  async fixTouch() {
+    const r = await desk().displayTouch();
+    if (!r.ok) throw new Error(r.code === 'DENIED' ? 'لم يُفتح ضبط اللمس. اضغط الزر ثانية، وإن سألك ويندوز فاختر «نعم»' : 'أداة ضبط اللمس غير موجودة في ويندوز هذا الجهاز');
+  },
   async setPole(p) { pole = p && p.on && p.path && devices.kinds.includes('com') ? p : null; await pushPole(); },
   async testPole(p) { await devices.send({ kind: 'com', path: p.path, baud: p.baud || 9600 }, poleBytes(p.type || 'vfd', { price: 1250, total: 12350 })); },
 

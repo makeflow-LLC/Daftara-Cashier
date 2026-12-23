@@ -152,6 +152,23 @@ async function hardware(win) {
   console.log('screens:', JSON.stringify(screens));
   if (screens.count === 1 && screens.shown) fail('customer display opened on the only screen');
   await win.evaluate(() => window.cashierDesktop.displayHide());
+
+  // «أصلح اللمس»: يفتح أداة ويندوز بالمعامل الصحيح، ويرجع حين تُغلق
+  const tool = path.join(process.env.SystemRoot, 'System32', 'MultiDigiMon.exe');
+  console.log('PROBE exists', fs.existsSync(tool));
+  if (fs.existsSync(tool)) {
+    const s = fs.readFileSync(tool).toString('latin1');
+    console.log('PROBE level', (s.match(/requestedExecutionLevel[^>]*/) || [])[0], (s.match(/<autoElevate[^<]*<?/) || [])[0]);
+    console.log('PROBE strings', JSON.stringify([...new Set((fs.readFileSync(tool).toString('utf16le').match(/[\x20-\x7e]{3,}/g) || []))].filter((x) => /touch|pen|digi|usage|enter/i.test(x)).slice(0, 60)));
+    const mui = path.join(process.env.SystemRoot, 'System32', 'en-US', 'MultiDigiMon.exe.mui');
+    if (fs.existsSync(mui)) console.log('PROBE mui', JSON.stringify(fs.readFileSync(mui).toString('utf16le').match(/[\x20-\x7e\n\r]{8,}/g)));
+  }
+  const asked = win.evaluate(() => window.cashierDesktop.displayTouch());
+  let line = '';
+  for (let i = 0; i < 20 && !line; i++) { await new Promise((r) => setTimeout(r, 500)); line = ps("(Get-CimInstance Win32_Process -Filter \"Name='MultiDigiMon.exe'\").CommandLine").trim(); }
+  console.log('touch tool:', line || 'did not start');
+  ps("Get-Process MultiDigiMon -ErrorAction SilentlyContinue | Stop-Process -Force");
+  console.log('touch answer:', JSON.stringify(await asked));
 }
 
 async function packaged() {

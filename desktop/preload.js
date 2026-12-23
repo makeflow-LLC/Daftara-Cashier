@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('cashierDesktop', {
   displayShow: () => ipcRenderer.invoke('display:show'),
   displayHide: () => ipcRenderer.invoke('display:hide'),
   displayExtend: () => ipcRenderer.invoke('display:extend'),
+  displayTouch: () => ipcRenderer.invoke('display:touch'),
   // يفتح مع ويندوز، وملء الشاشة
   kiosk: () => ipcRenderer.invoke('kiosk:get'),
   setKiosk: (patch) => ipcRenderer.invoke('kiosk:set', patch),
