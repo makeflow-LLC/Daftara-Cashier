@@ -2135,7 +2135,7 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .big-text .act-row .btn:not(.act-more) .ic{display:none}
 .big-text .tab{font-size:14px}
 .big-text .wk-name{font-size:14px}
-.big-text .won-change span{font-size:15px}
+
 .big-text .hub{grid-template-columns:repeat(2,1fr)}
 .big-text .quick-pins,.big-text .pin-grid{grid-template-columns:repeat(3,1fr)}
 
@@ -2147,7 +2147,7 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .won-main strong{font-size:21px;line-height:1.3}
 .won-main span{font-size:15px;opacity:.95}
 .won-change{flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 14px;border-radius:16px;background:#ffe08a;color:#5a3d00}
-.won-change span{font-size:14px;font-weight:700}
+.won-change > span{font-size:14px;font-weight:700}
 .won-change b{font-size:24px;line-height:1.2}
 [hidden].won-change{display:none}
 .won-bills{flex:1 1 100%;display:flex;align-items:center;gap:6px}
@@ -2281,3 +2281,28 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .big-text .quick-pins.act-tiles.n4{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (max-width:380px){.debt-tab{padding:12px 10px}.debt-tab .debt-tab-amt{font-size:18px}.big-text .debt-tab .debt-tab-amt{font-size:16px}.big-text .debt-tab-ic{width:34px;height:34px;top:10px;left:8px}}
 @media (min-width:900px){.big-text .quick-pins.act-tiles.n4{grid-template-columns:repeat(4,170px)}}
+
+/* ===== «تم البيع» بروح الأزرار: بطاقة بيضاء بإطار أخضر، المبلغ كبير، وأوراق النقد تحته ===== */
+.won{--t1:#10d98a;--t2:#067a5c;padding:14px;gap:12px;border:2px solid var(--t1);border-radius:24px;color:#0b1736;background:linear-gradient(160deg,#fff 40%,#d4f7e7);box-shadow:0 5px 14px rgba(30,50,110,.13)}
+.won-ic{width:56px;height:56px;border-radius:32%;color:#fff;background:linear-gradient(145deg,var(--t1),var(--t2));box-shadow:0 7px 14px -5px var(--t2),inset 0 2px 2px rgba(255,255,255,.42),inset 0 -3px 5px rgba(0,0,0,.12)}
+.won-ic svg{stroke-width:2.6}
+.won-main strong{font-size:22px}
+.won-main span{color:#3f4b69;opacity:1}
+.won-total{flex:none;font-size:25px;line-height:1.2;color:#075e47;white-space:nowrap}
+.won-bills{display:block;padding-top:10px;border-top:1.5px solid #cfe9dd}
+.won-bills > .won-ask{display:block;margin-bottom:8px;font-size:15.5px;font-weight:700}
+.won-notes{display:flex;gap:8px}
+.won-bill{min-height:50px;border-radius:16px;border:2px solid #ffc107;background:#fff;color:#0b1736;font-size:19px}
+.won-bill[aria-pressed=true]{color:#3d2600;background:linear-gradient(145deg,#ffd24d,#ff9d2e);border-color:transparent;background-origin:border-box;box-shadow:0 6px 12px -5px #d97400}
+.won-change{flex:1 1 100%;flex-direction:row;justify-content:space-between;gap:10px;padding:10px 14px;border:2px solid #ffc107;background:#fff4d0;color:#5a3500}
+.won-change > span{display:flex;align-items:center;gap:8px;font-size:16.5px}
+.won-change b,.won-change b .num{font-size:30px;white-space:nowrap}
+.won-acts{margin:0 0 var(--space-3)}
+.won-acts .quick-btn{min-height:88px}
+.won-acts .quick-btn .ic{width:42px;height:42px}
+.quick-pins.won-acts .quick-btn>span:last-child{min-height:1.5em}
+.big-text .quick-pins.act-tiles.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.big-text .won-change > span{font-size:17px}
+@media (max-width:380px){.won-total{font-size:20px}.won-main strong{font-size:19px}.won-main span{font-size:14px}.won-ic{width:46px;height:46px}.won{gap:10px;padding:12px}}
+@media (min-width:900px){.act-tiles.won-acts,.act-tiles.won-acts.n2,.act-tiles.won-acts.n3{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.act-tiles.won-acts.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.act-tiles.won-acts.n2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rc-actions{bottom:calc(-1 * (var(--space-4) + var(--sab)));margin-bottom:calc(-1 * (var(--space-4) + var(--sab)));padding-bottom:calc(var(--space-4) + var(--sab))}

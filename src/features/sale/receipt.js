@@ -156,10 +156,10 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
  * دُفع نقدًا بضغطة ولم يُكتب المستلم؟ «كم أعطاك؟»: ورقة النقد بضغطة فيظهر الباقي (للحساب فقط، لا يغيّر الفاتورة).
  * won: { change, cheer: saleCheer(), cash: المبلغ إن دُفع كله نقدًا بعملة المحل, onGiven(المستلم، الباقي) }.
  */
-function wonCard(won) {
+function wonCard(won, invoice) {
   const cur = app.shop?.base_currency || 'ILS';
   const change = h('div', { class: 'won-change', 'aria-live': 'polite' });
-  const show = (v) => { change.hidden = !(v > 0); fill(change, h('span', null, 'الباقي للزبون'), h('b', null, num(formatMoney(v, cur)))); };
+  const show = (v) => { change.hidden = !(v > 0); fill(change, h('span', null, icon('cash', 24), 'رجّع للزبون'), h('b', null, num(formatMoney(v, cur)))); };
   show(won.change);
   const bills = won.cash > 0 && !(won.change > 0) ? billsFor(won.cash, cur, CURRENCIES[cur]?.minor ?? 2) : [];
   const chips = bills.map((b) => h('button', { class: 'won-bill', type: 'button', 'aria-pressed': 'false', onclick: () => {
@@ -170,10 +170,13 @@ function wonCard(won) {
   return h('div', { class: 'won' },
     won.cheer.party ? h('div', { class: 'won-confetti', 'aria-hidden': 'true' }, ...Array.from({ length: 16 }, () => h('i'))) : null,
     h('span', { class: 'won-ic' }, icon('check', 34)),
-    h('div', { class: 'won-main', role: 'status' }, h('strong', null, 'تم البيع'), h('span', null, won.cheer.text)),
-    change,
-    chips.length ? h('div', { class: 'won-bills', role: 'group', 'aria-label': 'كم أعطاك الزبون؟' }, h('span', null, 'كم أعطاك؟'), ...chips) : null);
+    h('div', { class: 'won-main', role: 'status' }, h('strong', null, 'تم البيع'), h('span', null, won.cheer.text.replace(/\s*🎉/u, ''))),
+    h('b', { class: 'won-total' }, num(formatMoney(invoice.total, invoice.currency || cur))),
+    chips.length ? h('div', { class: 'won-bills', role: 'group', 'aria-label': 'كم أعطاك الزبون؟' }, h('span', { class: 'won-ask' }, 'كم أعطاك الزبون؟'), h('div', { class: 'won-notes' }, ...chips)) : null,
+    change);
 }
+
+const shareTile = (tone, ic, label, onclick) => h('button', { class: `quick-btn q-${tone}`, type: 'button', onclick }, icon(ic, 26), h('span', null, label));
 
 export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع جديد', doneIcon = 'scan', onClose = null, manage = false, onChanged = null } = {}) {
   const { model, logoUrl, invoice } = await loadInvoiceData(invoiceId);
@@ -205,9 +208,12 @@ export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع �
     planForm({ customer: { id: c.id, name: c.name }, amount: creditLeft, invoiceId });
   } }) : null);
   const done = (close) => { const b = button(doneLabel, { block: true, size: 'lg', icon: doneIcon, onclick: close }); if (isWide()) setTimeout(() => b.focus(), 220); return b; }; // الحاسوب: Enter يكمل
-  return openSheet((close) => h('div', null, won ? wonCard(won) : null, receiptElement(model, logoUrl), infoLine, backLine,
+  return openSheet((close) => h('div', null, won ? wonCard(won, invoice) : null, receiptElement(model, logoUrl), infoLine, backLine,
     h('div', { class: 'rc-actions' },
-      h('div', { class: 'rc-share' },
+      won ? h('div', { class: `quick quick-pins act-tiles won-acts n${printBtn ? 3 : 2}` },
+        shareTile('green', 'send', 'أرسل واتساب', () => sendInvoice(invoiceId, 'image')),
+        printBtn ? shareTile('blue', 'printer', 'اطبع', () => printReceipt(invoiceId)) : null,
+        shareTile('gray', 'dots', 'خيارات أخرى', () => moreShareOptions(invoiceId))) : h('div', { class: 'rc-share' },
         h('button', { class: 'btn btn-wa', type: 'button', onclick: () => sendInvoice(invoiceId, 'image') }, icon('receipt', 22), h('span', null, 'أرسل واتساب')),
         printBtn,
         h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'خيارات الإرسال', onclick: () => moreShareOptions(invoiceId) }, icon('more', 22))),
