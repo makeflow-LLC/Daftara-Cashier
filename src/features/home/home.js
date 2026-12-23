@@ -97,7 +97,7 @@ export function renderHome(el) {
     const steps = [
       { done: products > 0, title: 'أضف أصنافك', sub: 'اختر من الأصناف الجاهزة، أو امسح الباركود', go: '/products' },
       { done: sales > 0, title: 'بِع أول فاتورة', sub: 'من الزر الأخضر «بيع»', go: '/sale' },
-      { done: customers > 0, title: 'أضف زبائنك', sub: 'أو انقلهم من تطبيق دفترة', go: '/customers' },
+      { done: customers > 0, title: 'أضف زبائنك', sub: 'اسم الزبون ورقمه وما عليه', go: '/customers' },
     ];
     const doneCount = steps.filter((x) => x.done).length;
     if (doneCount === steps.length) { fill(guide); return; }
@@ -115,6 +115,10 @@ export function renderHome(el) {
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أصناف جاهزة'), h('span', { class: 'row-sub' }, 'فواكه، خضار، بقالة، سوبرماركت، عطارة… بضغطة')),
         icon('chevron', 20)) : null,
       // صاحب محل قادم من برنامج آخر: لا يكتب أصنافه وديونه من جديد
+      !customers && app.can('credit') ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/tools/daftara') },
+        h('span', { class: 'guide-dot' }, icon('swap', 18)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'عندك تطبيق دفترة؟'), h('span', { class: 'row-sub' }, 'انقل زبائنك وديونهم وتجّارك بملف واحد')),
+        icon('chevron', 20)) : null,
       !app.staff || app.user?.owner ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/tools/migrate') },
         h('span', { class: 'guide-dot' }, icon('swap', 18)),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'بياناتك على الأصيل الذهبي؟'), h('span', { class: 'row-sub' }, 'انقل أصنافك وزبائنك ومورّديك من ملف Excel')),

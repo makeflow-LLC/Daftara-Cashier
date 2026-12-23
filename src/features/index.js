@@ -18,6 +18,7 @@ import { renderDailyReport } from './reports/daily.js';
 import { renderHealth } from './reports/health.js';
 import { renderAsk } from './ask/ask.js';
 import { renderTools, renderPrices, renderLabels } from './tools/tools.js';
+import { renderDaftara } from './tools/daftara.js';
 import { renderMigrate, renderExcelImport, renderCustomersImport } from './tools/migrate.js';
 import { renderInventory } from './inventory/hub.js';
 import { renderPurchase } from './inventory/purchase.js';
@@ -98,6 +99,7 @@ export const MODULES = [
     routes: [
       { path: '/tools', perm: 'products', tab: 'settings', chrome: false, render: renderTools },
       { path: '/tools/import', perm: 'products', write: true, chrome: false, render: renderExcelImport },
+      { path: '/tools/daftara', perm: 'credit', write: true, chrome: false, render: renderDaftara },
       { path: '/tools/migrate', perm: 'owner', write: true, chrome: false, render: renderMigrate },
       { path: '/tools/prices', perm: 'products', write: true, chrome: false, render: renderPrices },
       { path: '/tools/labels', perm: 'products', chrome: false, render: renderLabels },

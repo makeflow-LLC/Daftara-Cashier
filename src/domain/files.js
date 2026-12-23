@@ -477,6 +477,11 @@ export function readTables(bytes, fileName = '') {
   return [{ name: '', rows: readOne(bytes, fileName) }];
 }
 
+/** نص JSON (نسخة احتياطية من تطبيق) لا جدول: لو قُرئ كـ CSV لصار كل سطر منه «زبونًا». */
+export function looksLikeJson(text) {
+  return /^\s*(?:\{\s*(?:"|\}|$)|\[\s*(?:[{["\]]|$))/.test(String(text).replace(/^\ufeff/, ''));
+}
+
 function readOne(bytes, fileName) {
   if (bytes.length > 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return readXls(bytes);
   if (/\.xls$/i.test(fileName) && bytes.length > 1 && bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('تعذّرت قراءة ملف ‎.xls — افتحه في Excel واحفظه بصيغة ‎.xlsx ثم أعد المحاولة');
@@ -487,5 +492,6 @@ function readOne(bytes, fileName) {
   const text = decodeText(bytes, charset ? charset[1] : '');
   if (/<(?:\w+:)?worksheet\b/i.test(text) && /<(?:\w+:)?row\b/i.test(text)) return readSpreadsheetXml(text);
   if (/<table\b/i.test(text) || /<tr\b[\s\S]*<td\b/i.test(text)) return readHtmlTable(text);
+  if (looksLikeJson(text)) throw new Error('هذا ملف نسخة احتياطية (JSON) وليس جدولًا. اختر ملف Excel أو CSV');
   return parseCsv(text);
 }

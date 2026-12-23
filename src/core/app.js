@@ -192,7 +192,7 @@ export const app = {
     app.dues = createDues(app, { toast: (...a) => bus.emit('toast', a), emit: () => bus.emit('dues') });
     app.payroll = createPayroll(app, { toast: (...a) => bus.emit('toast', a) });
     app.agenda = createAgenda(app);
-    app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, getCurrency: () => app.shop?.base_currency || 'ILS' });
+    app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, lock: () => lockOf(app.shop?.settings), getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
     app.raff = createRaff(app, { toast: (...a) => bus.emit('toast', a) });
     bus.on('data', async (e) => {

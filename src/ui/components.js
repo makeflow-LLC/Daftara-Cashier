@@ -114,6 +114,19 @@ export function input(props = {}) {
   return h('input', { class: 'input', autocomplete: 'off', ...props });
 }
 
+/** ملاحظة حركة بجانب اسمها. من عدة أسطر (أصناف حركة نُقلت من دفترة): كتلة تحته، كل صنف في سطر. */
+export function noteEl(note) {
+  if (!note) return null;
+  return note.includes('\n') ? h('span', { class: 'muted note-lines' }, note) : h('span', { class: 'muted' }, ` · ${note}`);
+}
+/** خانة ملاحظة الحركة. long: قد تكون من عدة أسطر، فلا تُضغط في سطر واحد. */
+export function noteInput(value, long = false) {
+  if (!long) return input({ maxlength: 80, value: value || '', placeholder: 'ملاحظة (اختياري)' });
+  const el = h('textarea', { class: 'input textarea', rows: Math.min(8, 2 + String(value || '').split('\n').length), maxlength: 1900, placeholder: 'ملاحظة (اختياري)' });
+  el.value = value || '';
+  return el;
+}
+
 /** بطاقة رقم في لوحة الرئيسية. */
 export function stat(label, valueEl, { tone = '', ic = null } = {}) {
   return h('div', { class: `stat ${tone ? `stat-${tone}` : ''}`.trim() },

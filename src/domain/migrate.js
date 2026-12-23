@@ -445,27 +445,9 @@ export function rowsToParties(rows, mapping, { kind = 'customer', currency = 'IL
  * يرجع { add: [party], change: [{ id, party, diff, phone }], same, kept }.
  */
 export function planParties(list, existing, { update = true, hasBalance = true } = {}) {
-  const byRef = new Map();
-  const byName = new Map();
-  for (const e of existing) {
-    if (e.ref) byRef.set(e.ref, e);
-    const k = normalizeArabic(e.name);
-    byName.set(k, [...(byName.get(k) || []), e]);
-  }
-  const claimed = new Set();
-  const refs = new Set(list.map((p) => p.ref).filter(Boolean));
   const out = { add: [], change: [], same: 0, kept: 0 };
-  for (const p of list) {
-    // اسمان متطابقان في الملف (شركتان باسم واحد): كل سطر يأخذ واحدًا منهما بترتيب إدخالهما، فلا تُضاف نسخة ثالثة
-    // في كل استيراد. ومن له رمز آخر في هذا الملف يبقى لصاحب رمزه.
-    let found = byRef.get(p.ref) || null;
-    if (found && claimed.has(found.id)) found = null;
-    if (!found) {
-      const same = (byName.get(normalizeArabic(p.name)) || []).filter((e) => !claimed.has(e.id) && !(e.ref && e.ref !== p.ref && refs.has(e.ref)));
-      found = same.find((e) => hasBalance && e.balance === p.balance) || same[0] || null;
-    }
+  for (const { party: p, found } of matchParties(list, existing, { hasBalance })) {
     if (!found) { out.add.push(p); continue; }
-    claimed.add(found.id);
     if (!update) { out.same++; continue; }
     let diff = 0, kept = false;
     // ملف بلا عمود رصيد (أسماء وجوالات فقط) لا يصفّر الأرصدة الموجودة
@@ -476,4 +458,29 @@ export function planParties(list, existing, { update = true, hasBalance = true }
     else if (!kept) out.same++;
   }
   return out;
+}
+
+/** كل اسم في الملف وحسابه الموجود هنا: [{ party, found: من existing أو null }] بترتيب الملف. */
+export function matchParties(list, existing, { hasBalance = true } = {}) {
+  const byRef = new Map();
+  const byName = new Map();
+  for (const e of existing) {
+    if (e.ref) byRef.set(e.ref, e);
+    const k = normalizeArabic(e.name);
+    byName.set(k, [...(byName.get(k) || []), e]);
+  }
+  const claimed = new Set();
+  const refs = new Set(list.map((p) => p.ref).filter(Boolean));
+  return list.map((p) => {
+    // اسمان متطابقان في الملف (شركتان باسم واحد): كل سطر يأخذ واحدًا منهما بترتيب إدخالهما، فلا تُضاف نسخة ثالثة
+    // في كل استيراد. ومن له رمز آخر في هذا الملف يبقى لصاحب رمزه.
+    let found = byRef.get(p.ref) || null;
+    if (found && claimed.has(found.id)) found = null;
+    if (!found) {
+      const same = (byName.get(normalizeArabic(p.name)) || []).filter((e) => !claimed.has(e.id) && !(e.ref && e.ref !== p.ref && refs.has(e.ref)));
+      found = same.find((e) => hasBalance && e.balance === p.balance) || same[0] || null;
+    }
+    if (found) claimed.add(found.id);
+    return { party: p, found };
+  });
 }
