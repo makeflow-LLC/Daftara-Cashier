@@ -502,4 +502,97 @@ select pg_temp.expect_error($q$select public.cashier_create_shop('88888888-8888-
 select pg_temp.expect_error($q$select public.cashier_license_checkin('99999999-9999-9999-9999-999999999999', 'DEV-DEL-0008')$q$, 'an unknown shop is still refused');
 reset role;
 
+-- ===== 0024: تأكيد الجوال برمز SMS واستعادة كلمة السر. الإضافة http غير موجودة على Postgres العادي: نبدّل الإرسال وحده
+create temp table sms (id serial, phone text, body text);
+grant all on sms to public; grant usage on sequence sms_id_seq to public;
+create or replace function public.cashier_otp_ready(p_phone text) returns boolean language sql stable security definer set search_path = public as
+  $$ select coalesce(p_phone ~ '^97[02]5[0-9]{8}$', false) and exists (select 1 from cashier_sms_config where enabled and api_key <> '') $$;
+create or replace function public.cashier_sms_send(p_phone text, p_text text) returns text language plpgsql security definer as
+  $$ begin if (select sender from public.cashier_sms_config) = 'DOWN' then return 'down'; end if;
+     insert into pg_temp.sms (phone, body) values (p_phone, p_text); return null; end $$;
+create function pg_temp.code() returns text language sql as $$ select substring(body from '[0-9]{6}') from sms order by id desc limit 1 $$;
+create function pg_temp.wrong() returns text language sql as $$ select case when pg_temp.code() = '000000' then '111111' else '000000' end $$;
+\set S9 '''99999999-9999-9999-9999-999999999990'''
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c9', false);
+select public.cashier_create_shop(:S9, 'محل الرمز', 'other');
+select pg_temp.expect_error($q$select public.cashier_phone_send('99999999-9999-9999-9999-999999999990')$q$, 'confirming a phone without an account');
+select public.cashier_account_set(:S9, '970599000999', 'secret99');
+select pg_temp.check(public.cashier_account_get(:S9) = '{"phone": "970599000999", "verified": false, "otp": false}', 'without a key nothing is asked of anyone');
+select pg_temp.check(public.cashier_phone_send(:S9)->>'reason' = 'off', 'and nothing is sent');
+select pg_temp.expect_error($q$select public.cashier_admin_sms_set('0123456789abcdef0123', 'X', true, 10)$q$, 'an owner changes the SMS settings');
+select pg_temp.expect_error($q$select public.cashier_admin_sms()$q$, 'an owner reads the SMS settings');
+select pg_temp.expect_error($q$select public.cashier_admin_sms_test('970599000999')$q$, 'an owner sends a test');
+select pg_temp.expect_error($q$select * from cashier_sms_config$q$, 'the SMS key table is closed');
+select pg_temp.expect_error($q$select * from cashier_otps$q$, 'the codes table is closed');
+select pg_temp.expect_error($q$select public.cashier_sms_send('970599000999', 'x')$q$, 'nobody sends free text');
+select pg_temp.expect_error($q$select public.cashier_otp_send('970599000999', 'verify', '99999999-9999-9999-9999-999999999990')$q$, 'nor a code directly');
+select pg_temp.expect_error($q$select public.cashier_otp_check('970599000999', 'verify', '99999999-9999-9999-9999-999999999990', '1')$q$, 'nor checks one directly');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.expect_error($q$select public.cashier_admin_sms_set('short', 'X', true, 10)$q$, 'a malformed key');
+select public.cashier_admin_sms_set('0123456789abcdefWXYZ', 'MakeFlow', true, 50);
+select public.cashier_admin_sms_set('', 'MakeFlow', true, 50);
+select pg_temp.check((select (x->>'has_key')::boolean and x->>'key_end' = 'WXYZ' and x::text not like '%0123456789%' from public.cashier_admin_sms() x), 'the panel never reads the key back; empty keeps it');
+select pg_temp.check((select l::text not like '%WXYZ%' from jsonb_array_elements(public.makeflow_admin_audit(1000)->'log') l where l->>'action' = 'sms.set' limit 1), 'the key is not in the log');
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c9', false);
+select pg_temp.check((public.cashier_account_get(:S9)->>'otp')::boolean, 'with a key the phone can be confirmed');
+select pg_temp.check(public.cashier_reset_send('970599000999')->>'reason' = 'unverified', 'no reset by SMS to a phone that was never confirmed');
+select pg_temp.check((public.cashier_phone_send(:S9)->>'ok')::boolean, 'a code is sent');
+select pg_temp.check((select phone = '970599000999' and length(body) <= 70 from sms order by id desc limit 1), 'to the account phone, in one message');
+select pg_temp.check(public.cashier_phone_send(:S9)->>'reason' = 'wait', 'not again within a minute');
+select pg_temp.check(public.cashier_phone_confirm(:S9, pg_temp.wrong())->>'reason' = 'bad', 'a wrong code');
+select pg_temp.check(public.cashier_reset_confirm('970599000999', pg_temp.code(), 'hacked99')->>'ok' = 'false', 'a confirmation code does not reset the password');
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000d9', false);
+select pg_temp.expect_error($q$select public.cashier_phone_send('99999999-9999-9999-9999-999999999990')$q$, 'a stranger asks for a code');
+select pg_temp.expect_error($q$select public.cashier_phone_confirm('99999999-9999-9999-9999-999999999990', '1')$q$, 'a stranger confirms');
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c9', false);
+select pg_temp.check((public.cashier_phone_confirm(:S9, pg_temp.code())->>'ok')::boolean, 'the right code confirms');
+select pg_temp.check((public.cashier_account_get(:S9)->>'verified')::boolean, 'and it is remembered');
+select pg_temp.check(public.cashier_phone_send(:S9)->>'reason' = 'done', 'a confirmed phone is not asked again');
+select public.cashier_account_set(:S9, '970599000999', 'secret9b');
+select pg_temp.check((public.cashier_account_get(:S9)->>'verified')::boolean, 'a new password keeps it');
+-- نسيت كلمة السر، من جهاز غريب عن المحل
+reset role; update cashier_otps set created_at = created_at - interval '2 minutes'; set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000d9', false);
+select pg_temp.check(public.cashier_reset_send('970599111222')->>'reason' = 'unknown', 'an unknown phone gets no message');
+select pg_temp.check((public.cashier_reset_send('970599000999')->>'ok')::boolean, 'a confirmed phone gets a reset code');
+select pg_temp.expect_error(format($q$select public.cashier_reset_confirm('970599000999', '%s', '123')$q$, pg_temp.code()), 'a short password');
+select public.cashier_reset_confirm('970599000999', pg_temp.wrong(), 'newpass9') from generate_series(1, 4);
+select pg_temp.check(public.cashier_reset_confirm('970599000999', pg_temp.wrong(), 'newpass9')->>'reason' = 'expired', 'five wrong tries end the code');
+select pg_temp.check(public.cashier_reset_confirm('970599000999', pg_temp.code(), 'newpass9')->>'reason' = 'expired', 'even the right one is refused then');
+reset role; update cashier_otps set created_at = created_at - interval '2 minutes'; set role authenticated;
+select pg_temp.check((public.cashier_reset_send('970599000999')->>'ok')::boolean, 'a second reset code');
+reset role; update cashier_otps set created_at = created_at - interval '11 minutes'; set role authenticated;
+select pg_temp.check(public.cashier_reset_confirm('970599000999', pg_temp.code(), 'newpass9')->>'reason' = 'expired', 'a code dies after ten minutes');
+select pg_temp.check((public.cashier_reset_send('970599000999')->>'ok')::boolean, 'a third');
+select pg_temp.check((public.cashier_reset_confirm('970599000999', pg_temp.code(), 'newpass9')->>'ok')::boolean, 'the right code sets the new password');
+select pg_temp.check(public.cashier_reset_confirm('970599000999', pg_temp.code(), 'newpass8')->>'reason' = 'expired', 'once only');
+select pg_temp.check(not public.cashier_is_member(:S9), 'the code alone does not let a device in');
+select pg_temp.check(public.cashier_account_login('970599000999', 'secret9b')->>'reason' = 'bad', 'the old password is gone');
+select pg_temp.check((public.cashier_account_login('970599000999', 'newpass9')->>'ok')::boolean, 'the new one signs in');
+reset role; update cashier_otps set created_at = created_at - interval '2 minutes'; set role authenticated;
+select pg_temp.check((public.cashier_reset_send('970599000999')->>'ok')::boolean, 'a fifth message today');
+reset role; update cashier_otps set created_at = created_at - interval '2 minutes'; set role authenticated;
+select pg_temp.check(public.cashier_reset_send('970599000999')->>'reason' = 'limit', 'and no sixth');
+-- تغيير الرقم يعيد طلب التأكيد، ورقم ليس جوالًا فلسطينيًا لا يُطلب منه شيء، والسقف اليومي، وعطل الشركة
+select public.cashier_account_set(:S9, '962791234567', 'secret9c');
+select pg_temp.check(public.cashier_account_get(:S9) = '{"phone": "962791234567", "verified": false, "otp": false}', 'a foreign phone is not asked');
+select public.cashier_account_set(:S9, '972599000998', 'secret9c');
+select pg_temp.check(public.cashier_account_get(:S9) = '{"phone": "972599000998", "verified": false, "otp": true}', 'a new phone must be confirmed again');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select public.cashier_admin_sms_set('', 'DOWN', true, 50);
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c9', false);
+select pg_temp.check(public.cashier_phone_send(:S9)->>'reason' = 'failed', 'a provider failure is told');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select public.cashier_admin_sms_set('', 'MakeFlow', true, 1);
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c9', false);
+select pg_temp.check(public.cashier_phone_send(:S9)->>'reason' = 'limit', 'the daily cap protects the balance');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select public.cashier_admin_sms_set('', 'MakeFlow', true, 50);
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c9', false);
+select pg_temp.check((public.cashier_phone_send(:S9)->>'ok')::boolean, 'after a failure there is no waiting');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.check((select x->>'phone_verified' = 'false' from jsonb_array_elements(public.cashier_admin_data()->'shops') x where x->>'id' = '99999999-9999-9999-9999-999999999990'), 'the panel shows who has confirmed');
+reset role;
+
 \echo ALL SCHEMA TESTS PASSED

@@ -76,6 +76,24 @@ export function extractResetCode(text) {
   return m ? m[0] : null;
 }
 
+// ---------- رمز التأكيد (SMS) ----------
+/** «١٢٣ ٤٥٦» ← 123456، أو null إن لم يكن ستة أرقام. */
+export function otpCode(text) {
+  const t = String(text || '').replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0).replace(/[\s-]/g, '');
+  return /^[0-9]{6}$/.test(t) ? t : null;
+}
+
+/** رد الخادم على طلب الرمز أو إدخاله ← رسالة لصاحب المحل. */
+export function otpProblem(reason) {
+  return {
+    bad: 'الرمز غير صحيح، تأكد منه',
+    expired: 'انتهى هذا الرمز — اطلب رمزًا جديدًا',
+    limit: 'طلبت رموزًا كثيرة اليوم. حاول غدًا، أو راسلنا على واتساب',
+    failed: 'تعذّر إرسال الرسالة الآن. حاول بعد قليل',
+    unknown: 'هذا الرقم غير مسجّل',
+  }[reason] || 'رمز التأكيد غير متاح الآن';
+}
+
 /** يترجم ردود الخادم إلى رسائل يفهمها صاحب المحل. */
 export function loginProblem(r) {
   if (!r) return 'تعذّر الاتصال — تأكد من الإنترنت';
