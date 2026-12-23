@@ -377,7 +377,7 @@ export async function maybeNudgeAccount() {
   await app.meta.set('account:nudged', true);
   openSheet((close) => h('div', { class: 'done' },
     h('span', { class: 'acc-ic' }, icon('cloudUp', 34)),
-    h('h2', null, 'محلك بدأ يشتغل 👏'),
+    h('h2', null, 'محلك بدأ يشتغل'),
     h('p', null, 'سجّلت أول فواتيرك. احمِ تعبك برقم جوالك وكلمة سر: إن ضاع الجوال أو تعطّل يرجع محلك كاملًا، وتشتغل من الحاسوب أيضًا.'),
     button('احمِ بياناتي الآن', { block: true, size: 'lg', icon: 'lock', onclick: () => { close(); navigate('/account'); } }),
     button('لاحقًا', { kind: 'text', block: true, onclick: () => close() })));

@@ -84,7 +84,7 @@ export function renderLock(el) {
         await app.setUser(p.id);
         feedback.ok();
         navigate('/', { replace: true });
-        toast(`أهلًا ${p.name} 👋`, { kind: 'ok' });
+        toast(`أهلًا ${p.name}`, { kind: 'ok' });
         return true;
       },
     });

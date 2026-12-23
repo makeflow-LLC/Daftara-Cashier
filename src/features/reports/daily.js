@@ -368,7 +368,7 @@ export function dailyReportBanner() {
     const isToday = day === localDay();
     fill(box, h('button', { class: 'beta-banner daily-banner', type: 'button', onclick: () => navigate(`/reports/daily?day=${day}`) },
       icon('chart', 26),
-      h('span', { class: 'row-main' }, h('strong', null, isToday ? 'تقرير اليوم جاهز 📊' : 'تقرير أمس جاهز 📊'), h('span', null, 'مبيعاتك وأرباحك مقارنة بأمس — بالرسوم البيانية')),
+      h('span', { class: 'row-main' }, h('strong', null, isToday ? 'تقرير اليوم جاهز' : 'تقرير أمس جاهز'), h('span', null, 'مبيعاتك وأرباحك مقارنة بأمس — بالرسوم البيانية')),
       icon('chevron', 20)));
   }).catch(() => {});
   return box;
@@ -385,7 +385,7 @@ export function watchDailyReport() {
       app.bus.emit('dailyReport', day);
       // الحاسوب والمتصفح: تنبيه النظام إن كان مسموحًا
       if (globalThis.Notification && Notification.permission === 'granted') {
-        try { const n = new Notification('تقرير اليوم جاهز 📊', { body: app.shop?.name || '', tag: `daily-${day}` }); n.onclick = () => { window.focus(); navigate(`/reports/daily?day=${day}`); }; } catch { /* */ }
+        try { const n = new Notification('تقرير اليوم جاهز', { body: app.shop?.name || '', tag: `daily-${day}` }); n.onclick = () => { window.focus(); navigate(`/reports/daily?day=${day}`); }; } catch { /* */ }
       }
     } catch { /* */ }
   };

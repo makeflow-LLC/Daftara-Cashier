@@ -63,7 +63,7 @@ export function renderHome(el) {
   el.append(
     h('div', { class: 'home-top' }, h('div', { class: 'home-waves', 'aria-hidden': 'true' }, h('i'), h('i')),
       h('div', { class: 'home-head' },
-        h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, `${greet} 👋`), h('h1', null, app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
+        h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, greet), h('h1', null, app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
         h('div', { class: 'home-badges' }, userChip(), syncBadge(), helpButton({ dark: true, compact: true }))),
       kpis),
     h('div', { class: 'page home-page' },

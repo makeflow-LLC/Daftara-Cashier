@@ -2155,18 +2155,13 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .won-bill{flex:1;min-width:0;min-height:44px;padding:0 4px;border-radius:12px;background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.55);color:#fff;font-size:17px;font-weight:700;white-space:nowrap}
 .won-bill[aria-pressed=true]{background:#fff;color:var(--brand-700)}
 @keyframes wonDraw{from{stroke-dashoffset:30}to{stroke-dashoffset:0}}
-.won-confetti{position:absolute;top:6px;right:6px;bottom:6px;left:6px}
-.won-confetti i{position:absolute;top:0;visibility:hidden;width:8px;height:12px;border-radius:2px;background:#ffe08a;animation:wonFall 1.6s ease-in forwards}
-.won > :not(.won-confetti){position:relative;z-index:1}
-.won-confetti i:nth-child(3n){background:#ff9ec5}.won-confetti i:nth-child(3n+1){background:#9be7c4}
 /* بلا overflow:hidden: كان يسوّد زوايا الورقة في محرك أندرويد (كروميوم) */
-@keyframes wonFall{from{top:0;visibility:visible}99%{visibility:visible}to{top:calc(100% - 12px);visibility:hidden}}
 
 /* المحادثة: خانة الكتابة تتسع حين تكتب */
 .ask-bar.can-mic:not(.typed) .ask-send{display:none}
 .ask-bar.typed .ask-photo,.ask-bar.typed .ask-mic:not(.on){display:none}
 
-@media (prefers-reduced-motion:reduce){.wk-track i,.won-ic,.won-ic path,.won-confetti i{animation:none}.won-confetti{display:none}}
+@media (prefers-reduced-motion:reduce){.wk-track i,.won-ic,.won-ic path{animation:none}}
 @media (max-width:380px){.quick-pins{gap:7px}.quick-pins .quick-btn{font-size:14px}.hero-pill{padding:9px 10px;font-size:16px}}
 @media (min-width:1000px){
   .side-find{display:flex;align-items:center;gap:var(--space-2);min-height:46px;padding:0 var(--space-3);border-radius:var(--radius-md);background:var(--color-bg);border:2px solid var(--frame);color:var(--color-muted);font-size:15px;font-weight:600;text-align:right}
@@ -2188,8 +2183,6 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
   .big-text .hub{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
   .big-text .quick-pins{grid-template-columns:repeat(8,1fr)}
 }
-/* قصاصات الاحتفال: مواضع وتأخير ثابتة */
-.won-confetti i:nth-child(1){left:4%;animation-delay:0.00s}.won-confetti i:nth-child(2){left:12%;animation-delay:0.35s}.won-confetti i:nth-child(3){left:19%;animation-delay:0.20s}.won-confetti i:nth-child(4){left:27%;animation-delay:0.05s}.won-confetti i:nth-child(5){left:33%;animation-delay:0.40s}.won-confetti i:nth-child(6){left:41%;animation-delay:0.25s}.won-confetti i:nth-child(7){left:48%;animation-delay:0.10s}.won-confetti i:nth-child(8){left:55%;animation-delay:0.45s}.won-confetti i:nth-child(9){left:61%;animation-delay:0.30s}.won-confetti i:nth-child(10){left:68%;animation-delay:0.15s}.won-confetti i:nth-child(11){left:74%;animation-delay:0.00s}.won-confetti i:nth-child(12){left:80%;animation-delay:0.35s}.won-confetti i:nth-child(13){left:86%;animation-delay:0.20s}.won-confetti i:nth-child(14){left:91%;animation-delay:0.05s}.won-confetti i:nth-child(15){left:96%;animation-delay:0.40s}.won-confetti i:nth-child(16){left:23%;animation-delay:0.25s}
 
 /* ===== أزرار الأقسام والاختصارات: بطاقة بإطار ملوّن وأيقونة لامعة وموجة في أسفلها ===== */
 .hub-green,.q-green{--t1:#10d98a;--t2:#067a5c;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2310d98a' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%2310d98a' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}

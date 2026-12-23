@@ -152,9 +152,9 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
  * manage: يُظهر «عدّل» و«ألغِ» لفاتورة بيع قائمة (صلاحية invoices). onChanged: بعد إلغائها (لتُحدَّث الشاشة تحتها).
  */
 /**
- * «تم البيع»: علامة الصح وكلمة طيبة، والباقي للزبون كبيرًا (أهم رقم في تلك اللحظة).
+ * «تم البيع»: المبلغ ورقم الفاتورة اليوم، والباقي للزبون كبيرًا (أهم رقم في تلك اللحظة).
  * دُفع نقدًا بضغطة ولم يُكتب المستلم؟ «كم أعطاك؟»: ورقة النقد بضغطة فيظهر الباقي (للحساب فقط، لا يغيّر الفاتورة).
- * won: { change, cheer: saleCheer(), cash: المبلغ إن دُفع كله نقدًا بعملة المحل, onGiven(المستلم، الباقي) }.
+ * won: { change, note: saleNote(), cash: المبلغ إن دُفع كله نقدًا بعملة المحل, onGiven(المستلم، الباقي) }.
  */
 function wonCard(won, invoice) {
   const cur = app.shop?.base_currency || 'ILS';
@@ -172,9 +172,8 @@ function wonCard(won, invoice) {
   if (bills.length) chip(won.cash, 'exact', icon('check', 18), 'المبلغ كامل');
   for (const b of bills) if (b !== won.cash) chip(b, '', num((b / 10 ** (CURRENCIES[cur]?.minor ?? 2)).toLocaleString('en-US')));
   return h('div', { class: 'won' },
-    won.cheer.party ? h('div', { class: 'won-confetti', 'aria-hidden': 'true' }, ...Array.from({ length: 16 }, () => h('i'))) : null,
     h('span', { class: 'won-ic' }, icon('check', 34)),
-    h('div', { class: 'won-main', role: 'status' }, h('strong', null, 'تم البيع'), h('span', null, won.cheer.text.replace(/\s*🎉/u, ''))),
+    h('div', { class: 'won-main', role: 'status' }, h('strong', null, 'تم البيع'), h('span', null, won.note)),
     h('b', { class: 'won-total' }, num(formatMoney(invoice.total, invoice.currency || cur))),
     chips.length ? h('div', { class: 'won-bills', role: 'group', 'aria-label': 'كم أعطاك الزبون؟' }, h('span', { class: 'won-ask' }, 'كم أعطاك الزبون؟'), h('div', { class: 'won-notes' }, ...chips)) : null,
     change);
