@@ -458,4 +458,48 @@ select public.cashier_license_checkin(:S7, 'DEV-OLD-0007');
 select pg_temp.check(not public.cashier_license_ok(:S7), 'a shop with one old device still gets no new trial');
 reset role;
 
+-- ===== 0023: الخروج، وتجميد الحساب، وحذفه
+\set S8 '''88888888-8888-8888-8888-888888888888'''
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c8', false);
+select public.cashier_create_shop(:S8, 'محل للحذف', 'other');
+select pg_temp.expect_error($q$select public.cashier_account_logout('88888888-8888-8888-8888-888888888888')$q$, 'logging out of a shop without an account');
+select public.cashier_account_set(:S8, '970599000888', 'secret88');
+insert into cashier_products (id, shop_id, name, updated_at) values ('88888888-0000-0000-0000-00000000000a', :S8, 'موز', now());
+insert into storage.objects (bucket_id, name) values ('cashier-media', '88888888-8888-8888-8888-888888888888/products/x.webp');
+select pg_temp.check(public.cashier_account_logout(:S8), 'the device logs out');
+select pg_temp.check(not public.cashier_is_member(:S8), 'after logout the device is not a member');
+select pg_temp.check((select count(*) = 0 from cashier_products where shop_id = :S8), 'and reads nothing');
+select pg_temp.check(not public.cashier_account_logout(:S8), 'a second logout changes nothing');
+select pg_temp.check((public.cashier_account_login('970599000888', 'secret88')->>'ok')::boolean, 'and signs in again with the password');
+select pg_temp.expect_error($q$select public.cashier_admin_delete_shop('88888888-8888-8888-8888-888888888888', 'محل للحذف')$q$, 'owner deletes a shop from the panel function');
+select pg_temp.expect_error($q$select * from cashier_deleted_shops$q$, 'deleted shops not readable');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select public.cashier_admin_activate(:S8, 'monthly', 30, '');
+select pg_temp.expect_error($q$select public.cashier_admin_delete_shop('88888888-8888-8888-8888-888888888888', 'محل للحذف')$q$, 'a shop that is not frozen is not deleted');
+select public.cashier_admin_set(:S8, '{"is_active": false}');
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000d8', false);
+select pg_temp.check(public.cashier_account_login('970599000888', 'secret88')->>'reason' = 'frozen', 'no device signs in to a frozen account');
+select pg_temp.check(not public.cashier_is_member(:S8), 'nor becomes a member');
+select pg_temp.check(public.cashier_account_login('970599000888', 'wrong')->>'reason' = 'bad', 'and a wrong password is not told that it is frozen');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.expect_error($q$select public.cashier_admin_delete_shop('88888888-8888-8888-8888-888888888888', 'محل آخر')$q$, 'the name must match');
+reset role;
+create temp table before as select (select count(*) from cashier_shops) shops, (select count(*) from cashier_products where shop_id <> :S8) products, (select count(*) from cashier_admin_payments) pays;
+set role authenticated;
+select pg_temp.check(public.cashier_admin_delete_shop(:S8, 'محل للحذف'), 'admin deletes a frozen shop');
+select pg_temp.check(not public.cashier_admin_delete_shop(:S8, 'محل للحذف'), 'deleting it again changes nothing');
+select pg_temp.check((select l->'details'->>'products' = '1' and l->>'label' = 'محل للحذف' from jsonb_array_elements(public.makeflow_admin_audit(1000)->'log') l where l->>'action' = 'shop.delete'), 'the deletion is logged once');
+select pg_temp.check((select x->>'name' = 'محل للحذف' and x->>'phone' = '970599000888' from jsonb_array_elements(public.cashier_admin_data()->'deleted') x), 'the panel lists it as deleted');
+select pg_temp.check((select count(*) = 1 from jsonb_array_elements(public.cashier_admin_data()->'payments') p where p->>'shop_id' = '88888888-8888-8888-8888-888888888888'), 'its payment stays in the income');
+reset role;
+select pg_temp.check((select b.shops - 1 = (select count(*) from cashier_shops) and b.products = (select count(*) from cashier_products) and b.pays = (select count(*) from cashier_admin_payments) from before b), 'only that shop is gone');
+select pg_temp.check(not exists (select 1 from cashier_accounts where shop_id = :S8) and not exists (select 1 from cashier_shop_members where shop_id = :S8) and not exists (select 1 from storage.objects where name like '88888888-%'), 'with its account, members and images');
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-0000000000c8', false);
+select pg_temp.check((select (r->>'deleted')::boolean and not (r->>'is_active')::boolean from public.cashier_license_checkin(:S8, 'DEV-DEL-0008') r), 'its device learns that it was deleted');
+select pg_temp.expect_error($q$select public.cashier_create_shop('88888888-8888-8888-8888-888888888888', 'محل للحذف', 'other')$q$, 'a device cannot bring the deleted shop back');
+select pg_temp.expect_error($q$select public.cashier_license_checkin('99999999-9999-9999-9999-999999999999', 'DEV-DEL-0008')$q$, 'an unknown shop is still refused');
+reset role;
+
 \echo ALL SCHEMA TESTS PASSED

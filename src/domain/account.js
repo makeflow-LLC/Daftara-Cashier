@@ -83,5 +83,6 @@ export function loginProblem(r) {
     const m = Math.ceil((r.wait || 30) / 60);
     return `محاولات كثيرة خاطئة. انتظر ${m} ${m === 1 ? 'دقيقة' : 'دقائق'} ثم حاول`;
   }
+  if (r.reason === 'frozen') return 'هذا الحساب مجمّد — تواصل مع MakeFlow لتفعيله';
   return 'الرقم أو كلمة السر غير صحيحة';
 }

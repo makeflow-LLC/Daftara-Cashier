@@ -10,6 +10,7 @@ import { PRIVACY_URL, TERMS_URL } from '../../core/account.js';
 import { displayPhone, resetRequestMessage, MIN_PASSWORD, passwordReminderDue } from '../../domain/account.js';
 import { openLink } from '../customers/customers.js';
 import { SUPPORT_PHONE } from '../help/feedback.js';
+import { saveBackup } from '../tools/tools.js';
 
 const phoneInput = (value = '') => input({ type: 'tel', inputmode: 'tel', dir: 'ltr', placeholder: '059xxxxxxx', maxlength: 20, autocomplete: 'tel', value });
 const passInput = (ph = `${MIN_PASSWORD} أحرف أو أرقام على الأقل`, auto = 'current-password') => input({ type: 'password', dir: 'ltr', placeholder: ph, autocomplete: auto, maxlength: 64 });
@@ -35,6 +36,11 @@ export function renderAccount(el, params = {}) {
       fill(body, h('div', { class: 'acc-card acc-warn' }, icon('alert', 28), h('div', null, h('strong', null, 'غير متاح في هذه النسخة'), h('span', null, 'هذه النسخة غير متصلة بالخادم.'))));
       return;
     }
+    if (app.license.state.deleted) {
+      fill(body, h('div', { class: 'acc-card acc-warn' }, icon('alert', 28), h('div', null, h('strong', null, 'حُذف حساب هذا المحل'),
+        h('span', null, 'ما على هذا الجهاز للقراءة فقط. احفظ نسخة احتياطية إن أردت، ثم اخرج لتبدأ من جديد أو تدخل بحساب آخر.'))), logoutButton());
+      return;
+    }
     const phone = await app.account.phone();
     if (phone && !editing) {
       fill(body,
@@ -46,7 +52,8 @@ export function renderAccount(el, params = {}) {
             h('li', null, 'ثبّت دفترة كاشير على الجهاز الجديد'),
             h('li', null, 'اضغط «عندي حساب — ادخل برقم الهاتف»'),
             h('li', null, 'اكتب رقمك وكلمة السر: يرجع محلك كاملًا'))),
-        button('غيّر كلمة السر أو الرقم', { kind: 'outline', block: true, icon: 'edit', onclick: () => paint(true) }));
+        button('غيّر كلمة السر أو الرقم', { kind: 'outline', block: true, icon: 'edit', onclick: () => paint(true) }),
+        logoutButton());
       return;
     }
     const ph = phoneInput(phone ? displayPhone(phone) : (app.shop?.phone || ''));
@@ -82,6 +89,37 @@ export function renderAccount(el, params = {}) {
   }
   paint();
   app.account.refresh().then((p) => { if (p) paint(); });
+}
+
+// ---------- تسجيل الخروج من هذا الجهاز ----------
+function logoutButton() {
+  const btn = button('تسجيل الخروج من هذا الجهاز', { kind: 'text', block: true, onclick: () => busy(btn, openLogout) });
+  btn.classList.add('acc-logout');
+  return btn;
+}
+
+/** يرفع ما على الجهاز أولًا، ثم يسأل، ثم يمسح بيانات المحل من الجهاز (وتبقى على الخادم). */
+async function openLogout() {
+  const p = await app.account.prepareLogout();
+  const risky = p.deleted || p.pending > 0;
+  const go = button(risky ? 'اخرج واحذف ما على الجهاز' : 'اخرج', { block: true, size: 'lg', kind: risky ? 'danger' : 'primary', onclick: () => busy(go, async () => {
+    // force فقط لما رآه صاحب المحل ووافق عليه
+    await app.account.logout({ force: risky });
+    location.hash = '#/';
+    location.reload();
+  }) });
+  openSheet((close) => h('div', null,
+    p.deleted ? h('div', { class: 'acc-card acc-warn' }, icon('alert', 26),
+      h('div', null, h('strong', null, 'حُذف حساب هذا المحل من الخادم'), h('span', null, 'ما على هذا الجهاز هو النسخة الوحيدة. بعد الخروج لا يرجع إلا من نسخة احتياطية.')))
+    : p.pending ? h('div', { class: 'acc-card acc-warn' }, icon('alert', 26),
+      h('div', null, h('strong', null, `${p.pending} سجل لم يُرفع بعد`), h('span', null, 'إن خرجت الآن تضيع هذه السجلات. الأفضل أن تلغي وتكمل المزامنة أولًا.')))
+    : h('div', { class: 'acc-card acc-ok' }, h('span', { class: 'acc-ic' }, icon('check', 26)),
+      h('div', null, h('strong', null, 'كل بياناتك محفوظة على الخادم'), h('span', null, 'تُمسح من هذا الجهاز وحده، ولا تتأثر أجهزتك الأخرى.'))),
+    p.deleted ? null : h('p', { class: 'muted' }, 'للرجوع: ادخل بالرقم ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(p.phone)), ' وكلمة السر. تأكد أنك تذكرها.'),
+    !p.deleted && app.license.state.status === 'blocked' ? h('p', { class: 'muted' }, 'حسابك مجمّد الآن: إن خرجت لا تستطيع الدخول إليه حتى يُفكّ التجميد.') : null,
+    risky ? button('احفظ نسخة احتياطية أولًا', { kind: 'outline', block: true, onclick: () => saveBackup() }) : null,
+    go,
+    button('إلغاء', { kind: 'text', block: true, onclick: () => close() })), { title: 'تسجيل الخروج' });
 }
 
 // ---------- الدخول بحساب موجود: من شاشة الإعداد الأول، ومن «أنشئ حسابك»، ومن «حسابي» ----------

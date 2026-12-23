@@ -58,7 +58,7 @@ function ms(v) {
  * يرجع { status: 'trial'|'active'|'grace'|'expired'|'blocked', readOnly, daysLeft, until, plan }.
  */
 export function licenseState({ now, installedAt, server = null, code = null, play = null }) {
-  if (server && server.is_active === false) return { status: 'blocked', readOnly: true, daysLeft: 0, until: null, plan: server.plan || null };
+  if (server && server.is_active === false) return { status: 'blocked', readOnly: true, daysLeft: 0, until: null, plan: server.plan || null, ...(server.deleted ? { deleted: true } : {}) };
   const paid = [];
   if (server && ms(server.expires_at)) paid.push([ms(server.expires_at), server.plan]);
   if (code && ms(code.expiresAt)) paid.push([ms(code.expiresAt), code.plan]);

@@ -10,8 +10,10 @@ const DAY = 86400000;
 export const LICENSE_META = ['deviceKey', 'installedAt', 'lastSeen', 'license:server', 'license:code', 'license:codeSent', 'license:play', 'license:ai', 'pay:pending'];
 
 export class LicenseError extends Error {
-  constructor() {
-    super('انتهت مدة الاشتراك — التطبيق للقراءة فقط. اشترك لتكمل.');
+  constructor(state = {}) {
+    super(state.deleted ? 'حُذف حساب هذا المحل — التطبيق للقراءة فقط'
+      : state.status === 'blocked' ? 'هذا الحساب مجمّد — التطبيق للقراءة فقط. تواصل مع MakeFlow'
+        : 'انتهت مدة الاشتراك — التطبيق للقراءة فقط. اشترك لتكمل.');
     this.license = true;
   }
 }
@@ -44,7 +46,7 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     const now = trustedNow(clock(), lastSeen);
     if (now > lastSeen + 60000) { lastSeen = now; meta.set('lastSeen', now); }
     const next = licenseState({ now, installedAt, server, code, play });
-    const changed = next.status !== state.status || next.daysLeft !== state.daysLeft || next.plan !== state.plan;
+    const changed = next.status !== state.status || next.daysLeft !== state.daysLeft || next.plan !== state.plan || next.deleted !== state.deleted;
     state = next;
     if (changed) emit(state);
     return state;
@@ -174,7 +176,7 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     get aiCode() { return this.aiUntil ? ai.code : (code ? code.code : ''); },
     /** يرمي LicenseError إن كان الجدول مقفلًا في وضع القراءة فقط. */
     guard(table) {
-      if (state.readOnly && LOCKED_TABLES.includes(table)) throw new LicenseError();
+      if (state.readOnly && LOCKED_TABLES.includes(table)) throw new LicenseError(state);
     },
   };
 }
