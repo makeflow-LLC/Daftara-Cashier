@@ -35,7 +35,8 @@ for node in re.findall(r'<node [^>]*>', xml):
     x1, y1, x2, y2 = map(int, b.groups())
     if x2 <= x1 or y2 <= y1: continue
     hit = ((x1 + x2) // 2, (y1 + y2) // 2)
-    if 'المزيد' in labels and y1 > 1700: bar = y1 - 20  # الشريط أعلى من أزراره بقليل
+    # أعلى الشريط من أعلى زر فيه (لا من الكلمة داخل الزر، وهي أخفض منه): الشريط أعلى من أزراره بقليل
+    if 'المزيد' in labels and y1 > 1700: bar = min(bar or y1, y1 - 20)
     if want in labels: exact.append(hit)
     elif any(want in l for l in labels): partial.append(hit)
 for x, y in exact[:1] or partial[:1]:
