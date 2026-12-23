@@ -1,7 +1,7 @@
 // الحساب: يربط المحل برقم هاتف وكلمة سر على الخادم، ويدخل به من جهاز جديد فتنزل البيانات كاملة.
 // الجهاز يبقى «مجهولًا» عند الخادم؛ الدخول يجعله عضوًا في المحل (cashier_account_login).
 import { HttpError } from '../sync/supabase.js';
-import { accountPhone, passwordProblem, loginProblem, extractResetCode, accountStage } from '../domain/account.js';
+import { accountPhone, passwordProblem, loginProblem, extractResetCode, accountStage, otpCode, otpProblem } from '../domain/account.js';
 import { snapshotDevice, clearShopData, restoreDevice, wipeForLogout } from './backup.js';
 import { uuid } from './ids.js';
 
@@ -42,7 +42,21 @@ export function createAccount(app) {
   let cached = null;   // رقم الحساب المحفوظ على الجهاز (يُقرأ فورًا في حارس التنقل)
   let skipped = false; // «تابع بلا إنترنت» لهذه الجلسة فقط: عند الفتح القادم يُطلب الحساب من جديد
   let stage = 'explore'; // مرحلة المحل: يتجول بحرية ← تذكير لطيف ← الحساب مطلوب
+  let unverified = false; // الخادم يستطيع إرسال رمز، ورقم الحساب لم يؤكَّد بعد
   const remember = async (phone) => { cached = phone; await app.meta.set('account:phone', phone); };
+  /** يسأل الخادم عن حساب المحل: رقمه وهل أُكّد. خادم لم تُشغَّل عليه 0024 لا يذكر التأكيد، فلا يُطلب. */
+  async function ask() {
+    const r = await app.api.rest.rpc('cashier_account_get', { p_shop: app.ctx.shopId });
+    if (!r || !r.phone) return;
+    await remember(r.phone);
+    unverified = r.otp === true && r.verified === false;
+    await app.meta.set('account:verified', r.verified === true);
+  }
+  /** رد الإرسال: { wait } أو خطأ مفهوم. «wait» يعني أن رمزًا أُرسل قبل أقل من دقيقة وما زال صالحًا. */
+  function sentOrThrow(r) {
+    if (r && (r.ok || r.reason === 'wait')) return { wait: Number(r.wait) || 60 };
+    throw new AccountError(otpProblem(r && r.reason), (r && r.reason) || 'server');
+  }
 
   /** يحسب المرحلة من عدد فواتير البيع وعمر المحل (يُستدعى عند الفتح ومع كل تنقّل). */
   async function check() {
@@ -82,8 +96,7 @@ export function createAccount(app) {
     async refresh() {
       if (!app.api || !app.ctx.shopId) return app.meta.get('account:phone');
       try {
-        const r = await app.api.rest.rpc('cashier_account_get', { p_shop: app.ctx.shopId });
-        if (r && r.phone) await remember(r.phone);
+        await ask();
       } catch { /* بلا إنترنت: نبقى على المحفوظ */ }
       return app.meta.get('account:phone');
     },
@@ -102,7 +115,63 @@ export function createAccount(app) {
         await app.api.rest.rpc('cashier_account_set', { p_shop: app.ctx.shopId, p_phone: phone, p_password: password });
       } catch (e) { throw friendly(e, { taken: true }); }
       await remember(phone);
+      try { await ask(); } catch { /* الحساب حُفظ؛ التأكيد يُطلب لاحقًا */ }
       return phone;
+    },
+
+    /** هل نطلب من صاحب المحل تأكيد رقمه؟ (حسب آخر رد من الخادم) */
+    get unverified() { return !!cached && unverified; },
+    /** هل أكّد الرقم؟ (آخر ما عُرف، للعرض بلا إنترنت) */
+    verified: () => app.meta.get('account:verified'),
+
+    /** تأكيد الرقم (1): رمز SMS إلى رقم الحساب. يرجع { wait } أو { done } إن أُكّد من جهاز آخر. */
+    async sendCode() {
+      let r;
+      try { r = await api().rest.rpc('cashier_phone_send', { p_shop: app.ctx.shopId }); } catch (e) { throw friendly(e); }
+      if (r && r.reason === 'done') { unverified = false; await app.meta.set('account:verified', true); return { done: true }; }
+      return sentOrThrow(r);
+    },
+    /** تأكيد الرقم (2). */
+    async confirmCode(text) {
+      const code = otpCode(text);
+      if (!code) throw new AccountError('اكتب الرمز: 6 أرقام');
+      let r;
+      try { r = await api().rest.rpc('cashier_phone_confirm', { p_shop: app.ctx.shopId, p_code: code }); } catch (e) { throw friendly(e); }
+      if (!r || !r.ok) throw new AccountError(otpProblem(r && r.reason));
+      unverified = false;
+      await app.meta.set('account:verified', true);
+    },
+
+    /**
+     * نسيت كلمة السر برمز SMS (1). يرجع { phone, wait }، أو { phone, manual: true } إن كان الطريق واتساب
+     * (رقم لم يؤكَّد، أو الخدمة مطفأة أو معطّلة أو بلغت حدّها، أو خادم قديم).
+     */
+    async resetSend(rawPhone) {
+      const phone = accountPhone(rawPhone);
+      if (!phone) throw new AccountError('اكتب رقم جوال صحيحًا');
+      const a = await session();
+      let r;
+      try { r = await a.rest.rpc('cashier_reset_send', { p_phone: phone }); } catch (e) {
+        if (e instanceof HttpError && e.status === 404) return { phone, manual: true };
+        throw friendly(e);
+      }
+      if (r && r.reason === 'unknown') throw new AccountError(otpProblem('unknown'));
+      if (r && (r.ok || r.reason === 'wait')) return { phone, ...sentOrThrow(r) };
+      return { phone, manual: true };
+    },
+    /** نسيت كلمة السر برمز SMS (2): الرمز + كلمة السر الجديدة. */
+    async resetConfirm(rawPhone, text, password, confirm) {
+      const phone = accountPhone(rawPhone);
+      const code = otpCode(text);
+      if (!phone) throw new AccountError('اكتب رقم جوال صحيحًا');
+      if (!code) throw new AccountError('اكتب الرمز: 6 أرقام');
+      const bad = passwordProblem(password, confirm);
+      if (bad) throw new AccountError(bad);
+      const a = await session();
+      let r;
+      try { r = await a.rest.rpc('cashier_reset_confirm', { p_phone: phone, p_code: code, p_password: password }); } catch (e) { throw friendly(e); }
+      if (!r || !r.ok) throw new AccountError(otpProblem(r && r.reason));
+      return true;
     },
 
     /** الدخول من جهاز جديد. عند النجاح تكون بيانات المحل نزلت على الجهاز. */
@@ -185,6 +254,7 @@ export function createAccount(app) {
       app.ctx.deviceId = uuid();
       await wipeForLogout(app.db, { deviceId: app.ctx.deviceId, deviceKey: key });
       cached = null;
+      unverified = false;
     },
 
     /**

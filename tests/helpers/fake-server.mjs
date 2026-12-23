@@ -18,7 +18,7 @@ export function createFakeServer() {
   const accounts = new Map(); // phone → {shop, pass, fails}
   let seq = 0;
   let users = 0;
-  const server = { offline: false, reject: null, frozen: new Set(), old: false, requests: 0, tables, members };
+  const server = { offline: false, reject: null, frozen: new Set(), old: false, otp: false, sms: [], requests: 0, tables, members };
 
   function tbl(name) {
     if (!tables.has(name)) tables.set(name, new Map());
@@ -121,13 +121,36 @@ export function createFakeServer() {
           const other = accounts.get(a.p_phone);
           if (other && other.shop !== a.p_shop) throw new HttpError(409, { code: '23505', message: 'phone taken' }, fn);
           for (const [ph, acc] of accounts) if (acc.shop === a.p_shop) accounts.delete(ph);
-          accounts.set(a.p_phone, { shop: a.p_shop, pass: a.p_password, fails: 0 });
+          accounts.set(a.p_phone, { shop: a.p_shop, pass: a.p_password, fails: 0, verified: !!other?.verified });
           return { phone: a.p_phone };
         }
         if (fn === 'cashier_account_get') {
           if (!isMember(a.p_shop, uid())) return null;
-          for (const [ph, acc] of accounts) if (acc.shop === a.p_shop) return { phone: ph };
+          for (const [ph, acc] of accounts) if (acc.shop === a.p_shop) return server.old ? { phone: ph } : { phone: ph, verified: acc.verified, otp: server.otp };
           return null;
+        }
+        // رمز SMS (مثل 0024_phone_otp.sql): server.sms ما «أُرسل»، وserver.smsWait لمن طلب رمزًا قبل دقيقة
+        if (/^cashier_(phone|reset)_/.test(fn)) {
+          if (server.old) throw new HttpError(404, { code: 'PGRST202', message: 'no function' }, fn);
+          const phone = a.p_phone || [...accounts].find(([, x]) => x.shop === a.p_shop)?.[0];
+          const acc = accounts.get(phone);
+          const kind = fn.startsWith('cashier_phone') ? 'verify' : 'reset';
+          if (kind === 'verify' && !isMember(a.p_shop, uid())) throw new HttpError(403, { code: '42501', message: 'not the owner' }, fn);
+          if (fn.endsWith('_send')) {
+            if (!acc) return { ok: false, reason: 'unknown' };
+            if (kind === 'verify' && acc.verified) return { ok: false, reason: 'done' };
+            if (kind === 'reset' && !acc.verified) return { ok: false, reason: 'unverified' };
+            if (!server.otp) return { ok: false, reason: 'off' };
+            if (server.smsFail) return { ok: false, reason: server.smsFail, wait: 40 };
+            acc.code = { kind, value: String(100000 + server.sms.length) };
+            server.sms.push({ phone, code: acc.code.value });
+            return { ok: true, wait: 60 };
+          }
+          if (!acc?.code || acc.code.kind !== kind) return { ok: false, reason: 'expired' };
+          if (acc.code.value !== a.p_code) return { ok: false, reason: 'bad' };
+          acc.code = null;
+          if (kind === 'verify') acc.verified = true; else { acc.pass = a.p_password; acc.fails = 0; }
+          return { ok: true };
         }
         if (fn === 'cashier_account_logout') {
           if (server.old) throw new HttpError(404, { code: 'PGRST202', message: 'no function' }, fn);

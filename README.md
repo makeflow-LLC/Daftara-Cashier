@@ -625,6 +625,13 @@ already knows the old id as a device of the trial shop and `cashier_devices.id` 
 second shop failed with 23505. The licence key stays the one derived from the old id (meta `deviceKey`), so the trial and
 a web activation code still match. A 23505 is reported as "phone taken" only when it comes from `cashier_account_set`.
 
+**Phone confirmation and password reset by SMS** (`0024_phone_otp.sql`, 1.49.0): the server makes a 6-digit code and sends
+it itself through TweetSMS with the Postgres `http` extension; the key is entered once in the admin panel, and neither the
+app nor this repository ever holds it. Codes last 10 minutes and 5 tries, one a minute and 5 a day per phone, with a daily
+cap over all phones. `cashier_account_get` returns `verified` and `otp` (can we send to this phone now?); only when `otp` is
+true does the app show «أكّد رقم جوالك» (banner, and a sheet once a day), so nothing changes before the key is set.
+Reset by code needs a confirmed phone; everyone else keeps the WhatsApp code. Palestinian mobiles only (970/972 5x).
+
 **Logging out** («حسابي» → `account.logout()`): needs internet and an account; syncs first, says how many records are
 still unsent, leaves the membership (`cashier_account_logout`, optional on an older server), then `wipeForLogout` clears
 the shop and the session from the device. The licence key, install date and printer stay (the trial does not restart), and
