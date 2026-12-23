@@ -19,7 +19,8 @@ const dateText = (t) => new Date(t).toLocaleDateString('en-GB');
 
 /** نص الحالة (نقي، للاختبار وللافتة الرئيسية). */
 export function statusText(s) {
-  if (s.status === 'blocked') return { tone: 'bad', title: 'الاشتراك موقوف', sub: 'تواصل مع MakeFlow لإعادة التفعيل' };
+  if (s.deleted) return { tone: 'bad', title: 'حُذف حساب هذا المحل', sub: 'ما على هذا الجهاز للقراءة فقط. اخرج من «حسابي» لتبدأ من جديد' };
+  if (s.status === 'blocked') return { tone: 'bad', title: 'هذا الحساب مجمّد', sub: 'للقراءة فقط — تواصل مع MakeFlow لإعادة التفعيل' };
   if (s.status === 'expired') return { tone: 'bad', title: 'انتهت المدة — قراءة فقط', sub: 'بياناتك محفوظة. اشترك لتكمل البيع' };
   if (s.status === 'grace') return { tone: 'warn', title: 'انتهى اشتراكك', sub: `جدّد خلال ${s.daysLeft} يوم حتى لا يتوقف البيع` };
   if (s.status === 'active') return { tone: 'ok', title: `اشتراك ${PLAN_LABEL[s.plan] || ''} فعّال`.replace('  ', ' '), sub: s.until ? `حتى ${dateText(s.until)} — باقي ${s.daysLeft} يوم` : '' };
@@ -34,7 +35,7 @@ export function licenseBanner() {
   return h('button', { class: `lic-banner lic-${t.tone}`, type: 'button', onclick: () => navigate('/subscribe') },
     icon(s.readOnly ? 'alert' : 'star', 26),
     h('span', { class: 'row-main' }, h('strong', null, t.title), h('span', null, t.sub)),
-    h('span', { class: 'lic-cta' }, s.status === 'active' ? 'جدّد' : 'اشترك'));
+    h('span', { class: 'lic-cta' }, s.status === 'active' ? 'جدّد' : s.status === 'blocked' ? 'التفاصيل' : 'اشترك'));
 }
 
 /**

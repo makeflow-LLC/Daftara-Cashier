@@ -8,6 +8,7 @@ import { createSyncEngine } from '../src/sync/engine.js';
 import { createAccount } from '../src/core/account.js';
 import { makeClock } from '../src/domain/merge.js';
 import { uuid } from '../src/core/ids.js';
+import { licenseState } from '../src/domain/license.js';
 import { createFakeServer } from './helpers/fake-server.mjs';
 
 let n = 0;
@@ -215,4 +216,81 @@ test('creating an account with a phone that already has one says so (kind "taken
   const b = await device(server, uuid());
   await b.store.put('shops', { id: b.ctx.shopId, name: 'تجربة' });
   await assert.rejects(b.account.protect('0599123456', 'abcdef', 'abcdef'), (e) => e.kind === 'taken' && /عندي حساب/.test(e.message));
+});
+
+// ---------- تسجيل الخروج ----------
+async function shopWithAccount(server, phone = '0599777001') {
+  const shopId = uuid();
+  const a = await device(server, shopId);
+  a.license = { state: {} };
+  await a.meta.set('shopId', shopId);
+  await a.meta.set('deviceId', a.ctx.deviceId);
+  await a.store.put('shops', { id: shopId, name: 'خضار المدينة', shop_type: 'grocery' });
+  const p = await a.store.put('products', { name: 'موز', sell_price: 500 });
+  await a.store.append('movements', { product_id: p.id, type: 'opening', qty: 10000 });
+  return { a, shopId, p, phone };
+}
+
+test('logout uploads first, wipes the device, and the same account brings everything back', async () => {
+  for (const old of [false, true]) { // old: خادم لم تُشغَّل عليه 0023
+    const server = createFakeServer();
+    server.old = old;
+    const { a, shopId, p, phone } = await shopWithAccount(server);
+    await a.account.protect(phone, 'secret1', 'secret1');
+    await a.meta.set('installedAt', 111);
+    await a.meta.set('license:server', { is_active: true });
+    await a.meta.set('printer', { name: 'X' });
+    await a.meta.set('applock', { pin: '1' });
+    await a.store.put('products', { name: 'بصل', sell_price: 300 }); // لم يُرفع بعد
+    const before = a.ctx.deviceId;
+    assert.deepEqual(await a.account.prepareLogout(), { phone: '970599777001', deleted: false, pending: 0 });
+    await a.account.logout();
+    assert.equal(await a.db.products.count(), 0);
+    assert.equal(await a.db.shops.count(), 0);
+    assert.equal(await a.db.outbox.count(), 0);
+    for (const k of ['shopId', 'account:phone', 'license:server', 'auth', 'remote', 'applock']) assert.equal(await a.meta.get(k), null, k);
+    assert.equal(await a.meta.get('installedAt'), 111, 'the trial does not restart');
+    assert.deepEqual(await a.meta.get('printer'), { name: 'X' });
+    assert.notEqual(await a.meta.get('deviceId'), before);
+    assert.equal(await a.meta.get('deviceKey'), before.replace(/-/g, '').slice(0, 32), 'activation codes still fit this device');
+    assert.equal(await a.account.phone(), null);
+    assert.deepEqual(await a.sync.run({ force: true }), { skipped: 'no-shop' });
+
+    const r = await a.account.login(phone, 'secret1');
+    assert.equal(r.shopId, shopId);
+    assert.equal(await a.db.products.count(), 2, 'the unsent product was uploaded before logging out');
+    assert.equal((await a.db.stock.get(p.id)).qty, 10000);
+    assert.equal(await a.meta.get('devicePrefix'), 'B', 'a fresh letter, so invoice numbers never repeat');
+  }
+});
+
+test('logout is refused offline, without an account, and with unsent records unless accepted', async () => {
+  const server = createFakeServer();
+  const { a, phone } = await shopWithAccount(server);
+  await assert.rejects(a.account.logout(), (e) => e.kind === 'unprotected');
+  await a.account.protect(phone, 'secret1', 'secret1');
+  server.offline = true;
+  await assert.rejects(a.account.logout(), (e) => e.kind === 'offline');
+  server.offline = false;
+  server.reject = (name) => name === 'cashier_products';
+  await a.store.put('products', { name: 'بطاطا', sell_price: 200 });
+  await a.sync.run();
+  assert.ok((await a.account.prepareLogout()).pending > 0);
+  await assert.rejects(a.account.logout(), (e) => e.kind === 'pending');
+  assert.equal(await a.db.products.count(), 2, 'nothing was wiped');
+  await a.account.logout({ force: true });
+  assert.equal(await a.db.products.count(), 0);
+});
+
+test('a frozen account cannot be signed in to; a deleted shop can only be left', async () => {
+  const server = createFakeServer();
+  const { a, shopId, phone } = await shopWithAccount(server);
+  await a.account.protect(phone, 'secret1', 'secret1');
+  server.frozen.add(shopId);
+  await assert.rejects((await device(server)).account.login(phone, 'secret1'), /مجمّد/);
+  a.license.state = licenseState({ now: 1, installedAt: 1, server: { is_active: false, deleted: true } });
+  assert.equal(a.license.state.readOnly, true);
+  assert.equal((await a.account.prepareLogout()).deleted, true);
+  await a.account.logout({ force: true });
+  assert.equal(await a.db.shops.count(), 0);
 });

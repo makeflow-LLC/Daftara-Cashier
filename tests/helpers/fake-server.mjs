@@ -18,7 +18,7 @@ export function createFakeServer() {
   const accounts = new Map(); // phone → {shop, pass, fails}
   let seq = 0;
   let users = 0;
-  const server = { offline: false, reject: null, requests: 0, tables, members };
+  const server = { offline: false, reject: null, frozen: new Set(), old: false, requests: 0, tables, members };
 
   function tbl(name) {
     if (!tables.has(name)) tables.set(name, new Map());
@@ -48,6 +48,7 @@ export function createFakeServer() {
         return sessionRef.current;
       },
       async userId() { return sessionRef.current?.user_id || null; },
+      async signOut() { sessionRef.current = null; },
     };
     const uid = () => sessionRef.current?.user_id;
     const rest = {
@@ -128,12 +129,17 @@ export function createFakeServer() {
           for (const [ph, acc] of accounts) if (acc.shop === a.p_shop) return { phone: ph };
           return null;
         }
+        if (fn === 'cashier_account_logout') {
+          if (server.old) throw new HttpError(404, { code: 'PGRST202', message: 'no function' }, fn);
+          return !!members.get(a.p_shop)?.delete(uid());
+        }
         if (fn === 'cashier_account_login') {
           const acc = accounts.get(a.p_phone);
           if (!acc) return { ok: false, reason: 'bad' };
           if (acc.fails >= 5) return { ok: false, reason: 'locked', wait: 30 };
           if (acc.pass !== a.p_password) { acc.fails++; return { ok: false, reason: 'bad' }; }
           acc.fails = 0;
+          if (server.frozen.has(acc.shop)) return { ok: false, reason: 'frozen' };
           members.get(acc.shop).add(uid());
           const shop = tbl('cashier_shops').get(acc.shop);
           return { ok: true, shop_id: acc.shop, name: shop && shop.name };
