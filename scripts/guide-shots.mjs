@@ -36,7 +36,7 @@ const posDesk = async () => {
     printers: async () => [{ name: 'XP-80C', label: 'XP-80C' }, { name: 'XP-365B', label: 'XP-365B (ملصقات)' }], send: ok, warm: ok,
     ports: async () => ({ ok: true, value: [{ path: 'COM3', label: 'USB Serial Port (COM3)' }] }), scanNet: async () => ({ ok: true, value: [] }),
     scaleStart: async (o, onText) => { window.stubScale = setInterval(() => onText('ST,GS,+  1.350kg\r\n'), 200); return { ok: true }; }, scaleStop: async () => { clearInterval(window.stubScale); },
-    displayInfo: async () => ({ count: 2 }), displayShow: async () => true, displayHide: ok, displayExtend: ok, kiosk: async () => ({ startup: true, full: true }), setKiosk: async (p) => p,
+    displayInfo: async () => ({ count: 2 }), displayShow: async () => true, displayHide: ok, displayExtend: ok, displayTouch: ok, kiosk: async () => ({ startup: true, full: true }), setKiosk: async (p) => p,
   };
   await app.meta.set('printer', { target: { kind: 'win', name: 'XP-80C' }, paper: 80, auto: true, drawer: true });
   await app.meta.set('scanner:ok', true);

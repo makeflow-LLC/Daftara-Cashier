@@ -93,6 +93,11 @@ const SAMPLE = {
     { name: 'بندورة', qty: 1350, unit: 'kg', unit_price: 600, total: 810 }, { name: 'زيت ذرة 1.8 لتر', qty: 1000, unit: 'piece', unit_price: 2140, total: 1940 }] },
   done: { kind: 'done', total: 4550, paid: 5000, change: 450 },
 };
+const TOUCH_STEPS = [
+  'اضغط الزر، وإن سألك ويندوز فاختر «نعم». تظهر كتابة على إحدى الشاشتين.',
+  'ظهرت على شاشة الزبون؟ لا تلمسها، واضغط Enter.',
+  'ظهرت على شاشتك؟ المسها بإصبعك. وإن بقيت كتابة بعدها فاضغط Enter حتى تختفي.',
+];
 export function renderDisplaySettings(el) {
   const body = h('div');
   el.append(header('شاشة الزبون', { back: true }), h('div', { class: 'page' }, body));
@@ -132,10 +137,17 @@ export function renderDisplaySettings(el) {
         h('div', null, h('strong', null, 'الجهاز يرى شاشة واحدة'),
           h('span', null, customerDisplay.canExtend ? 'إن كانت الشاشة الثانية تعرض نفس ما تراه أنت فهي في وضع «النسخ». افصلهما.' : 'تأكد أن الشاشة الثانية موصولة ومشغّلة.'))) : null,
       single && customerDisplay.canExtend ? button('افصل الشاشتين', { block: true, size: 'lg', icon: 'swap', onclick: extend }) : null,
-      d.on && !popup && !single ? h('div', { class: 'acc-card acc-ok section' }, h('span', { class: 'acc-ic' }, icon('check', 30)), h('div', null, h('strong', null, 'شاشة الزبون تعمل'), h('span', null, 'افتح «بيع» وأضف صنفًا: يظهر عليها فورًا.'))) : null);
+      d.on && !popup && !single ? h('div', { class: 'acc-card acc-ok section' }, h('span', { class: 'acc-ic' }, icon('check', 30)), h('div', null, h('strong', null, 'شاشة الزبون تعمل'), h('span', null, 'افتح «بيع» وأضف صنفًا: يظهر عليها فورًا.'))) : null,
+      d.on && !single && customerDisplay.canFixTouch ? section('اللمس لا يعمل على شاشتك؟',
+        h('p', { class: 'muted' }, 'بعد فصل الشاشتين قد يرسل ويندوز اللمس إلى شاشة الزبون. يُضبط مرة واحدة، وتحتاج ماوس ولوحة مفاتيح.'),
+        h('ol', { class: 'steps' }, ...TOUCH_STEPS.map((t) => h('li', null, t))),
+        button('أصلح اللمس', { block: true, icon: 'phone', onclick: touch })) : null);
+  }
+  async function touch() {
+    try { await customerDisplay.fixTouch(); feedback.ok(); toast('المس شاشتك الآن. إن لم تستجب فأعد تشغيل الجهاز وكرّر', { kind: 'ok', ms: 8000 }); } catch (e) { fail(e); }
   }
   async function extend() {
-    try { await customerDisplay.extend(); await customerDisplay.open(); feedback.ok(); toast('فُصلت الشاشتان', { kind: 'ok' }); } catch (e) { fail(e); }
+    try { await customerDisplay.extend(); await customerDisplay.open(); feedback.ok(); toast('فُصلت الشاشتان. جرّب لمس شاشتك', { kind: 'ok', ms: 6000 }); } catch (e) { fail(e); }
     paint();
   }
 

@@ -11,7 +11,7 @@ const { app, BrowserWindow, ipcMain, shell, Menu, protocol, net } = require('ele
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const spooler = require('./spooler.js');
 const devices = require('./devices.js');
@@ -121,6 +121,30 @@ ipcMain.handle('display:extend', () => answer(async () => {
   await new Promise((r) => setTimeout(r, 1500)); // ويندوز يرتّب الشاشات
   return screens.count();
 }));
+// بعد الفصل قد يرسل ويندوز اللمس إلى الشاشة الأخرى. أداة ويندوز نفسها (زر Setup في «إعدادات الكمبيوتر اللوحي») تسأل أي شاشة هي شاشة اللمس.
+// اختصار (.lnk) لأن openPath لا يمرّر معاملات، وهو يطلب إذن المسؤول إن لزم. ينتهي الطلب حين تُغلق الأداة.
+let touchTool = null;
+ipcMain.handle('display:touch', () => answer(() => (touchTool ||= fixTouch().finally(() => { touchTool = null; }))));
+async function fixTouch() {
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'MultiDigiMon.exe');
+  if (process.platform !== 'win32' || !fs.existsSync(exe)) throw new Error('NO_TOOL');
+  const link = path.join(app.getPath('userData'), 'touch.lnk');
+  if (!shell.writeShortcutLink(link, { target: exe, args: '-touch' })) throw new Error('NO_TOOL');
+  const wasOn = screens.isOn();
+  screens.hide(); // حتى لا تغطي شاشة الزبون سؤال ويندوز
+  try {
+    if (await shell.openPath(link)) throw new Error('DENIED');
+    const running = () => new Promise((r) => { execFile('tasklist.exe', ['/NH', '/FI', 'IMAGENAME eq MultiDigiMon.exe'], { windowsHide: true }, (e, out) => r(!e && /MultiDigiMon/i.test(out))); });
+    const until = Date.now() + 180000;
+    let asked = false;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1000));
+      if (Date.now() > until || !(await running())) break;
+      asked = true;
+    }
+    if (!asked) throw new Error('NOT_ASKED'); // أُغلقت قبل أن يلمس أحد شيئًا: ويندوز لا يرى شاشة لمس
+  } finally { if (wasOn) screens.show(); }
+}
 
 /* ---------- البرنامج كجهاز كاشير: يفتح مع ويندوز، وملء الشاشة ---------- */
 const windowPrefs = () => path.join(app.getPath('userData'), 'window.json');

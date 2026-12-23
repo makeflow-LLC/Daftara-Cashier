@@ -51,4 +51,6 @@ const count = () => screen.getAllDisplays().length;
 function show() { wanted = true; return place(); }
 function hide() { wanted = false; place(); }
 
-module.exports = { init, count, show, hide };
+const isOn = () => wanted;
+
+module.exports = { init, count, show, hide, isOn };
