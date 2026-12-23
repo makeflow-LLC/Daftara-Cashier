@@ -63,7 +63,8 @@ export const PARTY_FIELDS = Object.freeze([
 export const fieldsOf = (kind) => (kind === 'items' ? ITEM_FIELDS : PARTY_FIELDS);
 
 // ---------- الأرقام ----------
-const WESTERN = (s) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+/** الأرقام العربية والفارسية ← غربية، وما عداها كما هو (المسافات تبقى، بعكس normalizeDigits). */
+export const WESTERN = (s) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 
 /**
  * نص رقم كما يظهر في التقارير ← نص عشري نظيف ("-1234.5") أو null:

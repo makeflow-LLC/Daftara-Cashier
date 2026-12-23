@@ -48,6 +48,8 @@ import { renderSmsSettings } from './settings/sms.js';
 import { renderLock, renderStaff } from './staff/staff.js';
 import { renderOffers } from './offers/offers.js';
 import { renderScaleSettings } from './settings/scale.js';
+import { renderTransfers } from './transfers/transfers.js';
+import { renderMatch } from './transfers/match.js';
 import { renderWallet, renderWalletSettings } from './wallet/wallet.js';
 import { renderPrinterSettings } from './settings/printer.js';
 import { renderDevices, renderScannerTest, renderDisplaySettings, renderLabelPrinter } from './settings/devices.js';
@@ -153,6 +155,10 @@ export const MODULES = [
     ],
   },
   { id: 'wallet', routes: [{ path: '/wallet', perm: 'sell', write: true, chrome: false, render: renderWallet }] },
+  { id: 'transfers', routes: [
+    { path: '/transfers', perm: 'cash', tab: 'settings', chrome: false, render: renderTransfers },
+    { path: '/transfers/match', perm: 'cash', tab: 'settings', chrome: false, render: renderMatch },
+  ] },
   { id: 'cash', routes: [{ path: '/cash', perm: 'cash', tab: 'settings', chrome: false, render: renderCash }] },
   { id: 'invoices', routes: [{ path: '/invoices', tab: 'settings', chrome: false, render: renderInvoices }] },
   {

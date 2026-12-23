@@ -26,6 +26,7 @@ import { createSaleRepo } from '../features/sale/repo.js';
 import { createCustomerRepo } from '../features/customers/repo.js';
 import { createInventoryRepo } from '../features/inventory/repo.js';
 import { createCashRepo } from '../features/cash/repo.js';
+import { createTransferRepo } from '../features/transfers/repo.js';
 import { createWalletRepo } from '../features/wallet/repo.js';
 import { createDues } from './dues.js';
 import { createExpenseRepo } from '../features/expenses/repo.js';
@@ -143,12 +144,13 @@ export const app = {
     app.products = createProductRepo(deps);
     app.media = createMedia(deps);
     app.loyalty = createLoyaltyRepo({ ...deps, getRules: () => loyaltyRules(app.shop?.settings, app.feature('loyalty')) });
-    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty });
-    app.customers = createCustomerRepo(deps);
+    app.transfers = createTransferRepo({ ...deps, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
+    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty, transfers: app.transfers });
+    app.customers = createCustomerRepo({ ...deps, transfers: app.transfers });
     app.inventory = createInventoryRepo({ ...deps, clock });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
-    app.wallet = createWalletRepo({ ...deps, customers: app.customers });
+    app.wallet = createWalletRepo({ ...deps, customers: app.customers, transfers: app.transfers });
     app.accounting = createAccountingRepo({
       ...deps, clock, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch),
       inventory: app.inventory, customers: app.customers,

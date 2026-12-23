@@ -44,6 +44,7 @@ export function renderMore(el) {
       plansTile,
       tile('star', 'نقاط الولاء', 'amber', go('/loyalty'), app.feature('loyalty') && can('reports')),
       tile('cash', 'الصندوق', 'amber', go('/cash'), can('cash')),
+      tile('swap', 'التحويلات والمطابقة', 'teal', go('/transfers'), can('cash')),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),
       tile('scale', 'المحاسبة والشيكات', 'green', go('/accounting'), can('cash') && app.feature('accounting')),

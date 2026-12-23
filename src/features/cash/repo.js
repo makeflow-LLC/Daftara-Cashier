@@ -1,25 +1,13 @@
 // الصندوق على الجهاز: فتح اليوم (اختياري)، الملخص الحي، والإغلاق. البيع لا يتوقف أبدًا على فتح الصندوق:
 // بلا فتح، تُحسب الفترة من أول اليوم بنقد افتتاحي صفر.
 import { sessionSummary, closingResult, openSessions } from '../../domain/cash.js';
+import { paymentReversals } from './reversals.js';
 import { startOfDay } from '../../core/queries.js';
 import { drawerExpenses } from '../../domain/expenses.js';
 import { makeChart, shopBoxes, drawerExtras } from '../../domain/accounting.js';
 
 export function createCashRepo({ db, store, getContext, clock, getSettings = () => ({}), getCurrency = () => 'ILS' }) {
   const active = async () => openSessions(await db.cash_sessions.orderBy('opened_at').reverse().limit(60).toArray());
-  /** أي دفعة صحّحتها كل حركة «تصحيح دفعة» في هذه الدفعات: من القيد العكسي في الكشف (void:<القيد الأصلي>). */
-  async function reversedBy(payments) {
-    const out = new Map();
-    for (const p of payments) {
-      if (p.invoice_id || !String(p.note || '').startsWith('تصحيح دفعة')) continue;
-      const [table, key, id] = p.supplier_id ? [db.supplier_entries, 'supplier_id', p.supplier_id] : [db.customer_entries, 'customer_id', p.customer_id];
-      if (!id) continue;
-      const entry = (await table.where(key).equals(id).toArray()).find((e) => e.payment_id === p.id && String(e.note || '').startsWith('void:'));
-      const orig = entry ? await table.get(entry.note.slice(5)) : null;
-      if (orig && orig.payment_id) out.set(p.id, orig.payment_id);
-    }
-    return out;
-  }
   const repo = {
     async openSession() {
       return (await active())[0] || null;
@@ -60,7 +48,7 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
       const invoiceIds = [...new Set(payments.filter((p) => p.method_kind === 'cash' && p.direction === 'in' && p.invoice_id).map((p) => p.invoice_id))];
       const purchases = new Set((await db.invoices.bulkGet(invoiceIds)).filter((i) => i && i.type.startsWith('purchase')).map((i) => i.id));
       const names = new Map([...methods.map((m) => [m.id, m.name]), ...boxes.map((b) => [b.id, b.name])]);
-      return { ...cur, ...sessionSummary({ opening: cur.opening, payments, methodNames: names, expenses: drawerExpenses(expenses, cashIds, cur.since), extraIn: extra.in, extraOut: extra.out, baseCurrency: getCurrency(), reverses: await reversedBy(payments), purchases }) };
+      return { ...cur, ...sessionSummary({ opening: cur.opening, payments, methodNames: names, expenses: drawerExpenses(expenses, cashIds, cur.since), extraIn: extra.in, extraOut: extra.out, baseCurrency: getCurrency(), reverses: await paymentReversals(db, payments), purchases }) };
     },
     async open(openingCash) {
       if (!Number.isSafeInteger(openingCash) || openingCash < 0) throw new Error('اكتب المبلغ الموجود في الدرج');

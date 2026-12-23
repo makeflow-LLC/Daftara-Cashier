@@ -4,7 +4,7 @@ import { WALLETS } from '../../domain/wallet.js';
 
 export const WALLET_NOTE = 'استلام بالمحفظة (QR)';
 
-export function createWalletRepo({ db, store, customers }) {
+export function createWalletRepo({ db, store, customers, transfers = null }) {
   const repo = {
     /** طريقة الدفع باسم المحفظة: الموجودة، أو تُنشأ عند أول استلام. */
     async method(walletId) {
@@ -22,12 +22,14 @@ export function createWalletRepo({ db, store, customers }) {
      * يسجّل المبلغ (بأصغر وحدة للعملة). مع customerId: دفعة على حساب الزبون تنقص دينه.
      * بلا زبون: استلام حر من أي مشترٍ. wallet: محفظة من shopWallets (للمخصّصة)، أو walletId لجاهزة.
      */
-    async receive({ walletId = null, wallet = null, amount, customerId = null }) {
+    async receive({ walletId = null, wallet = null, amount, customerId = null, notice = null }) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw Object.assign(new Error('invalid'), { errors: { amount: 'اكتب المبلغ' } });
       const method = await repo.method(wallet || walletId);
-      if (customerId) return customers.recordPayment(customerId, amount, method);
-      return store.append('payments', {
-        direction: 'in', method_id: method.id, method_kind: 'transfer', amount, cash_session_id: null, note: WALLET_NOTE,
+      if (customerId) return customers.recordPayment(customerId, amount, method, { notice });
+      return store.write(async (w) => {
+        const p = await w.append('payments', { direction: 'in', method_id: method.id, method_kind: 'transfer', amount, cash_session_id: null, note: WALLET_NOTE });
+        if (notice && transfers) await transfers.write(w, p.id, notice);
+        return p;
       });
     },
   };

@@ -12,8 +12,8 @@ export function completesReturn(rows, picks) {
   return rows.every((r) => (q.get(r.line.id) || 0) === r.returnable);
 }
 
-/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. */
-export function createSaleRepo({ db, store, getContext, clock, loyalty = null }) {
+/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. transfers: إشعارات التحويل، مثلها. */
+export function createSaleRepo({ db, store, getContext, clock, loyalty = null, transfers = null }) {
   async function nextSeq(type) {
     const key = `seq:${type}`;
     const seq = ((await db.meta.get(key))?.value || 0) + 1;
@@ -114,6 +114,10 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
           replaces: old ? old.invoice : null, at,
         });
         await writeAll(w, r);
+        if (transfers) {
+          for (const n of r.notices) await transfers.write(w, n.id, n.notice);
+          if (old) await transfers.carry(w, old.payments, r.payments, new Set(r.notices.map((n) => n.id)));
+        }
         // تسليم طلبية من دفتر الطلبيات: تُغلق على هذه الفاتورة في المعاملة نفسها (فشلها يلغي البيع)
         if (sale.inTx) await sale.inTx(w, r);
         // نقاط الولاء: صرف sale.points (إن طُلب) وكسب هذه الفاتورة — نقاط لا تكفي تلغي البيع كله

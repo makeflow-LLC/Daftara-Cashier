@@ -5,7 +5,7 @@ import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry,
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 
-export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
+export function createCustomerRepo({ db, store, getContext = () => ({}), transfers = null }) {
   function invalid(errors) { return Object.assign(new Error('invalid'), { errors }); }
 
   async function openSession() {
@@ -21,13 +21,17 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
   const cleanNote = (v) => { const t = String(v ?? '').trim().slice(0, 80); return t && !t.startsWith(VOID_PREFIX) ? t : null; };
   /** خصم الدفعة قيدٌ قبلها بجزء من الثانية: يظهر تحتها في الكشف، ورصيد السند بعده (الباقي بعد الدفعة والخصم). */
   const discountAt = (iso) => new Date(Date.parse(iso) - 1).toISOString();
-  async function writePayment(w, { customerId, amount, method_id, kind, session, entryAt = null, number = null, note = null, planId = null }) {
+  async function writePayment(w, { customerId, amount, method_id, kind, session, entryAt = null, number = null, note = null, planId = null, notice = null, from = null }) {
     const paymentId = uuid();
-    await w.append('payments', {
+    const pay = await w.append('payments', {
       id: paymentId, customer_id: customerId, direction: 'in', method_id, method_kind: kind,
       amount, cash_session_id: kind === 'cash' && session ? session.id : null, note: 'دفعة من دين',
       number: number || await nextReceiptNumber(), // كل دفعة لها سند قبض برقم
     });
+    if (transfers && kind === 'transfer') {
+      if (notice) await transfers.write(w, paymentId, notice);
+      else if (from) await transfers.carry(w, [from], [pay]);
+    }
     return w.append('customer_entries', { customer_id: customerId, type: 'payment', amount: -amount, payment_id: paymentId, note, ...(planId ? { plan_id: planId } : {}), ...(entryAt ? { created_at: entryAt } : {}) });
   }
   /** صرف رصيد للزبون: دفعة خارجة من الصندوق (أو من طريقة التحويل) وقيد موجب ينقص رصيده عندنا. */
@@ -52,11 +56,17 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       const orig = await db.payments.get(entry.payment_id);
       if (orig) {
         paymentId = derivedUuid(`pay:${voidId}`);
-        await w.appendOnce('payments', {
+        const back = await w.appendOnce('payments', {
           id: paymentId, customer_id: entry.customer_id, direction: orig.direction === 'in' ? 'out' : 'in',
           method_id: orig.method_id, method_kind: orig.method_kind, amount: orig.amount,
           cash_session_id: orig.method_kind === 'cash' && session ? session.id : null, note: 'تصحيح دفعة',
         });
+        // تراجع عن حذف دفعة بتحويل: إشعارها الأول يعود معها
+        if (transfers && back.direction === 'in' && back.method_kind === 'transfer' && String(entry.note || '').startsWith(VOID_PREFIX)) {
+          const first = await db.customer_entries.get(entry.note.slice(VOID_PREFIX.length));
+          const paid = first && first.payment_id ? await db.payments.get(first.payment_id) : null;
+          if (paid) await transfers.carry(w, [paid], [back]);
+        }
       }
     }
     return w.append('customer_entries', {
@@ -162,7 +172,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
      * الخصم لا يتجاوز الباقي بعد الدفعة. دفعة 0 مع خصم = خصم وحده (يرجع قيد الخصم). note: ملاحظة على الدفعة.
      * planId: خطة تقسيط تُحسب منها الدفعة والخصم (domain/installments.js).
      */
-    async recordPayment(customerId, amount, method = null, { discount = 0, note = null, planId = null } = {}) {
+    async recordPayment(customerId, amount, method = null, { discount = 0, note = null, planId = null, notice = null } = {}) {
       if (!Number.isSafeInteger(discount) || discount < 0) throw invalid({ discount: 'اكتب مبلغ الخصم' });
       if (!Number.isSafeInteger(amount) || amount < 0 || (amount === 0 && !discount)) throw invalid({ amount: 'اكتب مبلغ الدفعة' });
       if (discount) {
@@ -172,7 +182,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
       const n = cleanNote(note);
       const session = await openSession();
       return store.write(async (w) => {
-        const pay = amount ? await writePayment(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session, note: n, planId }) : null;
+        const pay = amount ? await writePayment(w, { customerId, amount, method_id: method ? method.id : null, kind: method && method.kind === 'transfer' ? 'transfer' : 'cash', session, note: n, planId, notice }) : null;
         const disc = discount ? await w.append('customer_entries', {
           customer_id: customerId, type: 'adjustment', amount: -discount, note: amount ? DISCOUNT_NOTE : (n || DISCOUNT_NOTE),
           ...(planId ? { plan_id: planId } : {}),
@@ -254,6 +264,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}) }) {
             number: orig ? orig.number : null, // السند المعدَّل يحتفظ برقمه
             note: note === null ? cleanNote(entry.note) : cleanNote(note),
             planId: entry.plan_id || null, // دفعة قسط تبقى على خطتها
+            from: orig, // وإشعار تحويلها يبقى معها
           });
         }
         if (isPayoutEntry(entry)) {
