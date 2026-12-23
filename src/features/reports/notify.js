@@ -12,7 +12,7 @@ function when(list) {
   if (!list.length) return 'لا شيء مجدول في الأيام السبعة القادمة';
   const x = list[0];
   const d = new Date(x.at);
-  const day = d.toLocaleDateString('ar-PS-u-nu-latn', { weekday: 'long' });
+  const day = d.toLocaleDateString('ar-PS-u-ca-gregory-nu-latn', { weekday: 'long' });
   const t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return `القادم: ${day} ${t} — ${x.title} (${list.length} مجدولة لأسبوع)`;
 }

@@ -2233,3 +2233,14 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
   .pin-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .big-text .hub{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
 }
+
+/* رأس الرئيسية: موجتان تتحركان ببطء فوق التدرّج (إزاحة فقط، فلا ترهق الجهاز)، وشعار المحل شفافًا من الحافة يتلاشى قبل الكلام */
+.home-waves{position:absolute;z-index:0;right:0;left:0;bottom:0;height:64%;overflow:hidden;pointer-events:none}
+.home-waves i{position:absolute;left:0;bottom:0;width:200%;height:100%;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.11' d='M0 50C60 15 140 15 200 50S340 85 400 50V100H0Z'/%3E%3C/svg%3E") 0 100%/50% 100% repeat-x;animation:homeWave 16s linear infinite;will-change:transform}
+.home-waves i+i{height:72%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.09' d='M0 45C40 70 90 80 140 60S250 5 310 15S370 26 400 45V100H0Z'/%3E%3C/svg%3E");animation-duration:25s;animation-direction:reverse}
+@keyframes homeWave{to{transform:translateX(-50%)}}
+.home-mark{position:absolute;z-index:0;left:0;top:calc(var(--sat) + 62px);width:46%;height:128px;background:left center/contain no-repeat;opacity:0;pointer-events:none;transition:opacity .4s ease;
+  -webkit-mask-image:linear-gradient(to right,#000 24%,transparent 84%);mask-image:linear-gradient(to right,#000 24%,transparent 84%)}
+.home-mark.on{opacity:.5}
+@media (min-width:900px){.home-mark{top:62px;left:var(--space-6);width:150px;height:92px}}
+@media (max-width:380px){.home-mark{height:100px}}

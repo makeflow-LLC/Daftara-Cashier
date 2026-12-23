@@ -12,7 +12,7 @@ import { app } from '../../core/app.js';
 /** «الخميس، 26 تشرين الثاني» */
 export function dueDateText(day) {
   const [y, m, d] = day.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('ar-PS-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+  return new Date(y, m - 1, d).toLocaleDateString('ar-PS-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 const QUICK = [['بعد أسبوع', 7], ['بعد أسبوعين', 14], ['بعد شهر', 30]];

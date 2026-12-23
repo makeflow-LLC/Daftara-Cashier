@@ -25,6 +25,7 @@ import { raffBanner } from '../raff/raff.js';
 import { localDay } from '../../domain/offers.js';
 import { agendaFor } from '../../domain/agenda.js';
 import { rateText } from '../../domain/commission.js';
+import { watermark } from '../../ui/watermark.js';
 import { pinnedActions } from '../../domain/actions.js';
 import { pulseLine } from '../../domain/pulse.js';
 import { formatMoney } from '../../domain/currency.js';
@@ -37,7 +38,8 @@ export function renderHome(el) {
   const stats = h('div', { class: 'stats' });
   const goalBox = h('div');
   const today = new Date();
-  const dateText = today.toLocaleDateString('ar-PS-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+  // ca-gregory: بعض الأجهزة تعرض التاريخ العربي هجريًا إن لم يُطلب الميلادي صراحة
+  const dateText = today.toLocaleDateString('ar-PS-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   const guide = h('div');
   const dailyBox = h('div', null, dailyReportBanner());
@@ -59,8 +61,12 @@ export function renderHome(el) {
   // «تكلّم» ظاهر على الشاشة: لا داعي للوجه العائم نفسه فوق الاختصارات (على الجوال)
   const near = talk && typeof IntersectionObserver === 'function' ? new IntersectionObserver((list) => document.body.classList.toggle('talk-near', list[list.length - 1].isIntersecting)) : null;
 
+  // شعار المحل شفافًا في الفراغ بجانب مبيعات اليوم (يُختار من بيانات المحل، وبلا شعار لا يظهر شيء)
+  const mark = h('div', { class: 'home-mark', 'aria-hidden': 'true' });
+  app.media.logoUrl().then((u) => u && watermark(u)).then((u) => { if (u) { mark.style.backgroundImage = `url("${u}")`; mark.classList.add('on'); } }).catch(() => {});
+
   el.append(
-    h('div', { class: 'home-top' },
+    h('div', { class: 'home-top' }, h('div', { class: 'home-waves', 'aria-hidden': 'true' }, h('i'), h('i')), mark,
       h('div', { class: 'home-head' },
         h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, `${greet} 👋`), h('h1', null, app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
         h('div', { class: 'home-badges' }, userChip(), syncBadge(), helpButton({ dark: true, compact: true }))),
