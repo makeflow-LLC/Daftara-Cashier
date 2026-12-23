@@ -136,7 +136,13 @@ async function fixTouch() {
     if (await shell.openPath(link)) throw new Error('DENIED');
     const running = () => new Promise((r) => { execFile('tasklist.exe', ['/NH', '/FI', 'IMAGENAME eq MultiDigiMon.exe'], { windowsHide: true }, (e, out) => r(!e && /MultiDigiMon/i.test(out))); });
     const until = Date.now() + 180000;
-    do { await new Promise((r) => setTimeout(r, 1000)); } while (Date.now() < until && await running());
+    let asked = false;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1000));
+      if (Date.now() > until || !(await running())) break;
+      asked = true;
+    }
+    if (!asked) throw new Error('NOT_ASKED'); // أُغلقت قبل أن يلمس أحد شيئًا: ويندوز لا يرى شاشة لمس
   } finally { if (wasOn) screens.show(); }
 }
 

@@ -95,7 +95,10 @@ export const customerDisplay = {
   get canFixTouch() { return devices.platform === 'windows' && !!desk()?.displayTouch; },
   async fixTouch() {
     const r = await desk().displayTouch();
-    if (!r.ok) throw new Error(r.code === 'DENIED' ? 'لم يُفتح ضبط اللمس. اضغط الزر ثانية، وإن سألك ويندوز فاختر «نعم»' : 'أداة ضبط اللمس غير موجودة في ويندوز هذا الجهاز');
+    if (!r.ok) throw new Error({
+      DENIED: 'لم يُفتح ضبط اللمس. اضغط الزر ثانية، وإن سألك ويندوز فاختر «نعم»',
+      NOT_ASKED: 'ويندوز لم يجد شاشة لمس. تأكد من سلك USB للشاشة، أو أعد تشغيل الجهاز وجرّب ثانية',
+    }[r.code] || 'أداة ضبط اللمس غير موجودة في ويندوز هذا الجهاز');
   },
   async setPole(p) { pole = p && p.on && p.path && devices.kinds.includes('com') ? p : null; await pushPole(); },
   async testPole(p) { await devices.send({ kind: 'com', path: p.path, baud: p.baud || 9600 }, poleBytes(p.type || 'vfd', { price: 1250, total: 12350 })); },

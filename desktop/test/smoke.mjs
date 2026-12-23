@@ -17,6 +17,7 @@ const opts = { args: ['.'] };
 let app = await electron.launch(opts);
 const userData = await app.evaluate(({ app }) => app.getPath('userData'));
 await app.close();
+process.env.TEST_DATA = userData;
 fs.rmSync(userData, { recursive: true, force: true });
 app = await electron.launch(opts);
 const fail = (msg) => { console.error('::error::' + msg); process.exitCode = 1; };
@@ -153,22 +154,18 @@ async function hardware(win) {
   if (screens.count === 1 && screens.shown) fail('customer display opened on the only screen');
   await win.evaluate(() => window.cashierDesktop.displayHide());
 
-  // «أصلح اللمس»: يفتح أداة ويندوز بالمعامل الصحيح، ويرجع حين تُغلق
-  const tool = path.join(process.env.SystemRoot, 'System32', 'MultiDigiMon.exe');
-  console.log('PROBE exists', fs.existsSync(tool));
-  if (fs.existsSync(tool)) {
-    const s = fs.readFileSync(tool).toString('latin1');
-    console.log('PROBE level', (s.match(/requestedExecutionLevel[^>]*/) || [])[0], (s.match(/<autoElevate[^<]*<?/) || [])[0]);
-    console.log('PROBE strings', JSON.stringify([...new Set((fs.readFileSync(tool).toString('utf16le').match(/[\x20-\x7e]{3,}/g) || []))].filter((x) => /touch|pen|digi|usage|enter/i.test(x)).slice(0, 60)));
-    const mui = path.join(process.env.SystemRoot, 'System32', 'en-US', 'MultiDigiMon.exe.mui');
-    if (fs.existsSync(mui)) console.log('PROBE mui', JSON.stringify(fs.readFileSync(mui).toString('utf16le').match(/[\x20-\x7e\n\r]{8,}/g)));
-  }
-  const asked = win.evaluate(() => window.cashierDesktop.displayTouch());
-  let line = '';
-  for (let i = 0; i < 20 && !line; i++) { await new Promise((r) => setTimeout(r, 500)); line = ps("(Get-CimInstance Win32_Process -Filter \"Name='MultiDigiMon.exe'\").CommandLine").trim(); }
-  console.log('touch tool:', line || 'did not start');
-  ps("Get-Process MultiDigiMon -ErrorAction SilentlyContinue | Stop-Process -Force");
-  console.log('touch answer:', JSON.stringify(await asked));
+  // «أصلح اللمس»: يفتح أداة ويندوز بالمعامل الصحيح. خادم البناء بلا شاشة لمس فقد تُغلق الأداة فورًا: نرصد لحظة تشغيلها بدل البحث عنها
+  const watch = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Register-CimIndicationEvent -Query \"SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='MultiDigiMon.exe'\" -SourceIdentifier t; [Console]::Out.WriteLine('WATCHING'); if (Wait-Event -SourceIdentifier t -Timeout 20) { 'STARTED' }"], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let seen = '';
+  watch.stdout.on('data', (d) => { seen += d; });
+  for (let i = 0; i < 60 && !seen.includes('WATCHING'); i++) await new Promise((r) => setTimeout(r, 250));
+  const asked = win.evaluate(async () => { const t = Date.now(); return { ...(await window.cashierDesktop.displayTouch()), ms: Date.now() - t }; });
+  await new Promise((r) => { watch.on('exit', r); });
+  spawnSync('taskkill.exe', ['/F', '/IM', 'MultiDigiMon.exe']);
+  const touch = await asked;
+  const link = ps("$l = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $env:TEST_DATA 'touch.lnk')); $l.TargetPath + ' ' + $l.Arguments").trim();
+  console.log('touch setup:', JSON.stringify(touch), link);
+  if (!seen.includes('STARTED') || !/\\MultiDigiMon\.exe -touch$/i.test(link) || !(touch.ok || touch.code === 'NOT_ASKED')) fail('the Windows touch setup did not start');
 }
 
 async function packaged() {
