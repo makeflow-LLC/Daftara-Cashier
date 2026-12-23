@@ -1,11 +1,10 @@
-// «محاسبك الافتراضي»: صفحة المحادثة (/ask)، وورقتها فوق أي صفحة (openAssistant)، وبطاقته في الرئيسية.
+// «محاسبك الافتراضي»: صفحة المحادثة (/ask)، وورقتها فوق أي صفحة (openAssistant)، وزره في الرئيسية.
 // الورقة لا تترك الصفحة المفتوحة: النموذج نصف المكتوب والسلة يبقيان كما هما تحتها.
 import { h } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header } from '../../ui/components.js';
 import { openSheet } from '../../ui/overlay.js';
 import { isWide } from '../../ui/wide.js';
-import { navigate } from '../../core/router.js';
 import { app } from '../../core/app.js';
 import { canListen } from '../../core/voice.js';
 import { COACH_NAME } from '../../domain/coach.js';
@@ -13,10 +12,6 @@ import { topicForPath } from '../../domain/guide.js';
 import { openHelpSheet } from '../help/sheet.js';
 import { createChat } from './chat.js';
 import { coachFace } from './face.js';
-
-let voiceNext = false; // فُتحت الصفحة من زر «تكلّم» في الرئيسية: نبدأ الاستماع فورًا
-/** يفتح المحادثة ويبدأ الاستماع. */
-export function askByVoice() { voiceNext = true; navigate('/ask'); }
 
 /** من يحق له أن يسأل المساعد عن المحل (صلاحية التقارير، كصفحة /ask). */
 export const canAsk = () => !!app.ctx.shopId && !app.locked && !app.account?.required && app.can('reports');
@@ -32,8 +27,7 @@ export function renderAsk(el) {
       h('div', null, h('strong', null, 'اسأل عن محلك واطلب بكلامك'), h('p', { class: 'muted small' }, 'كل ما في دفاترك: المبيعات، الأرباح، كشوف الحساب، المخزون، المواعيد — وسجّل بكلامك: مصروف، دفعة، بيع، جرد، إغلاق صندوق… وأنت تؤكد.'))),
     chat.settings, chat.examples, chat.log, chat.voiceBox, chat.hint),
   chat.bar);
-  const talk = voiceNext; voiceNext = false;
-  chat.start({ talk });
+  chat.start();
   return chat.destroy;
 }
 
@@ -69,15 +63,10 @@ export function openAssistant(opts = {}) {
   return sheet;
 }
 
-/** بطاقة المساعد في الرئيسية: «تكلّم» يفتح الميكروفون مباشرة، و«اكتب» يفتح الشاشة. */
-export function askBar() {
-  // سطر واحد مدمج حتى لا يدفع أزرار العمل اليومي إلى أسفل الشاشة: وجه المساعد واسمه، ثم ميكروفون دائري وزر الكتابة
-  const card = h('div', { class: 'ask-home' },
-    h('button', { class: 'ask-home-main', type: 'button', onclick: () => navigate('/ask') },
-      coachFace(46, 'on-brand'),
-      h('span', { class: 'row-main' }, h('strong', null, COACH_NAME), h('span', null, 'اسأل أو اطلب بكلامك'))),
-    h('button', { class: 'ask-home-talk', type: 'button', hidden: true, 'aria-label': 'تكلّم مع المساعد', title: 'تكلّم', onclick: () => askByVoice() }, icon('mic', 26)),
-    h('button', { class: 'ask-home-type', type: 'button', 'aria-label': 'اكتب للمساعد', title: 'اكتب', onclick: () => navigate('/ask') }, icon('chat', 22)));
-  canListen().then((yes) => { card.querySelector('.ask-home-talk').hidden = !yes; });
-  return card;
+/** زر المساعد بجانب خانة البحث في الرئيسية: «تكلّم» يفتح المحادثة والميكروفون يسمع مباشرة، وبلا ميكروفون يفتحها للكتابة. */
+export function talkButton() {
+  const label = h('span', null, 'اسأل');
+  const b = h('button', { class: 'omni-ask', type: 'button', 'aria-label': `اسأل ${COACH_NAME}`, title: COACH_NAME, onclick: () => openAssistant({ talk: true }) }, coachFace(34), label);
+  canListen().then((yes) => { if (yes) { label.textContent = 'تكلّم'; b.setAttribute('aria-label', `تكلّم مع ${COACH_NAME}`); } });
+  return b;
 }

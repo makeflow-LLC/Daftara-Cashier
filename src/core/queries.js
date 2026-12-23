@@ -3,6 +3,7 @@ import { sum } from '../domain/money.js';
 import { stockLevel } from '../domain/stock.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS } from '../domain/features.js';
 import { QTY_SCALE } from '../domain/units.js';
+import { salesPulse, PULSE_DAYS } from '../domain/pulse.js';
 
 export function startOfDay(d = new Date()) {
   const x = new Date(d);
@@ -30,6 +31,14 @@ export async function todaySummary(db) {
   const drawer = (open ? open.opening_cash : 0) + sum(cash, (p) => (p.direction === 'in' ? p.amount : -p.amount));
 
   return { salesTotal, profit, invoiceCount: sales.length, drawer, sessionOpen: !!open };
+}
+
+/** نبض المبيعات: أعمدة الأسبوع والمقارنة (domain/pulse.js). */
+export async function weekPulse(db, now = new Date()) {
+  const from = startOfDay(now);
+  from.setDate(from.getDate() - PULSE_DAYS);
+  const inv = (await db.invoices.where('created_at').aboveOrEqual(from.toISOString()).toArray()).filter((i) => !i.deleted && i.status === 'final');
+  return salesPulse(inv, now);
 }
 
 /** التنبيهات: نفاد، انخفاض، قرب انتهاء الصلاحية. */

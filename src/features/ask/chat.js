@@ -161,7 +161,8 @@ export function createChat({ page = null, onHelp = null } = {}) {
   if (globalThis.speechSynthesis) speechSynthesis.onvoiceschanged = showVoice;
 
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
-  const grow = () => { q.style.height = 'auto'; q.style.height = `${Math.min(120, q.scrollHeight)}px`; };
+  // خانة فارغة: صورة وميكروفون. فيها كلام: «أرسل» وحده، فتتسع للكتابة على الجوال الصغير
+  const grow = () => { q.style.height = 'auto'; q.style.height = `${Math.min(120, q.scrollHeight)}px`; bar.classList.toggle('typed', !!q.value.trim()); };
   q.addEventListener('input', grow);
   /** يكتب في الخانة ولا يرسل: المستخدم يغيّر الاسم والمبلغ أولًا. */
   function write(text) { q.value = text; grow(); q.focus(); q.setSelectionRange(text.length, text.length); }
@@ -238,7 +239,7 @@ export function createChat({ page = null, onHelp = null } = {}) {
     if (!t || busy) return;
     busy = true;
     const mine = ++turn;
-    q.value = ''; q.style.height = 'auto';
+    q.value = ''; grow();
     stripOn = false; paintStrip();
     const quick = await quickConfirm(t);
     if (mine !== turn) return; // بدأ محادثة جديدة قبل أن يصل الجواب
@@ -335,7 +336,7 @@ export function createChat({ page = null, onHelp = null } = {}) {
       const [yes] = await Promise.all([canListen(), restoreHistory()]);
       if (current !== self) return;
       paint();
-      mic.hidden = !yes;
+      mic.hidden = !yes; bar.classList.toggle('can-mic', yes);
       fill(hint, yes ? '🎤 اضغط الميكروفون وتكلّم — لا يقطعك في السكتات القصيرة، ويرسل وحده بعد 3 ثوانٍ من السكوت (أو اضغط «أرسل»). قل «أكّد» لتأكيد المسودة.' : '🎤 للسؤال بالصوت: اضغط ميكروفون لوحة المفاتيح وتكلّم.');
       if (ask) submit(ask);
       else if (draft) write(draft);

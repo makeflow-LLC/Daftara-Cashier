@@ -1,6 +1,7 @@
 // مكوّنات نظام التصميم المشتركة. كل شاشة تُبنى منها، فيبقى الشكل واحدًا في كل الوحدات.
 import { h, num, fill } from './dom.js';
 import { icon } from './icons.js';
+import { openSheet } from './overlay.js';
 import { bus } from '../core/bus.js';
 import { app } from '../core/app.js';
 import { formatMoney } from '../domain/currency.js';
@@ -18,7 +19,7 @@ export function helpButton(opts) {
 /** رأس الشاشة: عنوان، زر رجوع اختياري، وأزرار على اليسار. آخرها زر «شرح» لهذه الصفحة (help: false يخفيه). */
 export function header(title, { back = false, actions = [], sub = null, help = true } = {}) {
   const shown = actions.filter(Boolean);
-  // مع زرين أو أكثر في الرأس يصغر «شرح» إلى علامة الاستفهام وحدها حتى لا يُقصّ العنوان
+  // مع زرين أو أكثر في الرأس (وعلى الجوال دائمًا: sheet.js) يصغر «شرح» إلى علامة الاستفهام وحدها حتى لا يُقصّ العنوان
   const helpBtn = help ? helpButton({ compact: shown.length >= 2 }) : null;
   return h('header', { class: 'topbar' },
     back ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'رجوع', onclick: () => history.back() }, icon('back')) : null,
@@ -67,6 +68,21 @@ export function secretMoney(minor, code = app.shop?.base_currency || 'ILS') {
   eye.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
   el._paint();
   return el;
+}
+
+/**
+ * أزرار أعلى قائمة فيها بيانات: عملان ظاهران، والباقي (نقل، استيراد، تقارير…) في «المزيد» حتى تبدأ القائمة عاليًا.
+ * items: [{ label, icon, onclick, sub }] (null يُترك). الأول هو الأساسي. القائمة الفارغة تعرضها كلها (all). lead: كم زرًا يبقى ظاهرًا.
+ */
+export function actionRow(items, { title = 'المزيد', all = false, lead = 2 } = {}) {
+  const list = items.filter(Boolean);
+  if (!list.length) return null;
+  const btn = (x, i) => button(x.label, { kind: i ? 'outline' : 'primary', icon: x.icon, onclick: x.onclick });
+  if (all) return h('div', { class: 'product-actions' }, ...list.map(btn));
+  const rest = list.slice(lead);
+  return h('div', { class: 'act-row' }, ...list.slice(0, lead).map(btn),
+    rest.length ? h('button', { class: 'btn btn-outline act-more', type: 'button', 'aria-label': `${title}: ${rest.map((x) => x.label).join('، ')}`, title, onclick: () => openSheet((close) => h('div', { class: 'list' },
+      ...rest.map((x) => row({ icon: x.icon, title: x.label, sub: x.sub || null, onclick: () => { close(); x.onclick(); } }))), { title }) }, icon('dots', 22)) : null);
 }
 
 export function emptyState(ic, title, text = '', action = null) {
@@ -150,7 +166,9 @@ export function syncBadge() {
     };
     let [ic, text, tone] = map[s.state] || map.idle;
     if (s.state === 'synced' && s.pending) { ic = 'cloudUp'; text = `${s.pending} للرفع`; tone = 'muted'; }
-    el.className = `sync-badge sync-${tone}`;
+    // الحال العادي في الرئيسية على الجوال أيقونة وحدها (اسم المحل أولى بالمكان)، والكلام يظهر حين يكون فيه خبر
+    el.className = `sync-badge sync-${tone} ${tone === 'ok' || s.state === 'disabled' || s.state === 'local' ? 'calm' : ''}`;
+    el.setAttribute('aria-label', `حالة المزامنة: ${text}`);
     fill(el, icon(ic, 16), h('span', null, text));
   }
   paint(app.sync?.status || { state: 'idle', pending: 0 });

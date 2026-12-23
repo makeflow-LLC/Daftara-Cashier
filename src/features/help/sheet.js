@@ -30,14 +30,15 @@ export function openHelpSheet(topic) {
 
 /**
  * زر «شرح» للصفحة المفتوحة الآن (أو لموضوع محدد: topic). يرجع null إن لم يكن للصفحة شرح.
- * compact: علامة الاستفهام وحدها. dark: فوق خلفية ملوّنة أو فوق الكاميرا.
+ * compact: علامة الاستفهام وحدها (وعلى الجوال دائمًا، فالعنوان أولى بالمكان؛ إلا موضوعًا محددًا: الإعداد والقفل). dark: فوق خلفية ملوّنة أو فوق الكاميرا.
  */
 export function pageHelpButton({ compact = false, dark = false, topic = null } = {}) {
   const fixed = topic ? topicById(topic) : null;
   if (!fixed && !topicForPath(here())) return null;
+  const small = compact || (!fixed && !isWide());
   return h('button', {
-    class: `help-btn ${compact ? 'compact' : ''} ${dark ? 'dark' : ''}`.replace(/\s+/g, ' ').trim(),
+    class: `help-btn ${small ? 'compact' : ''} ${dark ? 'dark' : ''}`.replace(/\s+/g, ' ').trim(),
     type: 'button', 'aria-label': 'شرح هذه الصفحة', title: 'شرح هذه الصفحة',
     onclick: () => { const t = fixed || topicForPath(here()); if (t) { feedback.tap(); openHelpSheet(t); } },
-  }, h('span', { class: 'help-q', 'aria-hidden': 'true' }, '؟'), compact ? null : h('span', null, 'شرح'));
+  }, h('span', { class: 'help-q', 'aria-hidden': 'true' }, '؟'), small ? null : h('span', null, 'شرح'));
 }

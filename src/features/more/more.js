@@ -6,9 +6,10 @@ import { SHOP_TYPES } from '../../domain/features.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { openFeedback } from '../help/feedback.js';
-import { makeflowMark } from '../settings/settings.js';
+import { makeflowMark, textSizeSheet } from '../settings/settings.js';
 import { lockNow } from '../staff/staff.js';
 import { shootInvoice } from '../inventory/read-invoice.js';
+import { searchPill } from '../search/search.js';
 import { COACH_NAME } from '../../domain/coach.js';
 
 export function renderMore(el) {
@@ -35,6 +36,7 @@ export function renderMore(el) {
   app.media.logoUrl().then((u) => { if (u) { const s = shopCard.querySelector('.shop-logo'); s.textContent = ''; s.style.backgroundImage = `url("${u}")`; } });
 
   el.append(header('المزيد', { actions: [syncBadge()] }), h('div', { class: 'page' },
+    searchPill('ابحث عن أي قسم أو اسم أو فاتورة'),
     shopCard,
     h('h2', { class: 'section-title' }, 'إدارة المحل'),
     h('div', { class: 'hub' },
@@ -68,6 +70,7 @@ export function renderMore(el) {
       tile('lock', 'حسابي', 'violet', go('/account'), can('settings')),
       tile('star', 'الاشتراك', 'amber', go('/subscribe')),
       tile('sliders', 'الإعدادات', 'gray', go('/settings'), can('settings')),
+      tile('eye', 'حجم الخط', 'teal', textSizeSheet),
       tile('help', 'المساعدة', 'blue', go('/help')),
       tile('chat', 'أرسل ملاحظة', 'green', () => openFeedback('note'))),
     h('p', { class: 'made-by' }, 'دفترة كاشير ', h('span', { class: 'num' }, app.info.version), app.config.release ? '' : ' — نسخة تجريبية'),

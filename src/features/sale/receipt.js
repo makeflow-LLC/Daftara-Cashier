@@ -2,7 +2,7 @@
 // لا تكلفة ولا ربح هنا أبدًا (الشاشة قد يراها الزبون). تحتها: «أرسل واتساب» بضغطة (اختياري)، ثم الزر الرئيسي.
 // ومن سجل الفواتير وكشف الزبون (manage): «عدّل الفاتورة» و«ألغِ الفاتورة» لمن له الصلاحية.
 // فاتورة الشراء لا تُعدَّل: «مرتجع للتاجر» لجزء من البضاعة، و«ألغِ الفاتورة» (بسبب) للخطأ الكامل ثم تُدخل من جديد.
-import { h, num } from '../../ui/dom.js';
+import { h, fill, num } from '../../ui/dom.js';
 import { isWide } from '../../ui/wide.js';
 import { icon } from '../../ui/icons.js';
 import { button, input, field } from '../../ui/components.js';
@@ -12,7 +12,8 @@ import { sendInvoice, moreShareOptions } from '../invoices/share.js';
 import { printer } from '../../core/printer.js';
 import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { formatMoney } from '../../domain/currency.js';
+import { formatMoney, CURRENCIES } from '../../domain/currency.js';
+import { billsFor } from '../../domain/pulse.js';
 import { dateTimeText } from '../../domain/invoice.js';
 import { needsDrawer } from '../../domain/printer.js';
 import { staffName } from '../../domain/staff.js';
@@ -150,7 +151,31 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
  * يعرض الفاتورة في ورقة: إرسال واتساب (اختياري) والزر الرئيسي للمتابعة.
  * manage: يُظهر «عدّل» و«ألغِ» لفاتورة بيع قائمة (صلاحية invoices). onChanged: بعد إلغائها (لتُحدَّث الشاشة تحتها).
  */
-export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', doneIcon = 'scan', onClose = null, manage = false, onChanged = null } = {}) {
+/**
+ * «تم البيع»: علامة الصح وكلمة طيبة، والباقي للزبون كبيرًا (أهم رقم في تلك اللحظة).
+ * دُفع نقدًا بضغطة ولم يُكتب المستلم؟ «كم أعطاك؟»: ورقة النقد بضغطة فيظهر الباقي (للحساب فقط، لا يغيّر الفاتورة).
+ * won: { change, cheer: saleCheer(), cash: المبلغ إن دُفع كله نقدًا بعملة المحل, onGiven(المستلم، الباقي) }.
+ */
+function wonCard(won) {
+  const cur = app.shop?.base_currency || 'ILS';
+  const change = h('div', { class: 'won-change', 'aria-live': 'polite' });
+  const show = (v) => { change.hidden = !(v > 0); fill(change, h('span', null, 'الباقي للزبون'), h('b', null, num(formatMoney(v, cur)))); };
+  show(won.change);
+  const bills = won.cash > 0 && !(won.change > 0) ? billsFor(won.cash, cur, CURRENCIES[cur]?.minor ?? 2) : [];
+  const chips = bills.map((b) => h('button', { class: 'won-bill', type: 'button', 'aria-pressed': 'false', onclick: () => {
+    feedback.tap(); show(b - won.cash);
+    for (const c of chips) c.setAttribute('aria-pressed', c === chips[bills.indexOf(b)] ? 'true' : 'false');
+    if (won.onGiven) won.onGiven(b, b - won.cash);
+  } }, num((b / 10 ** (CURRENCIES[cur]?.minor ?? 2)).toLocaleString('en-US'))));
+  return h('div', { class: 'won' },
+    won.cheer.party ? h('div', { class: 'won-confetti', 'aria-hidden': 'true' }, ...Array.from({ length: 16 }, () => h('i'))) : null,
+    h('span', { class: 'won-ic' }, icon('check', 34)),
+    h('div', { class: 'won-main', role: 'status' }, h('strong', null, 'تم البيع'), h('span', null, won.cheer.text)),
+    change,
+    chips.length ? h('div', { class: 'won-bills', role: 'group', 'aria-label': 'كم أعطاك الزبون؟' }, h('span', null, 'كم أعطاك؟'), ...chips) : null);
+}
+
+export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع جديد', doneIcon = 'scan', onClose = null, manage = false, onChanged = null } = {}) {
   const { model, logoUrl, invoice } = await loadInvoiceData(invoiceId);
   const canManage = manage && invoice.type === 'sale' && invoice.status !== 'void' && app.can('invoices');
   // الملغاة: من ألغاها أو عدّلها ومتى (يراه صاحب المحل)
@@ -180,7 +205,7 @@ export async function showReceipt(invoiceId, { doneLabel = 'بيع جديد', do
     planForm({ customer: { id: c.id, name: c.name }, amount: creditLeft, invoiceId });
   } }) : null);
   const done = (close) => { const b = button(doneLabel, { block: true, size: 'lg', icon: doneIcon, onclick: close }); if (isWide()) setTimeout(() => b.focus(), 220); return b; }; // الحاسوب: Enter يكمل
-  return openSheet((close) => h('div', null, receiptElement(model, logoUrl), infoLine, backLine,
+  return openSheet((close) => h('div', null, won ? wonCard(won) : null, receiptElement(model, logoUrl), infoLine, backLine,
     h('div', { class: 'rc-actions' },
       h('div', { class: 'rc-share' },
         h('button', { class: 'btn btn-wa', type: 'button', onclick: () => sendInvoice(invoiceId, 'image') }, icon('receipt', 22), h('span', null, 'أرسل واتساب')),

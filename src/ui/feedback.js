@@ -7,14 +7,14 @@ export function configureFeedback(opts) {
   enabled = { ...enabled, ...opts };
 }
 
-function tone(freq, start, dur, gain = 0.18) {
+function tone(freq, start, dur, gain = 0.18, type = 'square') {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AC) return;
   ctx = ctx || new AC();
   if (ctx.state === 'suspended') ctx.resume();
   const o = ctx.createOscillator();
   const g = ctx.createGain();
-  o.type = 'square';
+  o.type = type;
   o.frequency.value = freq;
   const t = ctx.currentTime + start;
   g.gain.setValueAtTime(0.0001, t);
@@ -39,6 +39,11 @@ export const feedback = {
   error() {
     if (enabled.sound) { tone(330, 0, 0.12, 0.22); tone(250, 0.15, 0.16, 0.22); }
     vibrate([60, 60, 90]);
+  },
+  /** تم البيع: ثلاث نغمات صاعدة ناعمة، تُميَّز عن صوت المسح. */
+  win() {
+    if (enabled.sound) [784, 988, 1319].forEach((f, i) => tone(f, i * 0.09, 0.16, 0.2, 'sine'));
+    vibrate([25, 40, 45]);
   },
   tap() {
     vibrate(10);

@@ -3,7 +3,7 @@
 // مرآة قسم الزبائن: هناك «لك»، وهنا «عليك». الدين اليدوي لا يمسّ المخزون؛ «شراء بفاتورة» يدخل الأصناف.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { noteEl, noteInput, header, iconButton, emptyState, syncBadge, button, money, input, field, dataTable, helpButton } from '../../ui/components.js';
+import { noteEl, noteInput, header, iconButton, emptyState, actionRow, button, money, input, field, dataTable, helpButton } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
@@ -114,7 +114,7 @@ export function renderSuppliers(el) {
   const body = h('div');
   const add = () => editSupplier(null, (s) => navigate(`/suppliers/view?id=${s.id}`));
 
-  el.append(header('التجار', { actions: [syncBadge()] }), h('div', { class: 'page' }, tabs.el, totalEl, tools, body));
+  el.append(header('التجار'), h('div', { class: 'page' }, tabs.el, totalEl, tools, body));
 
   function paint() {
     if (!all.length) {
@@ -128,19 +128,19 @@ export function renderSuppliers(el) {
     const total = owing.reduce((a, s) => a + s.balance, 0);
     const credit = -all.filter((s) => s.balance < 0).reduce((a, s) => a + s.balance, 0);
     const urgent = supplierDues(all, app.dues.map(), localDay());
-    fill(totalEl, h('div', { class: `debt-card ${total > 0 ? '' : 'clear'}` },
-      h('div', { class: 'hero-label' }, 'عليك للتجار'),
-      h('div', { class: 'hero-value' }, money(total)),
-      h('div', { class: 'hero-mini-label' }, total > 0 ? `${owing.length} تاجر له عندك من ${all.length}` : 'لا شيء عليك لأي تاجر'),
-      urgent.length ? h('div', { class: 'hero-mini-label due-line' }, icon('alert', 14), ' مستحق خلال 3 أيام أو متأخر: ', num(formatMoney(urgent.reduce((a, d) => a + d.supplier.balance, 0), cur()))) : null,
-      credit > 0 ? h('div', { class: 'hero-mini-label' }, 'ولك عند التجار ', num(formatMoney(credit, cur()))) : null));
+    fill(totalEl, h('div', { class: 'debt-note' }, // المجموع نفسه في مفتاح «الزبائن / التجار» فوقها
+      h('div', null, total > 0 ? `${owing.length} تاجر له عندك من ${all.length}` : 'لا شيء عليك لأي تاجر'),
+      urgent.length ? h('div', { class: 'note-due' }, icon('alert', 16), ' مستحق خلال 3 أيام أو متأخر: ', num(formatMoney(urgent.reduce((a, d) => a + d.supplier.balance, 0), cur()))) : null,
+      credit > 0 ? h('div', null, 'ولك عند التجار ', num(formatMoney(credit, cur()))) : null));
     if (!tools.firstChild) {
       fill(tools,
         h('div', { class: 'search-row' }, icon('search', 20), search),
-        h('div', { class: 'product-actions' },
-          button('تاجر جديد', { icon: 'plus', onclick: add }),
-          button('شراء بفاتورة', { kind: 'outline', icon: 'truck', onclick: () => navigate('/inventory/purchase') }),
-          button('صوّر فاتورة التاجر فتدخل أصنافها', { kind: 'outline', icon: 'camera', onclick: () => shootInvoice() })));
+        actionRow([
+          { label: 'تاجر جديد', icon: 'plus', onclick: add },
+          { label: 'صوّر فاتورة', icon: 'camera', onclick: () => shootInvoice() },
+          { label: 'شراء بفاتورة', sub: 'تدخل الأصناف مخزونك', icon: 'truck', onclick: () => navigate('/inventory/purchase') },
+          app.feature('accounting') && app.can('cash') ? { label: 'الشيكات', sub: 'ما كتبته للتجار ومواعيده', icon: 'cheque', onclick: () => navigate('/accounting/cheques') } : null,
+        ], { title: 'المزيد للتجار' }));
     }
     // الأقرب موعدًا أولًا، ثم الأكبر رصيدًا
     const dueOf = (s) => (s.balance > 0 && app.dues.get(s.id) ? app.dues.get(s.id).date : '9999');

@@ -13,6 +13,7 @@ import { SIDE, sideItemFor } from '../../domain/nav.js';
 import { app } from '../../core/app.js';
 import { openHelpSheet } from '../help/sheet.js';
 import { mountBubble } from '../ask/bubble.js';
+import { openSearch } from '../search/search.js';
 import { handleGlobalScan } from './scan.js';
 
 const TABS = [
@@ -51,6 +52,7 @@ export function mountShell(root) {
       h('div', { class: 'side-shop' }, h('span', { class: 'side-logo' }, (app.shop?.name || '؟').trim().charAt(0)), h('strong', null, app.shop?.name || 'دفترة كاشير')),
       // من لا يبيع (محاسب، مراقب) لا يرى زر البيع
       app.can('sell') ? h('button', { class: `side-sale ${here() === '/sale' ? 'on' : ''}`, type: 'button', onclick: () => navigate('/sale') }, icon('scan', 24), h('span', null, 'بيع جديد'), kbd('F2')) : null,
+      h('button', { class: 'side-find', type: 'button', onclick: openSearch }, icon('search', 20), h('span', null, 'ابحث عن أي شيء'), kbd('Ctrl K')),
       h('div', { class: 'side-items' }, ...visible.map((it, i) => h('button', {
         class: `side-item ${current === it ? 'on' : ''}`, type: 'button', 'aria-current': current === it ? 'page' : null, onclick: () => navigate(it.path),
       }, icon(it.icon, 22), h('span', null, it.label), i < 9 ? kbd(`Alt ${i + 1}`) : null))),
@@ -74,14 +76,14 @@ export function mountShell(root) {
 
   const focusSearch = () => {
     const s = document.querySelector('#view input[type=search]');
-    if (s) { s.focus(); s.select(); }
+    if (s) { s.focus(); s.select(); } else openSearch(); // صفحة بلا خانة بحث: البحث الشامل
   };
   setGlobalShortcuts([
     { key: 'F1', label: 'شرح هذه الصفحة', sheet: false, run: () => { const t = topicForPath(here()); if (t) openHelpSheet(t); } },
     { key: 'F2', label: 'بيع جديد', sheet: true, run: () => { if (app.can('sell')) navigate('/sale'); } },
     { key: 'F3', label: 'ابحث في هذه الصفحة', run: focusSearch },
     { key: '/', run: focusSearch },
-    { key: 'Ctrl+K', run: focusSearch },
+    { key: 'Ctrl+K', label: 'ابحث في التطبيق كله', typing: true, run: openSearch },
     ...SIDE.slice(0, 9).map((_, i) => ({ key: `Alt+${i + 1}`, label: i === 0 ? 'Alt + رقم: التنقل بين أقسام القائمة' : null, run: () => { if (isWide() && visible[i]) navigate(visible[i].path); } })),
   ]);
   setDefaultScanHandler(handleGlobalScan);

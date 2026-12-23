@@ -1,8 +1,9 @@
 // الإعدادات: بيانات المحل، الميزات، العملات، طرق الدفع، المزامنة، المظهر.
 import { h, num, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, section, row, switchRow, field, input, button, card } from '../../ui/components.js';
+import { header, money, section, row, switchRow, field, input, button, card } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
+import { TEXT_SIZES, applyTextSize } from '../../ui/textsize.js';
 import { feedback, configureFeedback } from '../../ui/feedback.js';
 import { FEATURES, SHOP_TYPES, missingWallets } from '../../domain/features.js';
 import { CURRENCIES, PRESET_CURRENCIES, MAX_SHOP_CURRENCIES, parseRate, shopCurrencies, cleanCurrency, customCode, rateText } from '../../domain/currency.js';
@@ -41,6 +42,7 @@ export function renderSettings(el) {
         row({ icon: 'chat', title: 'رسائل SMS للزبائن', sub: app.shop?.settings?.sms?.enabled ? 'مفعّلة' : 'مطفأة — رسالة تلقائية بعد الدين والدفعة', onclick: go('/settings/sms') }),
       )),
       section('التطبيق', h('div', { class: 'list' },
+        row({ icon: 'eye', title: 'حجم الخط', sub: 'كبّر كل كلام التطبيق وأرقامه', onclick: textSizeSheet }),
         row({ icon: 'lock', title: 'القفل والأصوات وشاشة البيع', sub: 'قفل البصمة، صوت المسح، الاهتزاز، إظهار الربح', onclick: go('/settings/appearance') }),
         row({ icon: 'cloud', title: 'المزامنة', sub: 'حالة رفع بياناتك', onclick: go('/settings/sync') }),
         row({ icon: 'info', title: 'عن التطبيق والتحديثات', end: num(app.info.version), onclick: go('/settings/about') }),
@@ -374,6 +376,22 @@ export function renderSync(el) {
   app.sync.refreshPending();
   paint(app.sync.status);
   return bus.on('sync', paint);
+}
+
+/** حجم الخط: يتغيّر أمامك وأنت تختار. لكل من يستعمل الجهاز، بلا صلاحية الإعدادات. */
+export function textSizeSheet() {
+  const box = h('div', { class: 'ts-pick', role: 'group', 'aria-label': 'حجم الخط' });
+  const paint = () => {
+    const now = readPrefs().text || 1;
+    fill(box, ...TEXT_SIZES.map((t, i) => h('button', { class: `ts-opt ${now === t.id ? 'on' : ''}`, type: 'button', 'aria-pressed': now === t.id ? 'true' : 'false', onclick: () => {
+      savePrefs({ ...readPrefs(), text: t.id }); applyTextSize(t.id); feedback.tap(); paint();
+    } }, h('b', { class: `ts-a ts-${i}`, 'aria-hidden': 'true' }, 'أ'), h('span', null, t.label))));
+  };
+  paint();
+  openSheet((close) => h('div', null, box,
+    h('div', { class: 'list' }, h('div', { class: 'row' }, h('span', { class: 'row-ic' }, icon('box', 22)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'هكذا تظهر القوائم'), h('span', { class: 'row-sub' }, 'والتفاصيل الصغيرة تحتها')), h('span', { class: 'row-end' }, money(1250)))),
+    h('p', { class: 'muted small' }, 'لهذا الجهاز فقط. الفواتير المطبوعة لا تتغير.'),
+    button('تم', { block: true, size: 'lg', icon: 'check', onclick: close })), { title: 'حجم الخط' });
 }
 
 export function renderAppearance(el) {
