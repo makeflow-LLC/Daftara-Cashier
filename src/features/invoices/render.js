@@ -60,14 +60,19 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   // نحسب الارتفاع أولًا (الأسماء الطويلة تنكسر على سطرين)
   g0.font = `600 30px ${FONT}`;
   const nameLines = model.rows.map((r) => wrap(g0, r.name, W - PAD * 2));
+  // ملاحظة كل صنف تحت اسمه، وملاحظة الفاتورة تحت المجاميع
+  g0.font = `400 26px ${FONT}`;
+  const noteLines = model.rows.map((r) => (r.note ? wrap(g0, r.note, W - PAD * 2) : []));
+  g0.font = `600 28px ${FONT}`;
+  const memoLines = model.memo ? wrap(g0, `ملاحظة: ${model.memo}`, W - PAD * 2) : [];
   // جوال الزبون وعنوانه (فاتورة توصيل): العنوان الطويل ينكسر على أسطر. الرقم معزول الاتجاه حتى تبقى + في أوله
   g0.font = `400 28px ${FONT}`;
   const contactLines = (model.contact || []).flatMap((ct) => wrap(g0, `${ct.label}: ${ct.ltr ? `\u2066${ct.value}\u2069` : ct.value}`, W - PAD * 2));
   g0.font = `600 30px ${FONT}`;
   let H = PAD + (logo ? 110 : 0) + 56 + (model.shopPhone ? 36 : 0) + (model.shopAddress ? 36 : 0) + 30 + 50 + (model.party ? 44 : 0) + contactLines.length * 44 + 20;
   const hasCalc = (r) => !!(r.calc || r.total); // سطر وصف بلا حساب (تفاصيل طلبية): الاسم وحده
-  nameLines.forEach((ls, i) => { H += ls.length * 40 + (hasCalc(model.rows[i]) ? 40 : 0) + 14; });
-  H += 20 + model.totals.reduce((a, t) => a + (t.strong ? 64 : 42), 0) + (model.foot ? 70 : 20) + PAD;
+  nameLines.forEach((ls, i) => { H += ls.length * 40 + noteLines[i].length * 36 + (hasCalc(model.rows[i]) ? 40 : 0) + 14; });
+  H += 20 + model.totals.reduce((a, t) => a + (t.strong ? 64 : 42), 0) + (memoLines.length ? 24 + memoLines.length * 40 : 0) + (model.foot ? 70 : 20) + PAD;
   g0.font = `600 26px ${FONT}`;
   const promoLines = qr ? wrap(g0, model.promo.text, W - PAD * 2) : [];
   if (qr) H += 30 + promoLines.length * 36 + qrSide + 40;
@@ -93,6 +98,7 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
   dash(y); y += 20;
   model.rows.forEach((r, i) => {
     for (const ln of nameLines[i]) { text(ln, R, y, { size: 30, weight: r.plain ? 400 : 600 }); y += 40; }
+    for (const ln of noteLines[i]) { text(ln, R, y, { size: 26 }); y += 36; }
     if (!hasCalc(r)) { y += 14; return; }
     text(r.calc, R, y, { size: 26, color: '#605d5d', dir: 'ltr', align: 'right' });
     text(r.total, L, y, { size: 28, weight: 700, align: 'left', dir: 'ltr' }); y += 40 + 14;
@@ -104,6 +110,7 @@ export async function renderInvoiceCanvas(model, logoUrl = null) {
     text(t.value, L, y, { size, weight: 700, align: 'left', dir: 'ltr', color: t.strong ? '#0e7a51' : '#201e1d' });
     y += t.strong ? 64 : 42;
   }
+  if (memoLines.length) { y += 8; dash(y); y += 16; for (const ln of memoLines) { text(ln, R, y, { size: 28, weight: 600 }); y += 40; } }
   if (model.foot) { y += 16; text(model.foot, W / 2, y, { size: 26, color: '#605d5d', align: 'center' }); y += 54; } else y += 20;
   if (qr) {
     dash(y); y += 20;

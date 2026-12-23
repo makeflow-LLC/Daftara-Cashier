@@ -2,6 +2,7 @@
 // حركات الديون، التجار، فواتير البيع وأصنافها، المشتريات، المصاريف. يُبنى صفوفًا لـ vendor/xlsx.js.
 // المبالغ أرقام بالعملة (لا بالأغورة) فتُجمع في Excel مباشرة، والتواريخ تواريخ حقيقية.
 // وحماية البيانات: متى ينبَّه صاحب المحل ليحفظ نسخة احتياطية (backupAdvice).
+import { invoiceMemo } from './cart.js';
 import { QTY_SCALE } from './units.js';
 import { effectiveEntries } from './ledger.js';
 import { categoryName } from './expenses.js';
@@ -83,7 +84,7 @@ export function buildWorkbook(data, { sheets = EXPORT_SHEETS.map((s) => s.id), f
       ...invoices.filter((i) => (i.type === 'sale' || i.type === 'sale_return') && inRange(i.created_at)).sort(byTime).map((i) => [
         i.number, at(i.created_at), TYPE_NAME[i.type], cust.get(i.customer_id) || '', amt(i.total), amt(i.discount || 0),
         i.type === 'sale' ? amt(i.paid ?? i.total) : '', i.type === 'sale' ? amt(Math.max(0, i.total - (i.paid ?? i.total))) : '',
-        i.status === 'void' ? 'ملغاة' : '', i.note || '']),
+        i.status === 'void' ? 'ملغاة' : '', [i.note, invoiceMemo(i)].filter(Boolean).join(' — ')]),
     ] }),
     lines: () => {
       const inv = new Map(invoices.filter((i) => (i.type === 'sale' || i.type === 'sale_return') && i.status !== 'void' && inRange(i.created_at)).map((i) => [i.id, i]));

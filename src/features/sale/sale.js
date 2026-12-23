@@ -8,7 +8,7 @@ import { feedback } from '../../ui/feedback.js';
 import { startInlineScanner } from '../../ui/scanner.js';
 import { listenKeyScanner, isDesktop } from '../../ui/keyscan.js';
 import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
-import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice, weighedLine, fractionOf } from '../../domain/cart.js';
+import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice, weighedLine, fractionOf, cleanMemo, cleanLineNote, MEMO_MAX, LINE_NOTE_MAX } from '../../domain/cart.js';
 import { uuid } from '../../core/ids.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
 import { searchProducts, normalizeBarcode, salesRank } from '../../domain/product.js';
@@ -51,10 +51,10 @@ export function renderSale(el, params = {}) {
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
   // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
   // tier: 'wholesale' = فاتورة جملة (كل صنف بسعر جملته إن كان له). tierAuto: حوّلها اختيار زبون جملة (فتعود مفرقًا بإزالته)
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false, points: 0, pointsFor: null });
+  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, memo: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false, points: 0, pointsFor: null });
   let cart = empty();
   let paidShown = false;        // شاشة الزبون تعرض «الباقي لك» لآخر بيع
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
+  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, memo: c.memo || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
   // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
   const wholesaleOn = app.feature('wholesale');
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
@@ -113,7 +113,7 @@ export function renderSale(el, params = {}) {
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, points: cart.points || 0, pointsFor: cart.pointsFor || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, memo: cart.memo || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, points: cart.points || 0, pointsFor: cart.pointsFor || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
   }
 
   // نقاط الولاء: رصيد زبون السلة يُقرأ حين يُختار، والنقاط المصروفة (cart.points) تدخل خصمًا على الفاتورة
@@ -218,7 +218,7 @@ export function renderSale(el, params = {}) {
       cart.exchange ? h('div', { class: 'cust-chip exchange-chip' }, icon('swap', 16),
         h('span', null, 'تبديل: للزبون ', money(cart.exchange.amount), cart.exchange.number ? [' من المرتجع ', num(cart.exchange.number)] : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
-      h('div', { class: 'sale-offers' }, tierChip(), pointsChip(pl), quoteChip(t)));
+      h('div', { class: 'sale-offers' }, tierChip(), pointsChip(pl), quoteChip(t), memoChip()));
     fill(totalEl,
       h('div', { class: 'pt-main' }, money(t.total)),
       h('div', { class: 'pt-sub' },
@@ -263,6 +263,25 @@ export function renderSale(el, params = {}) {
     showQuoteCard(q, { title: null });
   }
 
+  // ملاحظة على الفاتورة كلها: زر صغير فوق السلة، وبعد كتابتها شريط بنصها (ضغطة تعدّلها)
+  function memoChip() {
+    if (cart.memo) {
+      return h('div', { class: 'cust-chip memo-chip' }, icon('edit', 16),
+        h('button', { class: 'memo-text', type: 'button', 'aria-label': 'عدّل ملاحظة الفاتورة', onclick: openMemo }, 'ملاحظة: ', cart.memo),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الملاحظة', onclick: () => { cart.memo = null; changed(); } }, icon('x', 16)));
+    }
+    if (!cart.lines.length) return null;
+    return h('button', { class: 'cust-chip tier-off', type: 'button', onclick: openMemo }, icon('edit', 16), h('span', null, 'ملاحظة على الفاتورة'));
+  }
+  function openMemo() {
+    const v = input({ value: cart.memo || '', maxlength: MEMO_MAX, placeholder: 'مثال: التسليم الخميس، الضمان سنة', autocomplete: 'off', enterkeyhint: 'done' });
+    openSheet((close) => h('form', { onsubmit: (e) => { e.preventDefault(); cart.memo = cleanMemo(v.value); close(); changed(); } },
+      field('الملاحظة', v, 'تظهر أسفل الفاتورة ويراها الزبون. لملاحظة على صنف واحد اضغط على سطره في السلة.'),
+      button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+    ), { title: 'ملاحظة على الفاتورة' });
+    setTimeout(() => v.focus(), 150);
+  }
+
   function tierChip() {
     if (cart.tier === 'wholesale') {
       const saved = wholesaleSaving(cart.lines);
@@ -304,7 +323,7 @@ export function renderSale(el, params = {}) {
     const measured = unitOf(l.unit).measured && !l.unit_id;
     // ضغطة على السطر تعدّل كميته وسعره، وضغط مطوّل يفتح قائمته: إزالة من السلة، وتعديل الصنف نفسه أو حذفه
     const menu = () => productMenu(l.product_id, { onChanged: loadProducts, extra: [
-      { icon: 'edit', title: 'عدّل السطر', sub: 'الكمية والسعر والخصم في هذه الفاتورة فقط', run: () => editLine(i) },
+      { icon: 'edit', title: 'عدّل السطر', sub: 'الكمية والسعر والخصم والملاحظة في هذه الفاتورة فقط', run: () => editLine(i) },
       { icon: 'x', title: 'أزل من السلة', sub: 'يخرج من هذه الفاتورة فقط', run: () => removeLine(i) },
     ] });
     return h('div', { class: 'row cart-line' },
@@ -312,7 +331,8 @@ export function renderSale(el, params = {}) {
         h('span', { class: 'row-title' }, l.name),
         h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)), l.wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : null,
           l.discount ? h('span', { class: 'cl-disc' }, ' − ', num(formatMoney(l.discount, base))) : null,
-          l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null)), menu),
+          l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null),
+        l.note ? h('span', { class: 'cl-note' }, icon('edit', 13), l.note) : null), menu),
       measured ? null : h('div', { class: 'stepper' },
         h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => step(i, -1) }, icon(l.qty <= QTY_SCALE ? 'trash' : 'minus', 18)),
         h('button', { type: 'button', 'aria-label': 'زيادة', onclick: () => step(i, +1) }, icon('plus', 18))),
@@ -377,6 +397,7 @@ export function renderSale(el, params = {}) {
     const q = we ? we.input : input({ value: formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl' });
     const p = input({ value: formatDecimal(l.unit_price, minor, { trim: true, group: false }), dir: 'ltr', inputmode: 'decimal' });
     const d = input({ value: l.discount ? formatDecimal(l.discount, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', placeholder: '0' });
+    const noteIn = input({ value: l.note || '', maxlength: LINE_NOTE_MAX, placeholder: 'مثال: اللون أزرق، بلا سكر (اختياري)', autocomplete: 'off' });
     // سطر مكتوب باليد (بلا صنف): اسمه يُعدَّل هنا
     const nm = !l.product_id && app.can('discount') ? input({ value: l.name, maxlength: 60 }) : null;
     openSheet((close) => h('form', {
@@ -388,13 +409,14 @@ export function renderSale(el, params = {}) {
         const disc = d.value.trim() ? parseMoney(d.value, base) : 0;
         if (!qty || qty <= 0 || price === null || price < 0 || disc === null || disc < 0) { feedback.error(); toast('تحقق من الكمية والسعر', { kind: 'error' }); return; }
         const name = nm ? cleanManualName(nm.value) || l.name : l.name;
-        cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, key: price !== l.unit_price ? `${x.key}:custom` : x.key } : x));
+        cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, note: cleanLineNote(noteIn.value), key: price !== l.unit_price ? `${x.key}:custom` : x.key } : x));
         close(); changed();
       },
     },
       nm ? field('الاسم', nm) : null,
       we ? we.el : field('الكمية', q),
       app.can('discount') ? h('div', { class: 'grid-2' }, field(weighed ? `السعر (لكل ${unitOf(l.unit).name})` : 'السعر', p), field('خصم على السطر', d)) : null,
+      field('ملاحظة على الصنف', noteIn, 'تظهر تحت الصنف في الفاتورة.'),
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       button('أزل من السلة', { kind: 'text', onclick: () => { close(); removeLine(i); } }),
     ), { title: l.name });
@@ -825,7 +847,7 @@ export function renderSale(el, params = {}) {
     if (scanner) scanner.pause();
     customerDisplay.show({ kind: 'pay', total: t.total });
     // contact غير مذكور (تعديل فاتورة آجلة بلا نافذة دفع): يبقى ما على السلة
-    const save = async ({ payments, customer, name = null, contact = cart.contact, at = null }) => {
+    const save = async ({ payments, customer, name = null, contact = cart.contact, memo = cart.memo, at = null }) => {
       // حد دين الزبون: ما يزيد على حسابه الآن (تعديل فاتورة آجلة لنفس الزبون = الفرق فقط)
       const credit = payments.filter((p) => p.kind === 'credit').reduce((a, p) => a + p.amount, 0);
       const add = credit - (edit && customer && edit.customerId === customer.id ? edit.credit : 0);
@@ -834,7 +856,7 @@ export function renderSale(el, params = {}) {
       if (pl.points > 0 && !(customer && cart.customer && customer.id === cart.customer.id)) throw new Error('النقاط المصروفة لزبون آخر — أزل النقاط من السلة أو أعد اختيار زبونها');
       const r = await app.sales.checkout({
         lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax,
-        note: customer ? null : name, contact, replaces: edit ? edit.id : null, at: edit ? null : at,
+        note: customer ? null : name, contact, memo, replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
       const exchanged = cart.exchange ? cart.exchange.amount : 0;
@@ -881,6 +903,7 @@ export function renderSale(el, params = {}) {
       customer: cart.customer,
       name: cart.name,
       contact: cart.contact,
+      memo: cart.memo || '',
       backdate: !edit && !cart.exchange && !raffOrder && !order && app.can('invoices'),
       onConfirm: save,
       onClose,
@@ -904,7 +927,7 @@ export function renderSale(el, params = {}) {
       const payments = [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }];
       const r = await app.sales.checkout({
         lines: pr.lines, discount: pl.discount, points: pl.points, payments,
-        customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact,
+        customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact, memo: cart.memo,
       });
       afterSale(r.invoice.id, payments);
       showPaid(r.invoice.total, payments);

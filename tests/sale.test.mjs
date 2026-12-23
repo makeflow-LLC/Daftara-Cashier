@@ -344,3 +344,36 @@ test('delivery sale: phone and address are saved on the invoice, cleaned, and su
   assert.equal(e.invoice.contact_phone, '0599-123 456');
   assert.equal(e.invoice.contact_address, 'النصر');
 });
+
+test('notes on items and on the invoice: saved, printed, found, and kept through an edit', async () => {
+  const { db, sales, product } = await setup();
+  const { cartFromInvoice, addLine, buildNotes } = await import('../src/domain/cart.js');
+  const { receiptModel, invoiceText, filterInvoices } = await import('../src/domain/invoice.js');
+  const { statementModel } = await import('../src/domain/ledger.js');
+  const { quoteLines, quoteCartLines, quoteDoc } = await import('../src/domain/quotes.js');
+  // سطر بملاحظة لا يُدمج معه غيره
+  const lines = addLine([{ ...makeLine(product), note: '  بلا   سكر ' }], makeLine(product));
+  assert.equal(lines.length, 2);
+  const r = await sales.checkout({ lines, memo: ' التسليم  الخميس ', payments: [{ kind: 'cash', amount: 1000 }] });
+  const { invoice, lines: rows } = await sales.invoice(r.invoice.id);
+  assert.deepEqual(invoice.notes, { memo: 'التسليم الخميس', lines: { 0: 'بلا سكر' } });
+  const m = receiptModel({ invoice, lines: rows });
+  assert.deepEqual([m.memo, m.rows[0].note, m.rows[1].note], ['التسليم الخميس', 'بلا سكر', undefined]);
+  assert.match(invoiceText(m), /\(بلا سكر\)[\s\S]*ملاحظة: التسليم الخميس/);
+  assert.equal(filterInvoices([invoice], { query: 'الخميس' }).length, 1);
+  assert.equal(filterInvoices([invoice], { query: 'سكر' }).length, 1);
+  assert.equal(filterInvoices([invoice], { query: 'الجمعة' }).length, 0);
+  const st = statementModel({ entries: [{ id: 'e', type: 'sale_credit', amount: 1000, invoice_id: invoice.id, note: invoice.number, created_at: invoice.created_at }], docs: new Map([[invoice.id, { invoice, lines: rows }]]) });
+  assert.ok(st.rows[0].items[0].name.endsWith('(بلا سكر)'));
+  assert.deepEqual(st.rows[0].details, ['ملاحظة: التسليم الخميس']);
+  // التعديل يعيد الملاحظات إلى السلة ويحفظها مع البديلة
+  const cart = cartFromInvoice(invoice, rows);
+  const e = await sales.checkout({ ...cart, replaces: invoice.id, payments: [{ kind: 'cash', amount: 1000 }] });
+  assert.deepEqual((await db.invoices.get(e.invoice.id)).notes, invoice.notes);
+  // بلا ملاحظات: null
+  assert.equal(buildNotes(' ', [{ note: null }, {}]), null);
+  // عرض السعر يحمل ملاحظة الصنف إلى السلة
+  const q = { id: 'q', lines: quoteLines(lines), subtotal: 1000, discount_total: 0, tax: 0, total: 1000, created_at: invoice.created_at };
+  assert.equal(quoteDoc(q).rows[0].note, 'بلا سكر');
+  assert.deepEqual(quoteCartLines(q, () => ({ product })).map((l) => l.note), ['بلا سكر', undefined]);
+});

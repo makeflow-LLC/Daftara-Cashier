@@ -5,7 +5,7 @@
 import { formatMoney } from './currency.js';
 import { addDays, daysBetween } from './dues.js';
 import { dateTimeText } from './invoice.js';
-import { cleanContact, lineTotal, makeCustomLine, makeLine } from './cart.js';
+import { cleanContact, cleanLineNote, lineTotal, makeCustomLine, makeLine } from './cart.js';
 import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
 
@@ -23,6 +23,7 @@ export function quoteLines(lines) {
   return (lines || []).map((l) => ({
     product_id: l.product_id || null, unit_id: l.unit_id || null, name: String(l.name || '').slice(0, 120), unit: l.unit || 'piece',
     factor: int(l.factor) || 1000, qty: int(l.qty), unit_price: int(l.unit_price), discount: int(l.discount),
+    ...(cleanLineNote(l.note) ? { note: cleanLineNote(l.note) } : {}),
   })).filter((l) => l.qty > 0);
 }
 
@@ -147,6 +148,7 @@ export function quoteDoc(q, shop = {}, { currency = 'ILS', today = null } = {}) 
       name: l.name,
       calc: `${formatQty(l.qty)} × ${formatMoney(l.unit_price, currency, { symbol: false })}${l.discount ? ` − ${formatMoney(l.discount, currency, { symbol: false })}` : ''}`,
       total: m(lineTotal(l)),
+      note: l.note || null,
     })),
     totals,
     foot: cancelled ? '' : 'هذا عرض سعر وليس فاتورة — الأسعار ثابتة حتى نهاية مدة العرض',
@@ -170,10 +172,11 @@ export function quoteMessage({ shopName, quote, currency = 'ILS' }) {
 export function quoteCartLines(quote, find, { fresh = false } = {}) {
   return (quote.lines || []).map((l, i) => {
     const hit = l.product_id ? find(l) : null;
-    if (!hit) return makeCustomLine({ name: l.name, amount: Math.max(1, lineTotal(l)), key: `quote:${quote.id}:${i}:custom` });
+    const note = l.note ? { note: l.note } : {};
+    if (!hit) return { ...makeCustomLine({ name: l.name, amount: Math.max(1, lineTotal(l)), key: `quote:${quote.id}:${i}:custom` }), ...note };
     const line = makeLine(hit.product, { pack: hit.pack || null, qty: l.qty, avgCost: hit.avgCost ?? null, avgFine: hit.avgFine ?? null });
-    if (fresh) return line;
-    return { ...line, key: `${line.key}:quote:${i}:custom`, unit_price: l.unit_price, discount: l.discount, wholesale: false, prices: null };
+    if (fresh) return { ...line, ...note };
+    return { ...line, ...note, key: `${line.key}:quote:${i}:custom`, unit_price: l.unit_price, discount: l.discount, wholesale: false, prices: null };
   });
 }
 

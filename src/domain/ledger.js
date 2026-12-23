@@ -4,6 +4,7 @@ import { sum, assertInt } from './money.js';
 import { formatMoney } from './currency.js';
 import { formatQty } from './units.js';
 import { derivedUuid } from '../core/ids.js';
+import { invoiceMemo, lineNote } from './cart.js';
 
 export const DEFAULT_COUNTRY_CODE = '970';
 
@@ -357,8 +358,9 @@ export function statementModel({ entries, docs = new Map(), payNames = new Map()
     const full = entryNote(e), note = oneLine(full);
     // ملاحظة طويلة أو من عدة أسطر (أصناف حركة نُقلت من دفترة): أسطر تحت الحركة لا كلمة مقطوعة بجانبها
     const details = full && full !== ref && (full.includes('\n') || full.length > 40) ? full.split('\n').map((x) => x.trim()).filter(Boolean) : [];
+    if (invoiceMemo(inv)) details.push(`ملاحظة: ${invoiceMemo(inv)}`);
     const items = doc && Array.isArray(doc.lines)
-      ? [...doc.lines].sort((a, b) => (a.position || 0) - (b.position || 0)).map((l) => ({ name: l.name, qty: l.qty, price: l.unit_price, discount: l.discount || 0, total: l.total }))
+      ? [...doc.lines].sort((a, b) => (a.position || 0) - (b.position || 0)).map((l) => ({ name: lineNote(inv, l) ? `${l.name} (${lineNote(inv, l)})` : l.name, qty: l.qty, price: l.unit_price, discount: l.discount || 0, total: l.total }))
       : [];
     // بيع دُفع جزء منه عند الشراء: الآجل هو الباقي فقط
     const paidNow = inv && e.type === 'sale_credit' && inv.total > e.amount ? inv.total - e.amount : 0;

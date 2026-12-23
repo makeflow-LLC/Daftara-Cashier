@@ -649,6 +649,7 @@ the device takes a new id, hence a new invoice letter at the next login, so numb
    (1.23.0 adds `0014_orders.sql`: the orders book syncs only after this is run; until then orders wait in the outbox.)
    (1.25.0 adds `0015_wholesale_price.sql`: wholesale prices reach the server only after this is run; the app re-sends them by itself.)
    (1.26.0 adds `0016_quotes_installments.sql`: quotes and installment plans sync only after this is run; until then they wait in the outbox.)
+   (1.51.0 adds `0025_invoice_notes.sql`: notes on a sale invoice and its items reach the server only after this is run; the app re-sends them by itself.)
    (1.28.0 adds `0017_loyalty.sql`: loyalty points sync only after this is run; until then they wait in the outbox.)
 2. Auth settings: enable **anonymous sign-ins** (`GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`).
 3. GitHub → Settings → Secrets and variables → Actions: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.

@@ -5,6 +5,7 @@ import { formatMoney, convertToBase, currencyOrCode, rateText } from './currency
 import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
 import { normalizeArabic } from './product.js';
+import { invoiceMemo, lineNote } from './cart.js';
 
 /**
  * دعوة لمتجر المحل على رفّ تُطبع أسفل الفاتورة والسند (رمز QR + الرابط): الزبون يمسحها فيتصفح الأصناف ويطلب من جواله.
@@ -79,8 +80,10 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
       name: l.name,
       calc: `${formatQty(l.qty)} × ${formatMoney(l.unit_price, cur, { symbol: false })}${l.discount ? ` − ${formatMoney(l.discount, cur, { symbol: false })}` : ''}`,
       total: m(l.total),
+      ...(lineNote(invoice, l) ? { note: lineNote(invoice, l) } : {}),
     })),
     totals,
+    memo: invoiceMemo(invoice),
     foot: invoice.type === 'sale' && !voided ? 'شكرًا لتعاملكم معنا' : '',
     promo: invoice.type === 'sale' && !voided ? storePromo(shop) : null,
   };
@@ -170,9 +173,10 @@ export function invoiceText(model) {
   if (model.party) out.push(model.party);
   for (const c of model.contact || []) out.push(`${c.label}: ${c.value}`);
   out.push('——————');
-  for (const r of model.rows) out.push(r.calc || r.total ? `${r.name}\n   ${r.calc} = ${r.total}` : r.name);
+  for (const r of model.rows) out.push(`${r.name}${r.note ? `\n   (${r.note})` : ''}${r.calc || r.total ? `\n   ${r.calc} = ${r.total}` : ''}`);
   if (model.rows.length) out.push('——————');
   for (const t of model.totals) out.push(t.strong ? `*${t.label}: ${t.value}*` : `${t.label}: ${t.value}`);
+  if (model.memo) out.push(`ملاحظة: ${model.memo}`);
   if (model.foot) out.push(model.foot);
   if (model.promo) out.push(`🛒 اطلب من جوالك: ${model.promo.url}`);
   return out.join('\n');
@@ -180,7 +184,7 @@ export function invoiceText(model) {
 
 /**
  * بحث في سجل الفواتير. filter: { query, type ('' = الكل، 'void' = الملغاة), from (ISO أو null) }.
- * الملغاة لا تظهر إلا في تبويبها: السجل يعرض ما هو قائم فعلًا. والبحث يطابق أيضًا الاسم والجوال والعنوان المكتوبة على الفاتورة.
+ * الملغاة لا تظهر إلا في تبويبها: السجل يعرض ما هو قائم فعلًا. والبحث يطابق أيضًا الاسم والجوال والعنوان والملاحظات المكتوبة على الفاتورة.
  * extra: { customerNames: Map(id→اسم), supplierNames, productHits: Set(invoice_id) — فواتير فيها صنف يطابق البحث }.
  */
 export function filterInvoices(invoices, { query = '', type = '', from = null } = {}, { customerNames = new Map(), supplierNames = new Map(), productHits = new Set() } = {}) {
@@ -197,6 +201,7 @@ export function filterInvoices(invoices, { query = '', type = '', from = null } 
     // الجوال أو العنوان المكتوب على فاتورة التوصيل
     const digits = String(query).replace(/\D/g, '');
     if (digits.length >= 3 && i.contact_phone && String(i.contact_phone).replace(/\D/g, '').includes(digits)) return true;
+    if (i.notes && [i.notes.memo, ...Object.values(i.notes.lines || {})].some((n) => n && normalizeArabic(n).includes(q))) return true;
     return !!i.contact_address && normalizeArabic(i.contact_address).includes(q);
   }).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 }
