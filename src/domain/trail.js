@@ -5,7 +5,7 @@
 import { formatMoney } from './currency.js';
 import { formatQty } from './units.js';
 import { staffName, permsOf, PERMISSIONS } from './staff.js';
-import { isVoidEntry, VOID_PREFIX } from './ledger.js';
+import { isVoidEntry, isSwapVoid, VOID_PREFIX } from './ledger.js';
 import { drawerOf, OWNER_DRAWER } from './cash.js';
 import { REVALUE_NOTE } from './stock.js';
 import { categoryName } from './expenses.js';
@@ -233,7 +233,7 @@ export function trailEvents(data, ctx) {
   // حركة حُذفت من حساب زبون أو تاجر
   for (const [list, names, label, path] of [[data.customerEntries, ctx.customers, 'الزبون', '/customers/view'], [data.supplierEntries, ctx.suppliers, 'التاجر', '/suppliers/view']]) {
     for (const e of list || []) {
-      if (!isVoidEntry(e) || e.invoice_id) continue; // إلغاء فاتورة: له سطره
+      if (!isVoidEntry(e) || e.invoice_id || isSwapVoid(e)) continue; // إلغاء فاتورة: له سطره، وتبديل النقل ليس حذفًا
       const party = e.customer_id || e.supplier_id;
       const orig = ctx.entries?.get(e.note.slice(VOID_PREFIX.length));
       if (orig && isVoidEntry(orig)) continue; // تراجع عن الحذف

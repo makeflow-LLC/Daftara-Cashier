@@ -179,7 +179,7 @@ export function debtActivity(entries, from, to) {
 
 /** سطر من كشف حساب زبون كما يراه النموذج (المبالغ بأصغر وحدة). */
 export function statementRow(e) {
-  return { date: String(e.created_at).slice(0, 10), what: entryLabel(e) || 'قيد', note: entryNote(e), amount: e.amount, balance: e.balance };
+  return { date: String(e.created_at).slice(0, 10), what: entryLabel(e) || 'قيد', note: entryNote(e)?.slice(0, 400) || null, amount: e.amount, balance: e.balance };
 }
 
 // ---------- تغيير أسعار مجموعة ----------

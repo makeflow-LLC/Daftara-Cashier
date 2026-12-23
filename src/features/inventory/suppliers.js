@@ -3,13 +3,13 @@
 // مرآة قسم الزبائن: هناك «لك»، وهنا «عليك». الدين اليدوي لا يمسّ المخزون؛ «شراء بفاتورة» يدخل الأصناف.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, iconButton, emptyState, syncBadge, button, money, input, field, dataTable, helpButton } from '../../ui/components.js';
+import { noteEl, noteInput, header, iconButton, emptyState, syncBadge, button, money, input, field, dataTable, helpButton } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
-import { normalizePhone, whatsappLink, editableEntry, isOffsetEntry, supplierEntryLabel, supplierEntryNote, supplierStatementText } from '../../domain/ledger.js';
+import { normalizePhone, whatsappLink, editableEntry, isOffsetEntry, isHistoryEntry, supplierEntryLabel, supplierEntryNote, supplierStatementText } from '../../domain/ledger.js';
 import { normalizeArabic } from '../../domain/product.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
@@ -233,7 +233,7 @@ export async function renderSupplier(el, params) {
         rowClass: (e) => (e.cancelled ? 'dt-cancelled' : ''),
         columns: [
           { key: 'date', label: 'التاريخ', by: (e) => e.created_at, cell: (e) => num(dateText(e.created_at)) },
-          { key: 'what', label: 'البيان', grow: true, cell: (e) => [supplierEntryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, supplierEntryNote(e) ? h('span', { class: 'muted' }, ` · ${supplierEntryNote(e)}`) : null] },
+          { key: 'what', label: 'البيان', grow: true, cell: (e) => [supplierEntryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, noteEl(supplierEntryNote(e))] },
           { key: 'debit', label: 'له (دين)', num: true, by: (e) => Math.max(0, e.amount), cell: (e) => (e.amount > 0 ? h('span', { class: e.cancelled ? '' : 'owed' }, amt(e.amount)) : '') },
           { key: 'credit', label: 'دفعت', num: true, by: (e) => Math.max(0, -e.amount), cell: (e) => (e.amount < 0 ? h('span', { class: e.cancelled ? '' : 'credit' }, amt(-e.amount)) : '') },
           { key: 'balance', label: 'الباقي له', num: true, cell: (e) => (e.cancelled ? '' : amt(e.balance)) },
@@ -255,7 +255,7 @@ export async function renderSupplier(el, params) {
         const tap = e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : isOffsetEntry(e) && app.can('delete') ? () => undoOffsetSheet(e, 'supplier', load) : null;
         return h(tap ? 'button' : 'div', { class: `row ${tap ? 'row-tap' : ''}`, type: tap ? 'button' : null, onclick: tap },
           h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? (e.type === 'purchase' ? 'truck' : 'plus') : 'check', 20)),
-          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, label, supplierEntryNote(e) ? h('span', { class: 'muted' }, ` · ${supplierEntryNote(e)}`) : null),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, label, noteEl(supplierEntryNote(e))),
             h('span', { class: 'row-sub' }, num(dateText(e.created_at)), ' · الباقي له ', num(formatMoney(e.balance, cur())))),
           h('span', { class: `row-end ${e.amount > 0 ? 'owed' : 'credit'}` }, num(`${e.amount > 0 ? '+' : '−'}${formatMoney(Math.abs(e.amount), cur(), { symbol: false })}`)));
       })))
@@ -353,7 +353,8 @@ export async function renderSupplier(el, params) {
     const isPay = e.type === 'payment';
     const label = supplierEntryLabel(e) || 'الحركة';
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: plain(Math.abs(e.amount)) });
-    const note = input({ maxlength: 80, value: e.note || '', placeholder: 'ملاحظة (اختياري)' });
+    const was = supplierEntryNote(e);
+    const note = noteInput(was, isHistoryEntry(e));
     const day0 = localDay(new Date(e.created_at));
     const date = input({ type: 'date', dir: 'ltr', value: day0, max: localDay() });
     // التاريخ الجديد: ظهر اليوم المختار (كما في السندات)، أو null إن لم يتغيّر
@@ -366,7 +367,7 @@ export async function renderSupplier(el, params) {
         const v = parseMoney(amt.value || '', cur());
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
         const at = newAt();
-        if (v === Math.abs(e.amount) && (note.value.trim() || null) === (e.note || null) && !at) { close(); return; }
+        if (v === Math.abs(e.amount) && (note.value.trim() || null) === (was || null) && !at) { close(); return; }
         busy = true;
         try {
           await app.inventory.editSupplierEntry(e, v, note.value, { at });

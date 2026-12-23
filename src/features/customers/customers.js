@@ -2,7 +2,7 @@
 // تذكير وكشف عبر واتساب، والاستيراد من دفترة.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, iconButton, emptyState, syncBadge, button, money, secretMoney, input, field, dataTable, helpButton, switchRow } from '../../ui/components.js';
+import { noteEl, noteInput, header, iconButton, emptyState, syncBadge, button, money, secretMoney, input, field, dataTable, helpButton, switchRow } from '../../ui/components.js';
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
@@ -10,7 +10,7 @@ import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { smsLink } from '../../domain/sms.js';
 import { partyCard, offsetSheet, undoOffsetSheet } from './party.js';
-import { entryLabel, entryNote, isDiscountEntry, isPayoutEntry, isOffsetEntry, editableEntry, normalizePhone, whatsappLink, reminderText, parseDaftaraBackup } from '../../domain/ledger.js';
+import { entryLabel, entryNote, isDiscountEntry, isPayoutEntry, isOffsetEntry, isHistoryEntry, editableEntry, normalizePhone, whatsappLink, reminderText } from '../../domain/ledger.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -26,6 +26,8 @@ import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesal
 import { planForm, openPlan } from '../installments/installments.js';
 import { planLine } from '../../domain/installments.js';
 import { pointsSheet } from '../loyalty/loyalty.js';
+import { brokenCard } from '../tools/daftara.js';
+import { brokenImport } from '../../domain/daftara.js';
 import { pointsText, pointsValue } from '../../domain/loyalty.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
@@ -60,18 +62,20 @@ export function renderCustomers(el) {
   const search = input({ type: 'search', placeholder: 'ابحث بالاسم أو رقم الجوال', autocomplete: 'off', oninput: (e) => { query = e.target.value; paint(); } });
   const totalEl = h('div');
   const body = h('div');
+  const brokenEl = h('div');
   const tabs = debtTabs('customers');
 
   el.append(
     header('الزبائن', { actions: [eye, syncBadge()].filter(Boolean) }),
     h('div', { class: 'page' },
       tabs.el,
+      brokenEl,
       totalEl,
       h('div', { class: 'search-row' }, icon('search', 20), search),
       // من يراقب فقط (لا يبيع ولا يسجّل ديونًا) يرى القائمة ولا يضيف
       canWrite() ? h('div', { class: 'product-actions' },
         button('زبون جديد', { icon: 'plus', onclick: () => editCustomer(null, (c) => navigate(`/customers/view?id=${c.id}`)) }),
-        app.can('credit') ? button('استيراد من دفترة', { kind: 'outline', icon: 'clipboard', onclick: () => importFromDaftara(load) }) : null,
+        app.can('credit') ? button('نقل من دفترة', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/daftara') }) : null,
         // زبائن المحل وديونهم في ملف Excel؟ يدخلون كلهم مرة واحدة
         app.can('credit') ? button('استيراد الزبائن من ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/customers/import') }) : null,
       ) : null,
@@ -93,7 +97,7 @@ export function renderCustomers(el) {
       h('div', { class: 'hero-mini-label' }, `${owing.length} زبون عليه دين من ${all.length}`)) : null);
     if (!all.length) {
       fill(body, emptyState('users', 'لا زبائن بعد', 'أضف زبونًا، أو ارفع ملف Excel فيه زبائنك وديونهم فيدخلون كلهم مرة واحدة، أو انقلهم من تطبيق دفترة بضغطة.',
-        canWrite() && app.can('credit') ? button('ارفع ملف Excel', { icon: 'clipboard', onclick: () => navigate('/customers/import') }) : null));
+        canWrite() && app.can('credit') ? button('انقل من دفترة', { icon: 'swap', onclick: () => navigate('/tools/daftara') }) : null));
       return;
     }
     const items = app.customers.search(all, query);
@@ -118,7 +122,12 @@ export function renderCustomers(el) {
       : emptyState('search', 'لا نتائج', `لا زبون يطابق «${query}»`));
   }
 
-  async function load() { all = await app.customers.list(); paint(); tabs.refresh(); }
+  async function load() {
+    all = await app.customers.list();
+    const broken = canWrite() && app.can('credit') ? brokenImport(all).length : 0;
+    fill(brokenEl, broken ? brokenCard(broken) : null);
+    paint(); tabs.refresh();
+  }
   load();
   return bus.on('data', (e) => { if (e.tables.includes('customers') || e.tables.includes('customer_entries')) load(); });
 }
@@ -204,7 +213,7 @@ export async function renderCustomer(el, params) {
         rowClass: (e) => (e.cancelled ? 'dt-cancelled' : ''),
         columns: [
           { key: 'date', label: 'التاريخ', by: (e) => e.created_at, cell: (e) => num(dateText(e.created_at)) },
-          { key: 'what', label: 'البيان', grow: true, cell: (e) => [entryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, entryNote(e) ? h('span', { class: 'muted' }, ` · ${entryNote(e)}`) : null] },
+          { key: 'what', label: 'البيان', grow: true, cell: (e) => [entryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, noteEl(entryNote(e))] },
           { key: 'debit', label: 'عليه', num: true, by: (e) => Math.max(0, e.amount), cell: (e) => (e.amount > 0 ? h('span', { class: e.cancelled ? '' : 'owed' }, amt(e.amount)) : '') },
           { key: 'credit', label: 'دفع', num: true, by: (e) => Math.max(0, -e.amount), cell: (e) => (e.amount < 0 ? h('span', { class: e.cancelled ? '' : 'credit' }, amt(-e.amount)) : '') },
           { key: 'balance', label: 'الرصيد', num: true, cell: (e) => (e.cancelled ? '' : amt(e.balance)) },
@@ -226,7 +235,7 @@ export async function renderCustomer(el, params) {
         return h(tap ? 'button' : 'div', { class: `row ${tap ? 'row-tap' : ''}`, type: tap ? 'button' : null, onclick: tap },
           h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? 'plus' : isDiscountEntry(e) ? 'tag' : 'check', 20)),
           h('span', { class: 'row-main' },
-            h('span', { class: 'row-title' }, entryLabel(e), entryNote(e) ? h('span', { class: 'muted' }, ` · ${entryNote(e)}`) : null),
+            h('span', { class: 'row-title' }, entryLabel(e), noteEl(entryNote(e))),
             h('span', { class: 'row-sub' }, num(dateText(e.created_at)), ' · الرصيد ', num(formatMoney(e.balance, cur())))),
           h('span', { class: `row-end ${e.amount > 0 ? 'owed' : 'credit'}` }, num(`${e.amount > 0 ? '+' : '−'}${formatMoney(Math.abs(e.amount), cur(), { symbol: false })}`)));
       })))
@@ -240,7 +249,7 @@ export async function renderCustomer(el, params) {
     const what = isPay ? 'الدفعة' : isDisc ? 'الخصم' : 'الحركة';
     const minor = CURRENCIES[cur()].minor;
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: formatDecimal(Math.abs(e.amount), minor, { trim: true, group: false }) });
-    const note = input({ maxlength: 80, value: entryNote(e) || '', placeholder: 'ملاحظة (اختياري)' });
+    const note = noteInput(entryNote(e), isHistoryEntry(e));
     let busy = false;
     openSheet((close) => h('form', {
       onsubmit: async (ev) => {
@@ -517,40 +526,4 @@ export function editCustomer(c, onSaved, onDelete = null) {
     c && onDelete ? button('حذف الزبون', { kind: 'text', onclick: () => { close(); onDelete(); } }) : null,
   ), { title: c ? 'تعديل الزبون' : 'زبون جديد' });
   setTimeout(() => { if (!c) name.focus(); }, 200);
-}
-
-// ============ الاستيراد من دفترة ============
-export function importFromDaftara(onDone) {
-  const file = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
-  document.body.append(file);
-  file.addEventListener('change', async () => {
-    const f = file.files && file.files[0];
-    file.remove();
-    if (!f) return;
-    let list;
-    try { list = parseDaftaraBackup(JSON.parse(await f.text())); }
-    catch (e) { feedback.error(); toast(e.message.includes('دفترة') ? e.message : 'الملف غير مقروء — اختر ملف نسخة دفترة (daftara-….json)', { kind: 'error', ms: 5000 }); return; }
-    const total = list.reduce((a, c) => a + Math.max(0, c.balance), 0);
-    openSheet((close) => h('div', null,
-      h('div', { class: 'debt-card' }, h('div', { class: 'hero-label' }, `في الملف ${list.length} زبون، مجموع ديونهم`), h('div', { class: 'hero-value' }, money(total))),
-      h('p', { class: 'muted' }, 'يُنقل اسم كل زبون ورقمه ورصيده الحالي. من استوردته سابقًا لا يتكرر. تطبيق دفترة نفسه لا يتغير.'),
-      button('استورد الآن', {
-        block: true, size: 'lg', icon: 'check',
-        onclick: async () => {
-          const r = await app.customers.importDaftara(list);
-          feedback.ok();
-          close();
-          toast(r.added ? `استُورد ${r.added} زبون${r.skipped ? ` (${r.skipped} موجود من قبل)` : ''}` : 'كل زبائن الملف موجودون من قبل', { kind: 'ok', ms: 4000 });
-          if (onDone) onDone();
-        },
-      }),
-    ), { title: 'استيراد من دفترة' });
-  });
-  openSheet((close) => h('div', null,
-    h('ol', { class: 'steps' },
-      h('li', null, 'افتح تطبيق دفترة ← الإعدادات ← «احفظ نسخة احتياطية».'),
-      h('li', null, 'ارجع إلى هنا واضغط «اختر الملف».'),
-      h('li', null, 'اختر الملف الذي اسمه daftara-…‎.json (تجده أيضًا في Documents/Daftara).')),
-    button('اختر الملف', { block: true, size: 'lg', icon: 'clipboard', onclick: () => { close(); file.click(); } }),
-  ), { title: 'استيراد من دفترة' });
 }

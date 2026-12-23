@@ -83,7 +83,7 @@ test('held carts and current cart survive', async () => {
   assert.equal(await sales.loadCurrent(), null);
 });
 
-test('customers: payments, manual debts, statement, totals, Daftara import is idempotent', async () => {
+test('customers: payments, manual debts, statement, totals', async () => {
   const { db, customers } = await setup();
   const c = await customers.create({ name: 'أم علي', phone: '0599000111' });
   await customers.addDebt(c.id, 2000, 'خضار');
@@ -95,9 +95,8 @@ test('customers: payments, manual debts, statement, totals, Daftara import is id
   const pay = (await db.payments.toArray()).find((p) => p.customer_id === c.id);
   assert.equal(pay.method_kind, 'cash');
   assert.equal(pay.direction, 'in');
-  const list = [{ ref: 'u1', name: 'أبو أحمد', phone: '0599111222', note: null, balance: 3050 }, { ref: 'u2', name: 'بلا دين', phone: null, note: null, balance: 0 }];
-  assert.deepEqual(await customers.importDaftara(list), { added: 2, skipped: 0, total: 3050 });
-  assert.deepEqual(await customers.importDaftara(list), { added: 0, skipped: 2, total: 0 });
+  await customers.addDebt((await customers.create({ name: 'أبو أحمد', phone: '0599111222' })).id, 3050);
+  await customers.create({ name: 'بلا دين' });
   const t = await customers.totals();
   assert.deepEqual(t, { total: 4550, count: 2, customers: 3 });
   assert.equal((await customers.list())[0].name, 'أبو أحمد', 'biggest debt first');

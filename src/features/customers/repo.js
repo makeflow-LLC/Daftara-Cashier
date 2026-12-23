@@ -1,7 +1,7 @@
 // الزبائن على الجهاز. الرصيد لا يُحفظ أبدًا: مجموع قيود الزبون (دين +، دفعة −، مرتجع −).
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
+import { keepHistory, oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { openSessionId as sessionIdFor } from '../cash/session.js';
@@ -282,7 +282,7 @@ export function createCustomerRepo({ db, store, getContext = () => ({}), transfe
         const sign = entry.amount < 0 ? -1 : 1;
         return w.append('customer_entries', {
           customer_id: entry.customer_id, type: entry.type, amount: sign * amount,
-          note: note === null ? entry.note : (String(note).trim() || (isDiscountEntry(entry) ? DISCOUNT_NOTE : null)), created_at: entry.created_at,
+          note: note === null ? entry.note : (keepHistory(entry, String(note).trim()) || (isDiscountEntry(entry) ? DISCOUNT_NOTE : null)), created_at: entry.created_at,
           ...(entry.plan_id ? { plan_id: entry.plan_id } : {}),
         });
       });
@@ -303,25 +303,6 @@ export function createCustomerRepo({ db, store, getContext = () => ({}), transfe
     async addDebt(customerId, amount, note = null) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب مبلغ الدين' });
       return store.append('customer_entries', { customer_id: customerId, type: 'adjustment', amount, note: note ? String(note).trim() : null });
-    },
-
-    /**
-     * استيراد من دفترة: قائمة parseDaftaraBackup. الزبون المستورد سابقًا (نفس المرجع) لا يتكرر،
-     * فاستيراد الملف مرتين لا يضاعف الديون. يرجع { added, skipped, total }.
-     */
-    async importDaftara(list) {
-      const existing = new Set((await db.customers.toArray()).filter((c) => c.source === 'daftara' && !c.deleted).map((c) => c.external_ref));
-      let added = 0, skipped = 0, total = 0;
-      await store.write(async (w) => {
-        for (const c of list) {
-          if (existing.has(c.ref)) { skipped++; continue; }
-          const row = await w.put('customers', { name: c.name, phone: c.phone ? normalizeBarcode(c.phone) : null, note: c.note, source: 'daftara', external_ref: c.ref });
-          if (c.balance !== 0) await w.append('customer_entries', { customer_id: row.id, type: 'import', amount: c.balance });
-          added++;
-          total += Math.max(0, c.balance);
-        }
-      });
-      return { added, skipped, total };
     },
   };
   return repo;

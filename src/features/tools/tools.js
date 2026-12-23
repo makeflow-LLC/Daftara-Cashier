@@ -47,6 +47,7 @@ export function renderTools(el) {
   el.append(header('أدوات', { back: true }), h('div', { class: 'page cols-2' },
     // النقل من برنامج آخر: لصاحب المحل (ينقل أصنافًا وأرصدة زبائن وموردين معًا)
     app.staff && !app.user?.owner ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الانتقال من برنامج آخر'), h('div', { class: 'list' },
+      row({ icon: 'swap', title: 'النقل من تطبيق دفترة', sub: 'زبائنك وديونهم وتجّارك وأصنافك، من ملف نسخة دفترة', onclick: go('/tools/daftara') }),
       row({ icon: 'swap', title: 'النقل من الأصيل الذهبي', sub: 'أصنافك وزبائنك ومورّدوك بأرصدتهم، من ملف Excel يصدّره الأصيل', onclick: go('/tools/migrate') }))),
     h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الأصناف'), h('div', { class: 'list' },
       row({ icon: 'sparkles', title: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، سوبرماركت، عطارة، قرطاسية… اختر ما تبيعه', onclick: go('/products/starter') }),

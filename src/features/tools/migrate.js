@@ -16,6 +16,8 @@ import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { openLink } from '../customers/customers.js';
 import { SUPPORT_PHONE } from '../help/feedback.js';
+import { detectDaftara, detectDaftaraSheets } from '../../domain/daftara.js';
+import { sendToDaftara } from './daftara.js';
 import { pickFile, productsTemplate, customersTemplate, exportProducts } from './tools.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
@@ -158,7 +160,14 @@ export async function renderMigrate(el, params = {}, { excel = false } = {}) {
     if (!file) return;
     let tables;
     try {
-      tables = readTables(new Uint8Array(await file.arrayBuffer()), file.name).filter((t) => t.rows.length);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // نسخة تطبيق دفترة ليست جدولًا: تفتح شاشة نقلها بدل أن يصير كل سطر منها زبونًا
+      const daftara = detectDaftara(bytes);
+      if (daftara) { sendToDaftara(daftara); return; }
+      tables = readTables(bytes, file.name).filter((t) => t.rows.length);
+      // وملف Excel الذي يصدّره دفترة: فيه ورقة بكل الحركات، فتُنقل معها لا الأرصدة وحدها
+      const sheets = kind === 'customer' ? detectDaftaraSheets(tables) : null;
+      if (sheets) { sendToDaftara(sheets); return; }
       if (!tables.length) throw new Error('الملف فارغ');
     } catch (e) {
       console.error(e);

@@ -6,7 +6,7 @@ import { stockWorth } from '../../domain/inventory.js';
 import { unit as unitOf, UNITS } from '../../domain/units.js';
 import { localDay } from '../../domain/offers.js';
 import { normalizeArabic } from '../../domain/product.js';
-import { reminderText, statementText, SUPPLIER_ENTRY_LABELS, normalizePhone } from '../../domain/ledger.js';
+import { reminderText, statementText, supplierEntryLabel, supplierEntryNote, normalizePhone } from '../../domain/ledger.js';
 import { staffName } from '../../domain/staff.js';
 import { hourLabel } from '../../domain/daily.js';
 import { quoteState, QUOTE_STATUS } from '../../domain/quotes.js';
@@ -82,7 +82,7 @@ export function extraTools(env) {
       link(`/suppliers/view?id=${s.id}`, `حساب ${s.name}`);
       return {
         currency: code, name: s.name, ...(s.phone ? { phone: s.phone } : {}), we_owe: money(Math.max(0, s.balance)), ...(s.balance < 0 ? { they_owe_us: money(-s.balance) } : {}),
-        entries_newest_first: rows.map((e) => ({ date: String(e.created_at).slice(0, 10), what: SUPPLIER_ENTRY_LABELS[e.type] || 'قيد', ...(e.note ? { note: e.note } : {}), [e.amount >= 0 ? 'added_to_what_we_owe' : 'reduced_what_we_owe']: money(Math.abs(e.amount)), balance_after: money(e.balance) })),
+        entries_newest_first: rows.map((e) => ({ date: String(e.created_at).slice(0, 10), what: supplierEntryLabel(e) || 'قيد', ...(supplierEntryNote(e) ? { note: supplierEntryNote(e).slice(0, 400) } : {}), [e.amount >= 0 ? 'added_to_what_we_owe' : 'reduced_what_we_owe']: money(Math.abs(e.amount)), balance_after: money(e.balance) })),
       };
     },
 

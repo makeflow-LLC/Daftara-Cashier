@@ -1,7 +1,7 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
-import { oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isOffsetEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
+import { keepHistory, oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isOffsetEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
 import { signedQty, avgFields, costFields, costValue, fineCost, knownCostFields, knownFine } from '../../domain/stock.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
@@ -366,7 +366,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب المبلغ' });
       const entryAt = at || entry.created_at;
       const [cashSessionId, cashId] = await Promise.all([openSessionId(), cashMethodId()]);
-      const cleanNote = note === null ? entry.note : (String(note).trim() || null);
+      const cleanNote = note === null ? entry.note : (keepHistory(entry, String(note).trim()) || null);
       return store.write(async (w) => {
         await writeSupplierVoid(w, entry, cashSessionId);
         if (entry.type === 'payment') {

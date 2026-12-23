@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { balanceOf, statement, oldestUnpaidAt, normalizePhone, whatsappLink, reminderText, statementText, parseDaftaraBackup } from '../src/domain/ledger.js';
+import { balanceOf, statement, oldestUnpaidAt, normalizePhone, whatsappLink, reminderText, statementText } from '../src/domain/ledger.js';
 
 const E = (type, amount, day, note = null) => ({ type, amount, note, created_at: `2026-11-${String(day).padStart(2, '0')}T10:00:00.000Z` });
 
@@ -32,20 +32,6 @@ test('reminder and statement texts use western digits', () => {
   assert.ok(!/[٠-٩]/.test(s + r));
   const long = statementText({ shopName: 's', customerName: 'c', entries: Array.from({ length: 20 }, (_, i) => E('adjustment', 100, i + 1)), limit: 5 });
   assert.ok(long.includes('رصيد سابق: 15.00 ₪'));
-});
-
-test('Daftara backup: customers with balances, decimals to agorot', () => {
-  const list = parseDaftaraBackup({
-    app: 'daftara', version: 3,
-    customers: [{ id: 1, uid: 'u1', name: 'أبو أحمد', phone: '0599111222' }, { id: 2, uid: 'u2', name: 'أم علي', note: 'جارة' }, { id: 3, uid: 'u3', name: 'محذوف', deleted: 1 }],
-    transactions: [
-      { customerUid: 'u1', customerId: 1, type: 'debt', amount: 50.5 }, { customerUid: 'u1', customerId: 1, type: 'payment', amount: 20 },
-      { customerId: 2, type: 'debt', amount: 0.1 }, { customerId: 2, type: 'debt', amount: 0.2 }, { customerUid: 'u1', type: 'debt', amount: 99, deleted: 1 },
-    ],
-  });
-  assert.deepEqual(list.map((c) => [c.name, c.balance, c.ref]), [['أبو أحمد', 3050, 'u1'], ['أم علي', 30, 'u2']]);
-  assert.throws(() => parseDaftaraBackup({ app: 'other' }), /ليس ملف نسخة من دفترة/);
-  assert.throws(() => parseDaftaraBackup(null), /ليس ملف/);
 });
 
 test('correcting an entry: reverse entry, original shown as cancelled, undo restores it', async () => {

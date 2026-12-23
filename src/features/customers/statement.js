@@ -95,7 +95,7 @@ export function renderStatement(data, { single = false } = {}) {
   if (model.opening || from) groups.push([{ kind: 'opening', h: ROW }]);
   for (const r of model.rows) {
     const g = [{ kind: 'row', r, h: ROW }];
-    const extra = [];
+    const extra = [...r.details];
     if (r.invoiceDiscount) extra.push(`خصم على الفاتورة: −${m(r.invoiceDiscount)}`);
     if (r.paidNow) extra.push(`دُفع عند الشراء: ${m(r.paidNow)} — والباقي آجل`);
     if (items && (r.items.length || extra.length)) {
@@ -232,7 +232,7 @@ export function renderStatement(data, { single = false } = {}) {
         const r = b.r;
         T(dateText(r.at), X.date - 8, yy + ROW / 2, { size: 8.5, color: C.muted, num: true });
         if (r.ref) T(r.ref, X.doc - 6, yy + ROW / 2, { size: 8.5, color: C.ink, num: true });
-        const what = [r.label, r.method ? `— ${r.method}` : '', r.note ? `— ${r.note}` : ''].filter(Boolean).join(' ');
+        const what = [r.label, r.method ? `— ${r.method}` : '', r.note && !(items && r.details.length) ? `— ${r.note}` : ''].filter(Boolean).join(' ');
         T(fit(what, `700 9.5px ${AR}`, whatW), X.what - 6, yy + ROW / 2, { size: 9.5, bold: true });
         if (r.amount > 0) amt(r.amount, X.debit + W.debit, C.debit);
         if (r.amount < 0) amt(-r.amount, X.credit + W.credit, C.credit);
@@ -258,7 +258,7 @@ export function renderStatement(data, { single = false } = {}) {
           T(m(it.total), cx.total + IW.total - 6, mid, { size: 8.5, bold: true, num: true });
           if (it.discount) T(`خصم ${m(it.discount)}`, cx.qty - 4, mid, { size: 7, color: C.debit });
         } else {
-          T(b.text, nameR, mid, { size: 8, color: C.muted });
+          T(fit(b.text, `500 8px ${AR}`, nameR - IN.l - 8), nameR, mid, { size: 8, color: C.muted });
         }
         if (b.last) hline(yy + b.h, C.line, 0.4, IN.l, IN.r);
       } else if (b.kind === 'pad') {

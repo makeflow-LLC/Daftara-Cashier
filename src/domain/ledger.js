@@ -1,8 +1,9 @@
 // دفتر الزبون (نقي): الرصيد = مجموع القيود (دين +، دفعة −، مرتجع −). كشف الحساب، رسائل واتساب،
-// أرقام الجوال، وقراءة ملف نسخة «دفترة» للاستيراد.
+// أرقام الجوال.
 import { sum, assertInt } from './money.js';
 import { formatMoney } from './currency.js';
 import { formatQty } from './units.js';
+import { derivedUuid } from '../core/ids.js';
 
 export const DEFAULT_COUNTRY_CODE = '970';
 
@@ -11,6 +12,27 @@ export const DEFAULT_COUNTRY_CODE = '970';
 // والعرض يُخفي القيد العكسي ويُظهر الأصلي «ملغى». إلغاء الإلغاء (تراجع) يعيد الأصلي.
 export const VOID_PREFIX = 'void:';
 export const isVoidEntry = (e) => typeof e.note === 'string' && e.note.startsWith(VOID_PREFIX);
+
+// ---------- حركات قديمة نُقلت من تطبيق دفترة بتاريخها وتفاصيلها ----------
+// الزبون: قيد import. التاجر: قيد opening (لا نوع آخر له في الخادم). فهي مال كان قبل هذا التطبيق: لا تدخل المبيعات ولا الصندوق.
+// ملاحظتها تبدأ بـ HISTORY_NOTE في سطر وحده، ثم التفاصيل كل صنف في سطر.
+export const HISTORY_NOTE = 'من دفترة';
+export const HISTORY_RETURN = 'من دفترة (مرتجع)';
+const HISTORY_MAX = 2000;
+export const isHistoryEntry = (e) => (e.type === 'import' || e.type === 'opening') && !e.invoice_id && !e.payment_id && typeof e.note === 'string'
+  && [HISTORY_NOTE, HISTORY_RETURN].includes(e.note.split('\n', 1)[0]);
+/** ملاحظة حركة منقولة كما تُحفظ. lines: أسطر التفاصيل. */
+export const historyNote = (lines, { back = false } = {}) => [back ? HISTORY_RETURN : HISTORY_NOTE, ...lines].join('\n').slice(0, HISTORY_MAX).trim();
+/** تعديل ملاحظتها من صفحة الحساب: العلامة الأولى تبقى فلا تصير «رصيدًا سابقًا». */
+export const keepHistory = (entry, note) => (isHistoryEntry(entry) ? historyNote(String(note ?? '').split('\n').map((x) => x.trim()).filter(Boolean), { back: entry.note.startsWith(HISTORY_RETURN) }) : note);
+const historyDetail = (e) => e.note.split('\n').slice(1).join('\n').trim() || null;
+
+/**
+ * قيد عكسي كتبه النقل نفسه حين بدّل رصيدًا مجملًا بحركاته: معرّفه مشتق من القيد الذي ألغاه.
+ * ليس حذفًا فعله صاحب المحل، فلا يظهر الأصلي «ملغاة» ولا يُكتب في سجل التعديلات.
+ */
+export const swapId = (id) => derivedUuid(`swap:${id}`);
+export const isSwapVoid = (e) => isVoidEntry(e) && e.id === swapId(e.note.slice(VOID_PREFIX.length));
 
 export const ENTRY_LABELS = Object.freeze({
   opening: 'رصيد سابق', sale_credit: 'بيع آجل', payment: 'دفعة', return_credit: 'مرتجع',
@@ -31,15 +53,19 @@ export const isPayoutEntry = (e) => e.type === 'adjustment' && e.amount > 0 && !
 /** ملاحظة قيد الصرف كما تُحفظ: «صرف رصيد» أو «صرف رصيد · ملاحظة». */
 export const payoutNote = (note) => { const t = String(note ?? '').trim().slice(0, 60); return t ? `${PAYOUT_NOTE} · ${t}` : PAYOUT_NOTE; };
 /** اسم القيد في الكشف. */
-export const entryLabel = (e) => (isOffsetEntry(e) ? OFFSET_NOTE : isDiscountEntry(e) ? 'خصم' : isPayoutEntry(e) ? 'صرف رصيد له' : ENTRY_LABELS[e.type] || '');
+export const entryLabel = (e) => (isOffsetEntry(e) ? OFFSET_NOTE : isDiscountEntry(e) ? 'خصم' : isPayoutEntry(e) ? 'صرف رصيد له' : isHistoryEntry(e) ? (e.amount > 0 ? 'دين' : 'دفعة') : ENTRY_LABELS[e.type] || '');
 /** ملاحظة القيد للعرض: «خصم» و«صرف رصيد» وحدهما لا تُكرَّران بجانب اسم القيد. */
 export const entryNote = (e) => {
   if (!e.note) return null;
+  if (isHistoryEntry(e)) return historyDetail(e);
   if (isOffsetEntry(e)) return e.note.slice(OFFSET_NOTE.length).trim() || null;
   if (isDiscountEntry(e) && e.note === DISCOUNT_NOTE) return null;
   if (isPayoutEntry(e)) return e.note.slice(PAYOUT_NOTE.length).replace(/^\s*·\s*/, '') || null;
   return e.note;
 };
+
+/** ملاحظة من عدة أسطر في سطر واحد. */
+const oneLine = (note) => (note ? note.replace(/\s*\n\s*/g, '، ') : note);
 
 export function balanceOf(entries) {
   return sum(entries, (e) => e.amount);
@@ -93,9 +119,10 @@ export function settlingEntries(entries) {
 /** كشف للعرض: الأحدث أولًا، الملغى يظهر بعلامة cancelled ولا يدخل في الرصيد الجاري. */
 export function ledgerView(entries) {
   const gone = cancelledIds(entries);
+  const swapped = new Set(entries.filter((e) => isSwapVoid(e) && !gone.has(e.id)).map((e) => e.note.slice(VOID_PREFIX.length)));
   let run = 0;
   return [...entries]
-    .filter((e) => !isVoidEntry(e))
+    .filter((e) => !isVoidEntry(e) && !swapped.has(e.id))
     // نفس الوقت (قيد مُعدَّل حلّ مكان الأصلي): الملغى قبله، فيظهر المعدَّل فوقه
     .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : (gone.has(b.id) ? 1 : 0) - (gone.has(a.id) ? 1 : 0)))
     .map((e) => {
@@ -281,7 +308,7 @@ export function statementText({ shopName, customerName, entries, currency = 'ILS
   if (rows.length > shown.length) lines.push(`رصيد سابق: ${formatMoney(rows[rows.length - shown.length - 1].balance, currency)}`);
   for (const e of shown) {
     const sign = e.amount >= 0 ? '+' : '−';
-    const note = entryNote(e);
+    const note = oneLine(entryNote(e));
     lines.push(`${formatDate(e.created_at)}  ${entryLabel(e)}${note ? ` (${note})` : ''}  ${sign}${formatMoney(Math.abs(e.amount), currency, { symbol: false })}`);
   }
   const bal = rows.length ? rows[rows.length - 1].balance : 0;
@@ -315,7 +342,7 @@ export function periodStart(kind, entries, now) {
  * نموذج كشف الحساب المفصّل (نقي).
  * entries: القيود الفعلية (بلا الملغاة)، docs: Map(invoice_id → { invoice, lines }) لفواتير البيع الآجل والمرتجع،
  * payNames: Map(payment_id → اسم طريقة الدفع)، from: ISO أو null.
- * يرجع { opening, rows: [{ at, label, ref, note, method, amount, balance, items, paidNow }], debit, credit, closing }.
+ * يرجع { opening, rows: [{ at, label, ref, note, details: [أسطر الملاحظة إن طالت], method, amount, balance, items, paidNow }], debit, credit, closing }.
  * المبالغ أعداد صحيحة بأصغر وحدة؛ items: [{ name, qty, price, discount, total }].
  */
 export function statementModel({ entries, docs = new Map(), payNames = new Map(), from = null }) {
@@ -327,7 +354,9 @@ export function statementModel({ entries, docs = new Map(), payNames = new Map()
     const doc = e.invoice_id ? docs.get(e.invoice_id) : null;
     const inv = doc && doc.invoice;
     const ref = inv && inv.number ? inv.number : null;
-    const note = entryNote(e);
+    const full = entryNote(e), note = oneLine(full);
+    // ملاحظة طويلة أو من عدة أسطر (أصناف حركة نُقلت من دفترة): أسطر تحت الحركة لا كلمة مقطوعة بجانبها
+    const details = full && full !== ref && (full.includes('\n') || full.length > 40) ? full.split('\n').map((x) => x.trim()).filter(Boolean) : [];
     const items = doc && Array.isArray(doc.lines)
       ? [...doc.lines].sort((a, b) => (a.position || 0) - (b.position || 0)).map((l) => ({ name: l.name, qty: l.qty, price: l.unit_price, discount: l.discount || 0, total: l.total }))
       : [];
@@ -335,7 +364,7 @@ export function statementModel({ entries, docs = new Map(), payNames = new Map()
     const paidNow = inv && e.type === 'sale_credit' && inv.total > e.amount ? inv.total - e.amount : 0;
     return {
       at: e.created_at, type: e.type, label: entryLabel(e), ref,
-      note: note && note !== ref ? note : null,
+      note: note && note !== ref ? note : null, details,
       method: e.payment_id ? payNames.get(e.payment_id) || null : null,
       amount: e.amount, balance: e.balance, items, paidNow, invoiceDiscount: inv && inv.discount ? inv.discount : 0,
     };
@@ -363,9 +392,10 @@ export function statementDetailText({ shopName, customerName, model, currency = 
   if (model.opening) out.push(`رصيد سابق: ${m(model.opening)}`);
   for (const r of model.rows) {
     const sign = r.amount >= 0 ? '+' : '−';
-    const what = [r.label, r.ref ? `(${r.ref})` : '', r.method ? `· ${r.method}` : '', r.note ? `· ${r.note}` : ''].filter(Boolean).join(' ');
+    const what = [r.label, r.ref ? `(${r.ref})` : '', r.method ? `· ${r.method}` : '', r.note && !(items && r.details.length) ? `· ${r.note}` : ''].filter(Boolean).join(' ');
     out.push(`• ${formatDate(r.at)} — ${what} — ${sign}${m(Math.abs(r.amount))}`);
     if (items) {
+      for (const t of r.details) out.push(`    ${t}`);
       for (const it of r.items) out.push(`    ${itemText(it, currency)}`);
       if (r.invoiceDiscount) out.push(`    خصم الفاتورة: −${m(r.invoiceDiscount)}`);
       if (r.paidNow) out.push(`    دُفع عند الشراء: ${m(r.paidNow)}`);
@@ -382,8 +412,9 @@ export const SUPPLIER_ENTRY_LABELS = Object.freeze({
   opening: 'رصيد سابق', purchase: 'فاتورة شراء', payment: 'دفعة له', return: 'مرتجع له', adjustment: 'بضاعة بالدين',
 });
 /** اسم قيد التاجر وملاحظته للعرض (المقاصّة تُسمّى باسمها لا «دفعة له»). */
-export const supplierEntryLabel = (e) => (isOffsetEntry(e) ? OFFSET_NOTE : SUPPLIER_ENTRY_LABELS[e.type] || '');
-export const supplierEntryNote = (e) => (isOffsetEntry(e) ? e.note.slice(OFFSET_NOTE.length).trim() || null : e.note || null);
+export const supplierEntryLabel = (e) => (isOffsetEntry(e) ? OFFSET_NOTE
+  : isHistoryEntry(e) ? SUPPLIER_ENTRY_LABELS[e.amount > 0 ? 'adjustment' : e.note.startsWith(HISTORY_RETURN) ? 'return' : 'payment'] : SUPPLIER_ENTRY_LABELS[e.type] || '');
+export const supplierEntryNote = (e) => (isOffsetEntry(e) ? e.note.slice(OFFSET_NOTE.length).trim() || null : isHistoryEntry(e) ? historyDetail(e) : e.note || null);
 
 /** كشف حسابك عند التاجر نصًا (آخر limit قيدًا) لترسله له على واتساب وتطابقا الحساب. */
 export function supplierStatementText({ shopName, supplierName, entries, currency = 'ILS', limit = 15, formatDate = (iso) => iso.slice(0, 10) }) {
@@ -393,35 +424,10 @@ export function supplierStatementText({ shopName, supplierName, entries, currenc
   if (rows.length > shown.length) lines.push(`رصيد سابق: ${formatMoney(rows[rows.length - shown.length - 1].balance, currency)}`);
   for (const e of shown) {
     const sign = e.amount >= 0 ? '+' : '−';
-    lines.push(`${formatDate(e.created_at)}  ${SUPPLIER_ENTRY_LABELS[e.type] || ''}${e.note ? ` (${e.note})` : ''}  ${sign}${formatMoney(Math.abs(e.amount), currency, { symbol: false })}`);
+    lines.push(`${formatDate(e.created_at)}  ${supplierEntryLabel(e)}${supplierEntryNote(e) ? ` (${oneLine(supplierEntryNote(e))})` : ''}  ${sign}${formatMoney(Math.abs(e.amount), currency, { symbol: false })}`);
   }
   const bal = rows.length ? rows[rows.length - 1].balance : 0;
   lines.push(bal >= 0 ? `الباقي لك عندي: ${formatMoney(bal, currency)}` : `لي عندك: ${formatMoney(-bal, currency)}`);
   lines.push('إن كان عندك رقم مختلف أخبرني لنطابق الحساب.');
   return lines.join('\n');
-}
-
-/**
- * يقرأ ملف نسخة «دفترة» (daftara-backup-*.json): الزبائن وأرصدتهم (ديون − دفعات).
- * مبالغ دفترة بالشيكل كأرقام عشرية؛ نحوّلها إلى أغورات صحيحة. يرمي خطأ بالعربية إن لم يكن الملف ملف دفترة.
- */
-export function parseDaftaraBackup(data) {
-  if (!data || typeof data !== 'object' || data.app !== 'daftara' || !Array.isArray(data.customers) || !Array.isArray(data.transactions)) {
-    throw new Error('هذا ليس ملف نسخة من دفترة');
-  }
-  const toMinor = (v) => Math.round(Number(v) * 100);
-  const bal = new Map();
-  const keyOf = (t) => t.customerUid || `id:${t.customerId}`;
-  for (const t of data.transactions) {
-    if (t.deleted || !Number.isFinite(Number(t.amount))) continue;
-    const m = toMinor(t.amount);
-    bal.set(keyOf(t), (bal.get(keyOf(t)) || 0) + (t.type === 'payment' ? -m : m));
-  }
-  const out = [];
-  for (const c of data.customers) {
-    if (c.deleted || !c.name || !String(c.name).trim()) continue;
-    const balance = (bal.get(c.uid) || 0) + (bal.get(`id:${c.id}`) || 0);
-    out.push({ ref: c.uid || `id:${c.id}`, name: String(c.name).trim(), phone: c.phone ? String(c.phone).trim() : null, note: c.note ? String(c.note).trim() : null, balance });
-  }
-  return out;
 }
