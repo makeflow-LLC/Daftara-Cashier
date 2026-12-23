@@ -7,7 +7,7 @@ import { feedback } from '../../ui/feedback.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { PRIVACY_URL, TERMS_URL } from '../../core/account.js';
-import { displayPhone, resetRequestMessage, MIN_PASSWORD, passwordReminderDue } from '../../domain/account.js';
+import { displayPhone, otpCode, resetRequestMessage, MIN_PASSWORD, passwordReminderDue, REMIND_EVERY_HOURS } from '../../domain/account.js';
 import { openLink } from '../customers/customers.js';
 import { SUPPORT_PHONE } from '../help/feedback.js';
 import { saveBackup } from '../tools/tools.js';
@@ -24,14 +24,68 @@ async function busy(btn, fn) {
   try { await fn(); } catch (e) { feedback.error(); toast(e.message || 'حدث خطأ', { kind: 'error', ms: 5000 }); } finally { btn.disabled = false; btn.textContent = old; }
 }
 
+// ---------- رمز SMS ----------
+const codeInput = () => input({ class: 'input acc-code', inputmode: 'numeric', dir: 'ltr', placeholder: '000000', maxlength: 12, autocomplete: 'one-time-code' });
+
+/** «أعد الإرسال» مع عدّ تنازلي: الخادم لا يرسل أكثر من رمز في الدقيقة. */
+function resendButton(wait, send) {
+  const btn = button('', { kind: 'text', block: true, onclick: () => busy(btn, async () => { const r = await send(); toast('أرسلنا رمزًا جديدًا ✓', { kind: 'ok' }); start(r.wait); }).then(tick) });
+  let until = 0;
+  let timer = null;
+  function tick() {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    btn.disabled = left > 0;
+    btn.textContent = left > 0 ? `أعد الإرسال بعد ${left} ثانية` : 'لم يصل الرمز؟ أعد الإرسال';
+    if (left <= 0 && timer) { clearInterval(timer); timer = null; }
+  }
+  function start(sec) {
+    until = Date.now() + (sec || 60) * 1000;
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => { if (btn.isConnected || until - Date.now() > 58000) tick(); else { clearInterval(timer); timer = null; } }, 1000);
+    tick();
+  }
+  start(wait);
+  return btn;
+}
+
+/** تأكيد رقم الحساب: يرسل الرمز ثم يطلبه. onDone بعد التأكيد. */
+export async function openVerify(onDone = () => {}) {
+  const phone = await app.account.phone();
+  const step = h('div');
+  const change = (close) => button('الرقم غير صحيح؟ غيّره', { kind: 'text', block: true, onclick: () => { close(); navigate('/account?edit=1'); } });
+  openSheet((close) => {
+    const finish = () => { feedback.ok(); close(); toast('تأكد رقمك ✓', { kind: 'ok' }); onDone(); };
+    const send = button('أرسل الرمز', { block: true, size: 'lg', icon: 'send', onclick: () => busy(send, async () => {
+      const r = await app.account.sendCode();
+      if (r.done) finish(); else codeStep(r.wait);
+    }) });
+    function codeStep(wait) {
+      const code = codeInput();
+      const ok = button('أكّد', { type: 'submit', block: true, size: 'lg', icon: 'check' });
+      const form = h('form', { onsubmit: (e) => { e.preventDefault(); busy(ok, async () => { await app.account.confirmCode(code.value); finish(); }); } },
+        h('p', { class: 'muted' }, 'أرسلنا رمزًا من 6 أرقام إلى ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(phone)), '. يصلح 10 دقائق.'),
+        field('الرمز', code), ok, resendButton(wait, () => app.account.sendCode()), change(close));
+      code.addEventListener('input', () => { if (otpCode(code.value) && !ok.disabled) form.requestSubmit(); });
+      fill(step, form);
+      setTimeout(() => code.focus(), 100);
+    }
+    fill(step,
+      h('p', { class: 'muted' }, 'نرسل رمزًا برسالة SMS إلى رقم حسابك. بعد التأكيد، إن نسيت كلمة السر تستعيدها برسالة وحدك.'),
+      h('div', { class: 'acc-card acc-info' }, icon('phone', 26), h('div', null, h('strong', { class: 'num', dir: 'ltr' }, displayPhone(phone)))),
+      send, change(close));
+    return step;
+  }, { title: 'أكّد رقم جوالك' });
+}
+
 // ---------- الصفحة: حماية البيانات ----------
 // params.secure = 1: جاء من نافذة «أمّن حسابك» — المؤشر في أول خانة ناقصة ليكتب مباشرة.
 export function renderAccount(el, params = {}) {
   const body = h('div');
   let focusOnce = params.secure === '1';
+  let edited = false; // جاء ليغيّر الرقم (edit=1): بعد الحفظ أو الإلغاء نعرض الصفحة العادية
   el.append(header('حسابي', { back: true }), h('div', { class: 'page' }, body));
 
-  async function paint(editing = false) {
+  async function paint(editing = params.edit === '1' && !edited) {
     if (!app.config.syncEnabled) {
       fill(body, h('div', { class: 'acc-card acc-warn' }, icon('alert', 28), h('div', null, h('strong', null, 'غير متاح في هذه النسخة'), h('span', null, 'هذه النسخة غير متصلة بالخادم.'))));
       return;
@@ -45,7 +99,10 @@ export function renderAccount(el, params = {}) {
     if (phone && !editing) {
       fill(body,
         h('div', { class: 'acc-card acc-ok' }, h('span', { class: 'acc-ic' }, icon('lock', 30)),
-          h('div', null, h('strong', null, 'بياناتك محمية ✓'), h('span', null, 'برقم ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(phone))))),
+          h('div', null, h('strong', null, 'بياناتك محمية ✓'), h('span', null, 'برقم ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(phone)), !app.account.unverified && await app.account.verified() ? ' (مؤكد)' : ''))),
+        app.account.unverified ? h('div', { class: 'acc-card acc-warn' }, icon('alert', 28),
+          h('div', null, h('strong', null, 'أكّد رقم جوالك'), h('span', null, 'برمز يصلك SMS. بعدها تستعيد كلمة السر وحدك إن نسيتها.'))) : null,
+        app.account.unverified ? button('أكّد الرقم الآن', { block: true, size: 'lg', icon: 'check', onclick: () => openVerify(() => paint(false)) }) : null,
         h('div', { class: 'acc-help' },
           h('h2', { class: 'section-title' }, 'غيّرت جوالك أو تريد العمل من الحاسوب؟'),
           h('ol', null,
@@ -70,8 +127,10 @@ export function renderAccount(el, params = {}) {
           busy(save, async () => {
             await app.account.protect(ph.value, pw.value, pw2.value);
             feedback.ok();
-            toast('بياناتك محمية الآن ✓ احفظ كلمة السر في مكان آمن', { kind: 'ok', ms: 5000 });
-            paint();
+            toast('بياناتك محمية الآن ✓ احفظ كلمة السر في مكان آمن', { kind: 'ok', ms: 3000 });
+            edited = true;
+            await paint(false);
+            if (app.account.unverified) openVerify(() => paint(false));
           });
         },
       },
@@ -79,7 +138,7 @@ export function renderAccount(el, params = {}) {
         field('كلمة السر', pw, 'لا تحتاجها يوميًا — فقط عند الدخول من جهاز جديد'),
         field('تأكيد كلمة السر', pw2),
         save,
-        phone ? button('إلغاء', { kind: 'text', block: true, onclick: () => paint() })
+        phone ? button('إلغاء', { kind: 'text', block: true, onclick: () => { edited = true; paint(false); } })
           : button('عندي حساب من قبل — ادخل به', { kind: 'text', block: true, onclick: () => openLogin(ph.value) })));
     if (focusOnce && !phone) {
       focusOnce = false;
@@ -88,7 +147,7 @@ export function renderAccount(el, params = {}) {
     }
   }
   paint();
-  app.account.refresh().then((p) => { if (p) paint(); });
+  app.account.refresh().then((p) => { if (p && !(params.edit === '1' && !edited)) paint(); });
 }
 
 // ---------- تسجيل الخروج من هذا الجهاز ----------
@@ -164,8 +223,39 @@ export async function openLogin(prefill = '') {
 export function openForgot(prefill = '') {
   const ph = phoneInput(prefill);
   const step = h('div');
+  let changed = null; // كلمة السر الجديدة بعد أن قبلها الخادم
   const next = button('التالي', { type: 'submit', block: true, size: 'lg' });
   openSheet((close) => {
+    // رقم مؤكد: رمز SMS وكلمة سر جديدة، بلا انتظار أحد
+    function stepSms(phone, wait) {
+      const code = codeInput();
+      const pw = passInput('كلمة سر جديدة', 'new-password');
+      const pw2 = passInput('أعد كتابتها', 'new-password');
+      const save = button('غيّر كلمة السر وادخل', { type: 'submit', block: true, size: 'lg', icon: 'check' });
+      const wa = button('لا يصلني الرمز — ساعدوني على واتساب', { kind: 'text', block: true, onclick: () => busy(wa, async () => { const r = await app.account.resetRequest(phone); stepCode(r.phone, r.request); }) });
+      fill(step, h('form', {
+        onsubmit: (e) => {
+          e.preventDefault();
+          busy(save, async () => {
+            // الرمز يُستعمل مرة واحدة: إن انقطع الإنترنت بعد التغيير لا نطلبه من جديد
+            if (!changed) await app.account.resetConfirm(phone, code.value, pw.value, pw2.value);
+            changed = pw.value;
+            save.textContent = 'ننزّل بيانات محلك…';
+            await app.account.login(phone, changed);
+            feedback.ok();
+            close();
+            location.hash = '#/';
+            location.reload();
+          });
+        },
+      },
+        h('p', { class: 'muted' }, 'أرسلنا رمزًا من 6 أرقام إلى ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(phone)), '. يصلح 10 دقائق.'),
+        field('الرمز', code),
+        field('كلمة السر الجديدة', pw),
+        field('تأكيد كلمة السر', pw2),
+        save, resendButton(wait, () => app.account.resetSend(phone).then((r) => { if (r.manual) throw new Error('تعذّر إرسال رمز آخر الآن. اطلب المساعدة على واتساب'); return r; })), wa));
+      setTimeout(() => code.focus(), 100);
+    }
     function stepCode(phone, request) {
       const code = input({ dir: 'ltr', placeholder: 'DCR-…', autocapitalize: 'off', spellcheck: 'false' });
       const pw = passInput('كلمة سر جديدة', 'new-password');
@@ -199,7 +289,12 @@ export function openForgot(prefill = '') {
     fill(step, h('form', {
       onsubmit: (e) => {
         e.preventDefault();
-        busy(next, async () => { const r = await app.account.resetRequest(ph.value); stepCode(r.phone, r.request); });
+        busy(next, async () => {
+          const s = await app.account.resetSend(ph.value);
+          if (!s.manual) { stepSms(s.phone, s.wait); return; }
+          const r = await app.account.resetRequest(ph.value);
+          stepCode(r.phone, r.request);
+        });
       },
     }, h('p', { class: 'muted' }, 'اكتب الرقم الذي حميت به محلك.'), field('رقم الجوال', ph), next));
     return step;
@@ -247,6 +342,7 @@ export function renderAccountRequired(el) {
           }
           feedback.ok();
           enter('حسابك جاهز ✓ احفظ كلمة السر في مكان آمن');
+          if (app.account.unverified) openVerify();
         });
       },
     },
@@ -271,7 +367,8 @@ export function renderAccountRequired(el) {
 
 /** تذكير لطيف مرة واحدة بعد أول فواتير (مع «لاحقًا»): يُعرض في الرئيسية حين يكون صاحب المحل مرتاحًا. */
 export async function maybeNudgeAccount() {
-  if (!app.account.missing || !app.can('settings')) return;
+  if (!app.can('settings')) return;
+  if (!app.account.missing) { await maybeRemindVerify(); return; }
   const stage = await app.account.check();
   if (stage === 'required') return; // شاشة «أنشئ حسابك» تتولّى الأمر
   if (await maybeRemindPassword()) return;
@@ -305,12 +402,42 @@ export async function maybeRemindPassword() {
   return true;
 }
 
+/** «أكّد رقم جوالك»: لمن حمى محله برقم لم يؤكده. نافذة مرة في اليوم في الرئيسية، واللافتة تبقى حتى يؤكده. */
+let verifyAsked = false; // «ذكّرني غدًا» لا تعود مع كل رجوع إلى الرئيسية ولو كانت ساعة الجهاز غير مضبوطة
+async function maybeRemindVerify() {
+  if (verifyAsked || !app.api || !app.ctx.shopId || app.license.state.status === 'blocked') return;
+  await refreshOnce();
+  if (verifyAsked || !app.account.unverified || (location.hash.replace(/^#/, '') || '/') !== '/') return;
+  const last = Date.parse(await app.meta.get('account:verify-reminded') || '');
+  if (Math.abs(Date.now() - last) < REMIND_EVERY_HOURS * 3600000) return;
+  verifyAsked = true;
+  await app.meta.set('account:verify-reminded', new Date().toISOString());
+  const phone = await app.account.phone();
+  openSheet((close) => h('div', { class: 'done' },
+    h('span', { class: 'done-ic' }, icon('phone', 38)),
+    h('h2', null, 'أكّد رقم جوالك'),
+    h('p', null, 'حسابك محمي بالرقم ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(phone)), '. أكّده برمز يصلك SMS: إن نسيت كلمة السر تستعيدها وحدك في دقيقة.'),
+    button('أكّد الآن', { block: true, size: 'lg', icon: 'check', onclick: () => { close(); openVerify(() => navigate('/', { replace: true })); } }),
+    button('ذكّرني غدًا', { kind: 'text', block: true, onclick: () => close() })));
+}
+let refreshing = null;
+/** يسأل الخادم عن الحساب مرة واحدة كل فتح للتطبيق (لا مع كل رجوع إلى الرئيسية). */
+function refreshOnce() { return (refreshing = refreshing || app.account.refresh()); }
+
 /** لافتة صغيرة للرئيسية: تظهر بعد فترة التجول الأولى، حتى يحمي صاحب المحل بياناته. */
 export function accountBanner() {
   const box = h('div');
   if (!app.config.syncEnabled) return box;
+  const askVerify = () => {
+    if (!app.account.unverified || !app.can('settings') || app.license.state.status === 'blocked') return;
+    fill(box, h('button', { class: 'lic-banner lic-info', type: 'button', onclick: () => openVerify(() => fill(box)) },
+      icon('phone', 26),
+      h('span', { class: 'row-main' }, h('strong', null, 'أكّد رقم جوالك'), h('span', null, 'برمز SMS، لتستعيد كلمة السر إن نسيتها')),
+      h('span', { class: 'lic-cta' }, 'أكّد')));
+  };
   Promise.all([app.account.phone(), app.account.check()]).then(([p, stage]) => {
-    if (p || stage === 'explore') return;
+    if (p) { if (app.ctx.shopId) refreshOnce().then(askVerify); return; }
+    if (stage === 'explore') return;
     fill(box, h('button', { class: 'lic-banner lic-info', type: 'button', onclick: () => { location.hash = '#/account'; } },
       icon('lock', 26),
       h('span', { class: 'row-main' }, h('strong', null, 'احمِ بياناتك برقم هاتفك'), h('span', null, 'حتى لا تضيع إن ضاع الجوال')),

@@ -294,3 +294,61 @@ test('a frozen account cannot be signed in to; a deleted shop can only be left',
   await a.account.logout({ force: true });
   assert.equal(await a.db.shops.count(), 0);
 });
+
+// ---------- تأكيد الجوال برمز SMS ----------
+test('confirming the phone: asked only when the server can send, wrong and right codes, once', async () => {
+  const server = createFakeServer();
+  const { a, phone } = await shopWithAccount(server, '0599777002');
+  await a.account.protect(phone, 'secret1', 'secret1');
+  assert.equal(a.account.unverified, false, 'SMS is off on this server: nobody is asked');
+  server.otp = true;
+  await a.account.refresh();
+  assert.equal(a.account.unverified, true);
+  assert.deepEqual(await a.account.sendCode(), { wait: 60 });
+  await assert.rejects(a.account.confirmCode('12'), /6 أرقام/);
+  await assert.rejects(a.account.confirmCode('999999'), /غير صحيح/);
+  assert.equal(a.account.unverified, true);
+  const ar = server.sms[0].code.replace(/\d/g, (d) => String.fromCharCode(0x660 + Number(d)));
+  await a.account.confirmCode(` ${ar.slice(0, 3)} ${ar.slice(3)} `);
+  assert.equal(a.account.unverified, false);
+  assert.equal(await a.account.verified(), true);
+  assert.deepEqual(await a.account.sendCode(), { done: true });
+  await a.account.protect(phone, 'secret2', 'secret2');
+  assert.equal(a.account.unverified, false, 'a new password keeps it');
+  await a.account.protect('0599777003', 'secret2', 'secret2');
+  assert.equal(a.account.unverified, true, 'a new phone must be confirmed');
+  assert.equal(await a.account.verified(), false);
+  server.smsFail = 'wait';
+  assert.deepEqual(await a.account.sendCode(), { wait: 40 }, 'the code sent a moment ago still works');
+  server.smsFail = 'limit';
+  await assert.rejects(a.account.sendCode(), /غدًا/);
+  server.offline = true;
+  await assert.rejects(a.account.sendCode(), (e) => e.kind === 'offline');
+});
+
+test('forgotten password: an SMS code for a confirmed phone, WhatsApp for everyone else', async () => {
+  const server = createFakeServer();
+  const { a, shopId, phone } = await shopWithAccount(server, '0599777004');
+  await a.account.protect(phone, 'secret1', 'secret1');
+  await a.sync.run({ force: true });
+  const b = await device(server);
+  const manual = { phone: '970599777004', manual: true };
+  server.old = true;
+  assert.deepEqual(await b.account.resetSend(phone), manual, 'a server without 0024');
+  server.old = false;
+  server.otp = true;
+  assert.deepEqual(await b.account.resetSend(phone), manual, 'a phone that was never confirmed');
+  await a.account.refresh();
+  await a.account.sendCode();
+  await a.account.confirmCode(server.sms[0].code);
+  await assert.rejects(b.account.resetSend('0599000001'), /غير مسجّل/);
+  server.smsFail = 'failed';
+  assert.deepEqual(await b.account.resetSend(phone), manual, 'the SMS company is down');
+  server.smsFail = null;
+  assert.deepEqual(await b.account.resetSend(phone), { phone: '970599777004', wait: 60 });
+  await assert.rejects(b.account.resetConfirm(phone, server.sms[1].code, 'newpass', 'other'), /متطابقتين/);
+  await assert.rejects(b.account.resetConfirm(phone, '000000', 'newpass', 'newpass'), /غير صحيح/);
+  await b.account.resetConfirm(phone, server.sms[1].code, 'newpass', 'newpass');
+  await assert.rejects(b.account.login(phone, 'secret1'));
+  assert.equal((await b.account.login(phone, 'newpass')).shopId, shopId);
+});
