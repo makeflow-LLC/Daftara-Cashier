@@ -162,11 +162,15 @@ function wonCard(won, invoice) {
   const show = (v) => { change.hidden = !(v > 0); fill(change, h('span', null, icon('cash', 24), 'رجّع للزبون'), h('b', null, num(formatMoney(v, cur)))); };
   show(won.change);
   const bills = won.cash > 0 && !(won.change > 0) ? billsFor(won.cash, cur, CURRENCIES[cur]?.minor ?? 2) : [];
-  const chips = bills.map((b) => h('button', { class: 'won-bill', type: 'button', 'aria-pressed': 'false', onclick: () => {
-    feedback.tap(); show(b - won.cash);
-    for (const c of chips) c.setAttribute('aria-pressed', c === chips[bills.indexOf(b)] ? 'true' : 'false');
-    if (won.onGiven) won.onGiven(b, b - won.cash);
-  } }, num((b / 10 ** (CURRENCIES[cur]?.minor ?? 2)).toLocaleString('en-US'))));
+  // «المبلغ كامل» مختار من البداية: من دفع بالضبط لا يحتاج أي ضغطة، ومن ضغط ورقة خطأ يعود إليه
+  const chips = [];
+  const chip = (given, cls, ...label) => { const c = h('button', { class: `won-bill ${cls}`.trim(), type: 'button', 'aria-pressed': given === won.cash ? 'true' : 'false', onclick: () => {
+    feedback.tap(); show(given - won.cash);
+    for (const x of chips) x.setAttribute('aria-pressed', x === c ? 'true' : 'false');
+    if (won.onGiven) won.onGiven(given, given - won.cash);
+  } }, ...label); chips.push(c); };
+  if (bills.length) chip(won.cash, 'exact', icon('check', 18), 'المبلغ كامل');
+  for (const b of bills) if (b !== won.cash) chip(b, '', num((b / 10 ** (CURRENCIES[cur]?.minor ?? 2)).toLocaleString('en-US')));
   return h('div', { class: 'won' },
     won.cheer.party ? h('div', { class: 'won-confetti', 'aria-hidden': 'true' }, ...Array.from({ length: 16 }, () => h('i'))) : null,
     h('span', { class: 'won-ic' }, icon('check', 34)),
