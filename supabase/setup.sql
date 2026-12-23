@@ -2333,8 +2333,8 @@ begin
   exception when others then err := left(sqlerrm, 160);
   end;
   if err is not null and c.api_key <> '' then err := replace(err, c.api_key, '***'); end if;
-  if err is null then update cashier_sms_config set last_ok = clock_timestamp();
-  else update cashier_sms_config set last_fail = clock_timestamp(), last_error = left(err, 200); end if;
+  if err is null then update cashier_sms_config set last_ok = clock_timestamp() where id;
+  else update cashier_sms_config set last_fail = clock_timestamp(), last_error = left(err, 200) where id; end if;
   return err;
 end $$;
 
@@ -2463,7 +2463,8 @@ begin
   if trim(coalesce(p_key, '')) <> '' and trim(p_key) !~ '^[A-Za-z0-9_.-]{16,200}$' then raise exception 'bad key' using errcode = '22023'; end if;
   if trim(coalesce(p_sender, '')) = '' then raise exception 'no sender' using errcode = '22023'; end if;
   update cashier_sms_config set api_key = coalesce(nullif(trim(coalesce(p_key, '')), ''), api_key), sender = trim(p_sender),
-    enabled = coalesce(p_enabled, enabled), daily_cap = least(greatest(coalesce(p_cap, daily_cap), 1), 5000);
+    enabled = coalesce(p_enabled, enabled), daily_cap = least(greatest(coalesce(p_cap, daily_cap), 1), 5000)
+  where id; -- Supabase (safeupdate) يرفض UPDATE بلا WHERE في طلبات الواجهة
   perform makeflow_audit('cashier', 'sms.set', '', '', jsonb_build_object('key', trim(coalesce(p_key, '')) <> '', 'sender', trim(p_sender), 'enabled', p_enabled, 'cap', p_cap));
   return true;
 end $$;
