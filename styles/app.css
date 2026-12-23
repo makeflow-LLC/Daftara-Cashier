@@ -2192,3 +2192,44 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 }
 /* قصاصات الاحتفال: مواضع وتأخير ثابتة */
 .won-confetti i:nth-child(1){left:4%;animation-delay:0.00s}.won-confetti i:nth-child(2){left:12%;animation-delay:0.35s}.won-confetti i:nth-child(3){left:19%;animation-delay:0.20s}.won-confetti i:nth-child(4){left:27%;animation-delay:0.05s}.won-confetti i:nth-child(5){left:33%;animation-delay:0.40s}.won-confetti i:nth-child(6){left:41%;animation-delay:0.25s}.won-confetti i:nth-child(7){left:48%;animation-delay:0.10s}.won-confetti i:nth-child(8){left:55%;animation-delay:0.45s}.won-confetti i:nth-child(9){left:61%;animation-delay:0.30s}.won-confetti i:nth-child(10){left:68%;animation-delay:0.15s}.won-confetti i:nth-child(11){left:74%;animation-delay:0.00s}.won-confetti i:nth-child(12){left:80%;animation-delay:0.35s}.won-confetti i:nth-child(13){left:86%;animation-delay:0.20s}.won-confetti i:nth-child(14){left:91%;animation-delay:0.05s}.won-confetti i:nth-child(15){left:96%;animation-delay:0.40s}.won-confetti i:nth-child(16){left:23%;animation-delay:0.25s}
+
+/* ===== أزرار الأقسام والاختصارات: بطاقة بإطار ملوّن وأيقونة لامعة وموجة في أسفلها ===== */
+.hub-green,.q-green{--t1:#10d98a;--t2:#067a5c;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2310d98a' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%2310d98a' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub-blue,.q-blue{--t1:#12a0ff;--t2:#0540d8;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2312a0ff' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%2312a0ff' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub-amber,.q-amber{--t1:#ffc107;--t2:#ff5a00;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%23ffc107' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%23ffc107' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub-violet,.q-violet{--t1:#b56cff;--t2:#5420b8;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%23b56cff' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%23b56cff' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub-teal,.q-teal{--t1:#08d3d3;--t2:#056a80;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2308d3d3' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%2308d3d3' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub-pink,.q-pink{--t1:#ff6aa9;--t2:#c00a5e;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%23ff6aa9' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%23ff6aa9' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub-gray,.q-gray{--t1:#93a2b8;--t2:#475569;--wave:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2393a2b8' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%2393a2b8' stop-opacity='.34'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M0 3C18 17 34 22 52 22S80 7 100 6V30H0Z'/%3E%3C/svg%3E")}
+.hub,.pin-grid,.quick-pins{grid-auto-rows:1fr}
+.hub{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pin-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.quick-pins{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hub-tile,.quick-pins .quick-btn{position:relative;justify-content:flex-start;padding:14px 6px 12px;gap:8px;border:2px solid var(--t1);border-radius:24px;color:#0b1736;
+  background:var(--wave) bottom/100% 34% no-repeat,#fff;box-shadow:0 5px 14px rgba(30,50,110,.11)}
+.hub-tile{min-height:140px}
+.hub-tile .hub-ic,.quick-pins .quick-btn .ic{flex:none;border-radius:32%;color:#fff;background:linear-gradient(145deg,var(--t1),var(--t2));
+  box-shadow:0 7px 14px -5px var(--t2),inset 0 2px 2px rgba(255,255,255,.42),inset 0 -3px 5px rgba(0,0,0,.12)}
+.hub-tile .hub-ic{width:60px;height:60px}
+.hub-tile .ic svg,.quick-pins .ic svg{stroke-width:2.2}
+.hub-tile .hub-ic svg{width:32px;height:32px}
+/* خانة الاسم بارتفاع سطرين دائمًا: الأيقونات والأسماء على خط واحد مهما طال الاسم */
+.hub-label,.quick-pins .quick-btn>span:last-child{display:flex;align-items:center;justify-content:center;text-align:center;min-height:2.4em;line-height:1.2}
+.hub-label{font-size:15.5px}
+.quick-pins .quick-btn{min-height:112px;padding:10px 2px 7px;gap:5px;border-radius:20px}
+.quick-pins .quick-btn{font-size:14px}
+.quick-pins .quick-btn>span:last-child{padding:0 5px}
+.quick-pins .quick-btn .ic{width:48px;height:48px}
+.hub-tile:active,.quick-pins .quick-btn:active{background:var(--wave) bottom/100% 60% no-repeat,#fff;transform:scale(.97)}
+.pin{min-height:122px;padding-top:12px}
+.pin .hub-ic{width:48px;height:48px}
+.pin.on{border-color:var(--t1);background:var(--wave) bottom/100% 34% no-repeat,#fff}
+.pin:not(.on){border-color:var(--frame);box-shadow:none;background:#fff}
+.big-text .hub{grid-template-columns:repeat(2,minmax(0,1fr))}
+.big-text .quick-pins,.big-text .pin-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (min-width:900px){
+  .hub{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .quick-pins,.big-text .quick-pins{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .pin-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .big-text .hub{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+}
