@@ -22,7 +22,10 @@ const NAMES = 'purchase:names'; // meta: اسم الصنف عند التاجر �
 const HINT = 'فاتورة طويلة؟ صوّرها على أكثر من صورة (حتى 4). الورقة مفرودة والأرقام واضحة تعطي قراءة أدق.';
 export const INVOICE_READER = { want: 'invoice', title: 'فاتورة من صورة', hint: HINT };
 
-let waiting = null; // فاتورة قُرئت من شاشة أخرى («اسأل دفترة») وتنتظر شاشة الشراء
+/** «صوّر فاتورة التاجر» من أي مكان: شاشة الشراء وورقة التصوير فوقها. supplierId: من صفحة تاجر، فتُسجَّل عليه. */
+export function shootInvoice(supplierId = null) { navigate(`/inventory/purchase?photo=1${supplierId ? `&supplier=${supplierId}` : ''}`); }
+
+let waiting = null; // فاتورة قُرئت في محادثة المساعد وتنتظر شاشة الشراء
 export function sendToPurchase(result) { waiting = result; navigate('/inventory/purchase'); }
 export function takeWaiting() { const w = waiting; waiting = null; return w; }
 

@@ -2,6 +2,7 @@
 // يبدأ بالنموذج السريع الرخيص (fast)، ويعيد السؤال من أوله على النموذج الأقوى (smart) حين يتعثر:
 // طلب التحويل بنفسه، أو لم يجد صنفًا، أو أخطأ في الأدوات، أو طالت الجولات (domain/assistant.js).
 import { AI_URL, MAX_ROUNDS, TOOLS_VERSION, startTier, escalateReason, textOf, callsOf, contextText, pastText, splitSuggestions } from '../../domain/assistant.js';
+import { quotaSpent } from '../../domain/coach.js';
 import { CURRENCIES } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { createTools } from './tools.js';
@@ -38,8 +39,16 @@ export async function quota() {
   return q && q.day === today() ? q : null;
 }
 async function saveQuota(j) {
+  // «الطلب أطول من اللازم» و«مشغول» يصلان بـ left: 0 وأسئلة اليوم لم تنتهِ: لا نحفظهما
+  if (j && j.ok === false && j.error !== 'daily limit') return;
   if (j && j.limit !== undefined) await app.meta.set(QUOTA_KEY, { day: today(), limit: j.limit, left: j.left, ai: !!j.ai });
 }
+
+/** انتهت أسئلة المساعد لهذا اليوم؟ (كما قال الوسيط آخر مرة) */
+export async function spentToday() { return quotaSpent(await quota(), !!app.license?.aiUntil); }
+
+/** هل يعرض المساعد اقتراحاته الآن؟ لا، إن انتهت أسئلة اليوم، أو أوقفه المستخدم، أو لا إنترنت. */
+export async function canSuggest() { return !(await spentToday()) && aiAvailable(); }
 
 const newId = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 
@@ -92,14 +101,14 @@ const ERRORS = {
 export const errorText = (code, shop = '') => (ERRORS[code] || 'المساعد غير متاح الآن — حاول بعد قليل.') + (code === 'daily limit' && shop && shop !== 'off' ? ` (رمز: ${shop})` : '');
 
 /**
- * يسأل المساعد. past: آخر أسئلة وأجوبة [{ q, text }] لمتابعة الحديث («وأم محمد؟»).
+ * يسأل المساعد. past: آخر أسئلة وأجوبة [{ q, text }] لمتابعة الحديث («وأم محمد؟»). page: الصفحة التي سأل منها.
  * يرجع { text, drafts, tier, escalated }.
  */
-export async function ask(question, { past = [], now = new Date(), onStage = () => {}, voice = false } = {}) {
+export async function ask(question, { past = [], now = new Date(), onStage = () => {}, voice = false, page = null } = {}) {
   const code = app.shop?.base_currency || 'ILS';
   const context = contextText({
     now, shop: app.shop?.name || '', currency: `${CURRENCIES[code]?.name || code} (${CURRENCIES[code]?.symbol || code})`,
-    role: !app.staff || app.user?.owner ? 'owner' : 'staff', can: (p) => app.can(p), voice,
+    role: !app.staff || app.user?.owner ? 'owner' : 'staff', can: (p) => app.can(p), voice, page,
     features: featureNames(),
   });
   const start = [

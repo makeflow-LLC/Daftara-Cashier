@@ -8,6 +8,8 @@ import { navigate } from '../../core/router.js';
 import { openFeedback } from '../help/feedback.js';
 import { makeflowMark } from '../settings/settings.js';
 import { lockNow } from '../staff/staff.js';
+import { shootInvoice } from '../inventory/read-invoice.js';
+import { COACH_NAME } from '../../domain/coach.js';
 
 export function renderMore(el) {
   const can = (p) => app.can(p);
@@ -37,7 +39,7 @@ export function renderMore(el) {
     h('h2', { class: 'section-title' }, 'إدارة المحل'),
     h('div', { class: 'hub' },
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
-      tile('bulb', 'اسأل دفترة', 'violet', go('/ask'), can('reports')),
+      tile('bulb', COACH_NAME, 'violet', go('/ask'), can('reports')),
       tile('receipt', 'الفواتير', 'blue', go('/invoices')),
       ordersTile,
       quotesTile,
@@ -49,6 +51,7 @@ export function renderMore(el) {
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),
       tile('scale', 'المحاسبة والشيكات', 'green', go('/accounting'), can('cash') && app.feature('accounting')),
       tile('box', 'المخزون', 'violet', go('/inventory'), can('purchases')),
+      tile('camera', 'صوّر فاتورة التاجر', 'green', () => shootInvoice(), can('purchases')),
       tile('truck', 'ديون التجار', 'teal', go('/suppliers'), can('purchases')),
       tile('warehouse', 'المخازن والنقل', 'blue', go('/inventory/warehouses'), can('purchases')),
       tile('undo', 'مرتجع وتبديل', 'amber', go('/sale/returns'), can('returns')),

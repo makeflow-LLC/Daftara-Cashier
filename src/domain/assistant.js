@@ -6,6 +6,7 @@ import { findByName } from './ask.js';
 import { effectiveEntries, isDiscountEntry, isPayoutEntry, entryLabel, entryNote } from './ledger.js';
 import { TOPICS, topicText } from './guide.js';
 import { FAQ } from './faq.js';
+import { COACH_NAME } from './coach.js';
 
 export const AI_URL = 'https://makeflow.tech/apps/cashier/ai/';
 /** نسخة أدوات التطبيق: الوسيط يعرض على النموذج ما يعرف هذا التطبيق تنفيذه فقط (site/ai/index.php). */
@@ -99,8 +100,14 @@ export function callsOf(output = []) {
   });
 }
 
-/** سطور السياق التي تُضاف للتعليمات: التاريخ واسم المحل والعملة وصلاحيات المستخدم. */
-export function contextText({ now = new Date(), shop = '', currency = '₪', role = 'owner', can = () => true, features = [], voice = false } = {}) {
+/** اسم زبون أو تاجر كما يدخل سطر السياق: سطر واحد قصير بلا علامات تنصيص. */
+const inLine = (s) => String(s || '').replace(/[\s«»"]+/g, ' ').trim().slice(0, 60);
+
+/**
+ * سطور السياق التي تُضاف للتعليمات: التاريخ واسم المحل والعملة وصلاحيات المستخدم.
+ * page: { title, subject } — الصفحة التي سأل منها، وصاحبها إن كانت لزبون أو تاجر، فيفهم «هذه الصفحة» و«كم عليه؟».
+ */
+export function contextText({ now = new Date(), shop = '', currency = '₪', role = 'owner', can = () => true, features = [], voice = false, page = null } = {}) {
   const days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const two = (x) => String(x).padStart(2, '0');
   const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
@@ -111,6 +118,8 @@ export function contextText({ now = new Date(), shop = '', currency = '₪', rol
     shop ? `المحل: ${shop}.` : '',
     `العملة: ${currency}.`,
     role === 'owner' ? 'المستخدم: صاحب المحل.' : `المستخدم: موظف.${no.length ? ` ليس له صلاحية: ${no.join('، ')} — لا تذكر له أرقامها.` : ''}`,
+    `اسمك الذي يراه المستخدم: «${COACH_NAME}».`,
+    page && page.title ? `يسأل وهو في صفحة «${inLine(page.title)}»${inLine(page.subject) ? ` لـ«${inLine(page.subject)}»: إن قال «هذا» أو «عليه» أو «له» بلا اسم فهو المقصود` : ''}.` : '',
     features.length ? `ميزات مفعّلة في المحل: ${features.join('، ')}.` : '',
     voice ? 'هذا السؤال قيل بالميكروفون: قد تكون فيه كلمات سُمعت خطأ — طابقها مع أسماء المحل.' : '',
   ].filter(Boolean).join('\n');

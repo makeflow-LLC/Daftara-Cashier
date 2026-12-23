@@ -19,6 +19,7 @@ import { navigate } from '../../core/router.js';
 import { productThumb } from '../products/thumb.js';
 import { openLink } from '../customers/customers.js';
 import { pickSupplier } from './suppliers.js';
+import { shootInvoice } from './read-invoice.js';
 
 const TABS = [
   { key: 'all', label: 'كل الأصناف', hint: '' },
@@ -95,6 +96,7 @@ export function renderInventory(el, params) {
   const act = (ic, label, fn, tone = '') => h('button', { class: `quick-btn ${tone}`, type: 'button', onclick: fn }, icon(ic, 26), h('span', null, label));
   fill(actions,
     act('truck', 'شراء بضاعة', () => navigate('/inventory/purchase'), 'quick-brand'),
+    act('camera', 'صوّر فاتورة', () => shootInvoice()),
     act('users', 'ديون التجار', () => navigate('/suppliers')),
     app.feature('stockCount') ? act('clipboard', 'جرد', () => navigate('/inventory/count')) : null,
     act('trash', 'تالف', damage),

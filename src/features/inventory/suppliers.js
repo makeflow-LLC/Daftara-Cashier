@@ -22,6 +22,7 @@ import { partyCard, offsetSheet, undoOffsetSheet } from '../customers/party.js';
 import { showReceipt } from '../sale/receipt.js';
 import { dueStatus, supplierDues } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
+import { shootInvoice } from './read-invoice.js';
 import { duePicker, dueSheet, dueStrip, dueBadge, setSupplierDue } from './due.js';
 
 export { dueSheet, dueBadge, setSupplierDue };
@@ -138,7 +139,8 @@ export function renderSuppliers(el) {
         h('div', { class: 'search-row' }, icon('search', 20), search),
         h('div', { class: 'product-actions' },
           button('تاجر جديد', { icon: 'plus', onclick: add }),
-          button('شراء بفاتورة', { kind: 'outline', icon: 'truck', onclick: () => navigate('/inventory/purchase') })));
+          button('شراء بفاتورة', { kind: 'outline', icon: 'truck', onclick: () => navigate('/inventory/purchase') }),
+          button('صوّر فاتورة التاجر فتدخل أصنافها', { kind: 'outline', icon: 'camera', onclick: () => shootInvoice() })));
     }
     // الأقرب موعدًا أولًا، ثم الأكبر رصيدًا
     const dueOf = (s) => (s.balance > 0 && app.dues.get(s.id) ? app.dues.get(s.id).date : '9999');
@@ -221,6 +223,7 @@ export async function renderSupplier(el, params) {
         h('button', { class: 'big-btn debt', type: 'button', onclick: debtSheet }, icon('plus', 26), h('span', null, 'دين جديد'))),
       h('div', { class: 'mini-actions' },
         miniBtn('truck', 'شراء بفاتورة', () => navigate(`/inventory/purchase?supplier=${s.id}`)),
+        miniBtn('camera', 'صوّر فاتورة', () => shootInvoice(s.id)),
         miniBtn('receipt', 'كشف واتساب', sendStatement, !s.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
         miniBtn('clipboard', 'طلبية', () => navigate('/inventory?reorder=1'))));

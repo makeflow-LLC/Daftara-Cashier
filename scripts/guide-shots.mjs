@@ -21,6 +21,17 @@ const cart = async () => {
   const pick = (n, qty) => { const p = all.find((x) => x.name.startsWith(n)); return makeLine(p, { qty: qty * 1000, avgCost: p.cost_price }); };
   await app.sales.saveCurrent({ lines: [pick('حليب', 2), pick('تونة', 3), pick('خبز', 4), pick('سائل جلي', 1)], discount: null });
 };
+// محاسبك الافتراضي: وسيط تجريبي يجيب، واقتراح «اسألني» جاهز
+const coachReady = async () => {
+  localStorage.setItem('cashier-coach', JSON.stringify({ day: new Date().toLocaleDateString('en-CA'), turn: 1 }));
+  const real = window.fetch;
+  const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+  window.fetch = async (url, o = {}) => {
+    if (!String(url).includes('/cashier/ai')) return real(url, o);
+    if ((o.method || 'GET') === 'GET') return json({ ok: true, on: true, v: 2, read: true });
+    return json({ ok: true, quota: { limit: 10, left: 9, ai: false, shop: '' }, output: [{ type: 'message', content: [{ type: 'output_text', text: 'دفع **50 ₪** اليوم، وبقي عليه **55 ₪**.\n>> أرسل له كشف الحساب | كم اشترى هذا الشهر؟' }] }] });
+  };
+};
 // الفاتورة اليدوية: سلة فارغة، ثم تُكتب في الورقة ثلاثة سطور (صنفان باليد وصنف مسجّل) بخطوات type/press
 const manualDraft = async () => {
   const { app } = await import('/src/core/app.js');
@@ -154,6 +165,9 @@ const payOn = () => {
 };
 const SHOTS = [
   { name: 'home', path: '/' }, { name: 'more', path: '/more' },
+  // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
+  { name: 'coach', path: '/customers', coach: true, before: coachReady, wait: 8500 },
+  { name: 'coach-chat', path: '/customers/view?id={customer}', coach: true, before: coachReady, steps: [{ click: '.coach-btn', wait: 700 }, { click: '.chat-strip .chip:nth-child(2)', wait: 1600 }] },
   { name: 'sale', path: '/sale', before: cart },
   { name: 'sale-pay', path: '/sale', before: cart, steps: [{ click: '.paybar .btn-primary' }] },
   { name: 'sale-receipt', path: '/sale', before: cart, steps: [{ click: '.paybar .btn-primary' }, { click: '.sheet .pay-method' }] },
@@ -174,7 +188,7 @@ const SHOTS = [
   { name: 'reports', path: '/reports' }, { name: 'daily', path: '/reports/daily', wait: 1500 },
   { name: 'staff', path: '/settings/staff' }, { name: 'chat', path: '/chat' }, { name: 'subscribe', path: '/subscribe', before: payOn },
   { name: 'settings', path: '/settings' }, { name: 'shop', path: '/settings/shop' }, { name: 'features', path: '/settings/features' },
-  { name: 'currencies', path: '/settings/currencies' }, { name: 'payments', path: '/settings/payments' },   { name: 'appearance', path: '/settings/appearance' }, { name: 'about', path: '/settings/about' },
+  { name: 'currencies', path: '/settings/currencies' }, { name: 'payments', path: '/settings/payments' },   { name: 'appearance', coach: true, path: '/settings/appearance' }, { name: 'about', path: '/settings/about' },
   { name: 'help-sheet', path: '/customers', steps: [{ click: '.topbar .help-btn' }] },
   { name: 'accounting', path: '/accounting', before: proTools },
   { name: 'boxes', path: '/accounting/boxes' }, { name: 'box-transfer', path: '/accounting/boxes', steps: [{ click: '.big-btn.pay' }] },
@@ -201,7 +215,7 @@ const SHOTS = [
   { name: 'label-printer', path: '/settings/labels', before: posDesk },
 ];
 const only = process.argv.slice(2);
-const PORT = 8097;
+const PORT = Number(process.env.SHOTS_PORT) || 8097; // منفذ آخر لتشغيل فحصين معًا
 const OUT = resolve(root, process.env.SHOTS_DIR || 'guide');
 const RAW = !!process.env.SHOTS_RAW; // PNG كامل الدقة للمراجعة بدل WebP
 
@@ -226,6 +240,7 @@ try {
   // الإعداد الأول: نصوّره ثم ننشئ المحل
   await page.goto(base);
   await page.waitForSelector('#shop-name');
+  await idle(); // المؤشر يقفز إلى الاسم بعد لحظة، فلا نكتب قبلها
   await page.fill('#shop-name', 'سوبرماركت الأمل');
   await page.fill('#shop-phone', '0599123456');
   await idle();
@@ -241,6 +256,11 @@ try {
   if (process.env.SHOTS_HOOK) { await (await import(resolve(process.env.SHOTS_HOOK))).default(page, ids); SHOTS.length = 0; }
   for (const s of SHOTS) {
     if (only.length && !only.includes(s.name)) continue;
+    await page.evaluate(async (on) => {
+      const { readPrefs, savePrefs } = await import('/src/features/settings/settings.js');
+      const { app } = await import('/src/core/app.js');
+      savePrefs({ ...readPrefs(), bubble: on }); app.bus.emit('coach');
+    }, !!s.coach);
     if (s.before) await page.evaluate(s.before);
     await page.evaluate(() => { location.hash = '#/more'; }); // من صفحة أخرى دائمًا، فتُرسم الشاشة من جديد
     await idle(150);
