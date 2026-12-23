@@ -110,7 +110,11 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
     async updateUser(fields) {
       return request('/auth/v1/user', { method: 'PUT', body: fields });
     },
-    async signOut() { await setSession(null); },
+    /** يُلغي الجلسة على الخادم إن أمكن، وينساها الجهاز في كل حال. */
+    async signOut() {
+      if (session || loadSession) { try { await request('/auth/v1/logout?scope=local', { method: 'POST' }); } catch { /* انتهت أو بلا إنترنت */ } }
+      await setSession(null);
+    },
   };
 
   // ---------- PostgREST ----------

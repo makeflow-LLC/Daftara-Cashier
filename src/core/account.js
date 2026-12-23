@@ -2,7 +2,7 @@
 // الجهاز يبقى «مجهولًا» عند الخادم؛ الدخول يجعله عضوًا في المحل (cashier_account_login).
 import { HttpError } from '../sync/supabase.js';
 import { accountPhone, passwordProblem, loginProblem, extractResetCode, accountStage } from '../domain/account.js';
-import { snapshotDevice, clearShopData, restoreDevice } from './backup.js';
+import { snapshotDevice, clearShopData, restoreDevice, wipeForLogout } from './backup.js';
 import { uuid } from './ids.js';
 
 /** kind: 'input' (خطأ في ما كتبه المستخدم) | 'taken' (الرقم له حساب من قبل) | 'offline' | 'server' (خلل لا يحلّه المستخدم الآن) */
@@ -55,6 +55,12 @@ export function createAccount(app) {
       stage = accountStage({ sales, createdAt: shop?.created_at || null });
     } catch (e) { console.error(e); }
     return stage;
+  }
+
+  /** ما على الجهاز ولم يصل إلى الخادم: سجلات في الطابور (والمرفوضة منها) وصور لم تُرفع. */
+  async function unsent() {
+    const [rows, files] = await Promise.all([app.db.outbox.count(), app.db.files.where('state').anyOf('pending', 'failed').count()]);
+    return rows + files;
   }
 
   return {
@@ -141,6 +147,44 @@ export function createAccount(app) {
       if (reg && reg.prefix) { await app.meta.set('devicePrefix', reg.prefix); app.ctx.prefix = reg.prefix; }
       await remember(phone);
       return { shopId: r.shop_id, name: r.name, replaced: replacing };
+    },
+
+    /**
+     * قبل الخروج: يرفع ما على الجهاز ويتأكد أن للمحل حسابًا يرجع به.
+     * يرجع { phone, pending (ما لم يُرفع بعد), deleted (المحل حُذف من الخادم) }. يلزم إنترنت.
+     */
+    async prepareLogout() {
+      const a = api();
+      if (!app.ctx.shopId) throw new AccountError('لا محل على هذا الجهاز');
+      const s = await app.sync.run({ force: true });
+      // جلسة ضائعة أو رفع مرفوض (login): لا يمنع الخروج، وما لم يُرفع يُقال لصاحب المحل
+      if (s && s.error && !s.error.login) throw friendly(s.error);
+      if (app.mediaSync) await app.mediaSync.run();
+      const deleted = !!(app.license && app.license.state.deleted);
+      let phone = null;
+      if (!deleted) {
+        try { phone = (await a.rest.rpc('cashier_account_get', { p_shop: app.ctx.shopId }))?.phone || null; } catch (e) { throw friendly(e); }
+        // الجهاز لم يعد عضوًا في المحل (الخادم لا يجيبه): الرقم المحفوظ عليه هو المعروف
+        if (!phone && s && s.error) phone = await app.meta.get('account:phone');
+        if (!phone) throw new AccountError('احمِ محلك برقم وكلمة سر أولًا، حتى تستطيع الرجوع إليه', 'unprotected');
+      }
+      return { phone, deleted, pending: await unsent() };
+    },
+
+    /** يخرج من الحساب ويمسح بيانات المحل من هذا الجهاز. force: ولو بقي ما لم يُرفع (بعد أن وافق صاحب المحل). */
+    async logout({ force = false } = {}) {
+      const p = await this.prepareLogout();
+      if (p.pending && !force) throw new AccountError('على الجهاز ما لم يُرفع بعد', 'pending');
+      const shopId = app.ctx.shopId;
+      // خادم لم تُشغَّل عليه 0023 بعد لا يعرف الدالة: نسيان الجلسة وحده يكفي للخروج
+      try { await app.api.rest.rpc('cashier_account_logout', { p_shop: shopId }); } catch (e) { if (e instanceof HttpError && e.transient) throw friendly(e); }
+      const old = app.ctx.deviceId;
+      const key = (await app.meta.get('deviceKey')) || (old ? String(old).replace(/-/g, '').slice(0, 32) : null);
+      app.ctx.shopId = null; // لا مزامنة بعد الآن
+      await app.api.auth.signOut();
+      app.ctx.deviceId = uuid();
+      await wipeForLogout(app.db, { deviceId: app.ctx.deviceId, deviceKey: key });
+      cached = null;
     },
 
     /**

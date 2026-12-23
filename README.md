@@ -625,6 +625,11 @@ already knows the old id as a device of the trial shop and `cashier_devices.id` 
 second shop failed with 23505. The licence key stays the one derived from the old id (meta `deviceKey`), so the trial and
 a web activation code still match. A 23505 is reported as "phone taken" only when it comes from `cashier_account_set`.
 
+**Logging out** («حسابي» → `account.logout()`): needs internet and an account; syncs first, says how many records are
+still unsent, leaves the membership (`cashier_account_logout`, optional on an older server), then `wipeForLogout` clears
+the shop and the session from the device. The licence key, install date and printer stay (the trial does not restart), and
+the device takes a new id, hence a new invoice letter at the next login, so numbers never repeat.
+
 ### Server setup (once)
 
 1. Supabase Studio → SQL Editor → paste `supabase/setup.sql` (all migrations in one file, built by
@@ -656,6 +661,11 @@ Daftara's `supabase/admin.sql`); shop devices are `authenticated` too and are re
 create the admin user in Authentication, then
 `insert into makeflow_admins (user_id) select id from auth.users where email = '…';`.
 Every change is written to `makeflow_admin_log` with the admin who made it (the panel's *العمليات* tab).
+`0023_logout_freeze_delete.sql` (**run `supabase/setup.sql` after releasing 1.48.0**): **freeze** is `is_active = false`
+(read-only on the shop's devices, no uploads) and now also refuses sign-in (`reason: 'frozen'`, only after the right
+password); **delete** is `cashier_admin_delete_shop(shop, name)`, refused unless the shop is frozen and the name matches.
+It removes the shop with everything under it; its rows in `cashier_admin_payments` stay (income does not change) and
+`cashier_deleted_shops` keeps its name so that its devices are told at check-in (`deleted: true`) and cannot create it again.
 The panel also makes DCS/DCR codes (same format as `tools/license-generator.html`, which still works on its own).
 
 ## Build, test, release

@@ -76,6 +76,20 @@ export async function clearShopData(db) {
   });
 }
 
+/**
+ * الخروج من الحساب: لا يبقى من المحل شيء على الجهاز، ولا جلسة الدخول. يبقى رقم الترخيص (التجربة لا تتجدد،
+ * وكود التفعيل يبقى) والطابعة. deviceId: رقم جديد للجهاز، فالخادم لا يسجّل الرقم نفسه في محلّين.
+ */
+export async function wipeForLogout(db, { deviceId, deviceKey = null }) {
+  await clearShopData(db);
+  await db.transaction('rw', db.meta, async () => {
+    // حال اشتراك المحل السابق لا تنطبق على محل يُفتح بعده
+    for (const k of ['auth', 'license:server', 'pay:pending']) await db.meta.delete(k);
+    await db.meta.put({ key: 'deviceId', value: deviceId });
+    if (deviceKey) await db.meta.put({ key: 'deviceKey', value: deviceKey });
+  });
+}
+
 /** يعيد الجهاز كما كان في snapshotDevice. */
 export async function restoreDevice(db, snap) {
   const names = [...SYNCED, ...LOCAL_TABLES, 'meta'];
