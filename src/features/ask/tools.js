@@ -1,6 +1,7 @@
 // أدوات «اسأل دفترة» الذكي: تُنفَّذ على الجهاز من بيانات المحل، والنموذج يرى نتيجتها فقط.
 // أدوات القراءة تحترم صلاحيات المستخدم. أدوات draft_ لا تحفظ شيئًا: تتحقق وتجهّز مسودة
 // تظهر بطاقةً يضغط فيها المستخدم «تأكيد» (أو تُفتح في شاشة البيع/الشراء) — features/ask/drafts.js.
+import { drawerName } from '../cash/names.js';
 import { buildReport, periodRange } from '../../domain/reports.js';
 import { CURRENCIES, formatMoney } from '../../domain/currency.js';
 import { unit as unitOf } from '../../domain/units.js';
@@ -189,6 +190,10 @@ export function createTools(ctx) {
     },
     async get_cash_drawer() {
       if (!can('cash')) return NO;
+      if (app.ctx.drawer) {
+        const all = await app.cash.overview();
+        return { currency: code, each_employee_has_own_drawer: true, expected_in_all_drawers: money(all.total), drawers: all.drawers.map((d) => ({ person: drawerName(d.key), is_open: !!d.session, since: d.since, cash_in: money(d.cashIn), cash_out: money(d.cashOut), expected_in_drawer: money(d.expectedCash) })) };
+      }
       const s = await app.cash.summary();
       return {
         currency: code, drawer_is_open: !!s.session, since: s.since, opening_cash: money(s.opening), cash_in: money(s.cashIn), cash_in_from_sales: money(s.cashSales), cash_in_from_customer_debt_payments: money(s.cashDebts), cash_out: money(s.cashOut),

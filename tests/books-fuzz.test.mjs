@@ -24,7 +24,7 @@ import { uuid } from '../src/core/ids.js';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-async function run(seed, steps, taxMode) {
+async function run(seed, steps, taxMode, staff = null) {
   const R = rng(seed);
   const int = (a, b) => a + Math.floor(R() * (b - a + 1));
   const pick = (arr) => arr[Math.floor(R() * arr.length)];
@@ -57,6 +57,7 @@ async function run(seed, steps, taxMode) {
   const centre = await acc.saveCenter({ name: 'سيارة' });
   const saleIds = []; const buyIds = []; const cheques = []; const vouchers = [];
   const log = [];
+  let perUser = false;
 
   const lineOf = async (pid) => {
     const p = await db.products.get(pid); const s = await db.stock.get(pid);
@@ -163,9 +164,16 @@ async function run(seed, steps, taxMode) {
       if (!open && R() < 0.5) await cash.open(int(0, 5) * 1000);
       else { const s = await cash.summary(); await cash.close(Math.max(0, s.expectedCash + pick([0, 0, 100, -100]))); }
     },
+    // صندوق لكل موظف: يتبدّل من على الجهاز، ويُشغَّل النظام ويُوقف حين لا صندوق مفتوح
+    async shift() {
+      if (!staff) return;
+      ctx.userId = pick(staff);
+      if (R() < 0.15 && !(await cash.anyOpen())) perUser = !perUser;
+      ctx.drawer = perUser ? ctx.userId || 'owner' : null;
+    },
     async correct() { const m = (await acc.money()).find((x) => x.id === safe.id); await acc.correctBalance(safe.id, Math.max(0, m.balance + pick([500, -300])), pick(['opening', 'diff'])); },
   };
-  const weights = { sale: 10, saleReturn: 4, voidSale: 2, editSale: 2, purchase: 5, purchaseReturn: 3, debt: 3, customerPay: 4, supplierPay: 3, voidCustomerEntry: 2, expense: 4, damage: 1, voucher: 4, expenseVoucher: 2, voidVoucher: 2, cheque: 4, chequeMove: 6, drawer: 2, correct: 1 };
+  const weights = { sale: 10, saleReturn: 4, voidSale: 2, editSale: 2, purchase: 5, purchaseReturn: 3, debt: 3, customerPay: 4, supplierPay: 3, voidCustomerEntry: 2, expense: 4, damage: 1, voucher: 4, expenseVoucher: 2, voidVoucher: 2, cheque: 4, chequeMove: 6, drawer: staff ? 6 : 2, correct: 1, ...(staff ? { shift: 12 } : {}) };
   const bag = Object.entries(weights).flatMap(([k, n]) => Array(n).fill(k));
 
   async function check(step, name) {
@@ -182,7 +190,7 @@ async function run(seed, steps, taxMode) {
     assert.ok(balanceSheet(b.entries, b.chart).balanced, `balance sheet — ${where}`);
     assert.equal(g('ar'), (await customers.list()).reduce((a, c) => a + c.balance, 0), `receivables — ${where}`);
     assert.equal(z(-g('ap')), (await inventory.suppliers()).reduce((a, s) => a + s.balance, 0), `payables — ${where}`);
-    assert.equal(g(DRAWER), (await cash.summary()).expectedCash, `drawer — ${where}`);
+    assert.equal(g(DRAWER), (await cash.overview()).total, `drawer — ${where}`);
     const stock = (await inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
     assert.equal(g('inventory'), stock, `inventory — ${where}`);
     const live = (await acc.cheques()).filter((c) => c.status === 'pending');
@@ -235,9 +243,16 @@ async function run(seed, steps, taxMode) {
 }
 
 const MANY = Number(process.env.FUZZ_SEEDS || 0); // FUZZ_SEEDS=60 node --test tests/books-fuzz.test.mjs لجولة أوسع
-const RUNS = MANY ? Array.from({ length: MANY }, (_, i) => [100 + i, ['none', 'inclusive', 'exclusive'][i % 3]]) : [[1, 'none'], [2, 'inclusive'], [3, 'exclusive'], [4, 'inclusive'], [5, 'none'], [6, 'exclusive']];
+const RUNS = MANY ? Array.from({ length: MANY }, (_, i) => [Number(process.env.FUZZ_FROM || 100) + i, ['none', 'inclusive', 'exclusive'][i % 3]]) : [[1, 'none'], [2, 'inclusive'], [3, 'exclusive'], [4, 'inclusive'], [5, 'none'], [6, 'exclusive']];
 for (const [seed, taxMode] of RUNS) {
   test(`books stay consistent through 120 random operations (seed ${seed}, tax ${taxMode})`, async () => {
     assert.equal(await run(seed, 120, taxMode), 120);
+  });
+}
+// صندوق لكل موظف: ثلاثة أشخاص يتناوبون، ولكلٍّ درجه؛ مجموع الأدراج يبقى حساب الدرج في الدفاتر
+const STAFF = [null, uuid(), uuid()];
+for (const [seed, taxMode] of process.env.STAFF_SEEDS ? RUNS : [[11, 'none'], [12, 'inclusive'], [13, 'none']]) {
+  test(`a drawer per cashier: books stay consistent (seed ${seed}, tax ${taxMode})`, async () => {
+    assert.equal(await run(seed, 120, taxMode, STAFF), 120);
   });
 }

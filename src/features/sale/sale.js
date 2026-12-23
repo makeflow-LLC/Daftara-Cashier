@@ -23,6 +23,8 @@ import { taxConfig } from '../../domain/tax.js';
 import { openPay } from './pay.js';
 import { openManual } from './manual.js';
 import { productMenu } from '../products/menu.js';
+import { withPrice } from '../products/first-price.js';
+import { needsPrice } from '../../domain/starter.js';
 import { onLongPress } from '../../ui/longpress.js';
 import { rememberManual, cleanManualName } from '../../domain/manual.js';
 import { showReceipt, afterSale } from './receipt.js';
@@ -295,6 +297,9 @@ export function renderSale(el, params = {}) {
     return pack ? pack.sell_price : p.sell_price;
   }
 
+  /** السعر على زر البيع وفي نتائج البحث؛ وصنف لم يُكتب سعره بعد يقول ذلك بدل «0.00». */
+  const priceTag = (p) => (needsPrice(p) && !shownPrice(p) ? h('span', { class: 'muted small' }, 'اكتب سعره') : money(shownPrice(p), p.currency));
+
   function lineRow(l, i) {
     const measured = unitOf(l.unit).measured && !l.unit_id;
     // ضغطة على السطر تعدّل كميته وسعره، وضغط مطوّل يفتح قائمته: إزالة من السلة، وتعديل الصنف نفسه أو حذفه
@@ -404,7 +409,10 @@ export function renderSale(el, params = {}) {
     return r;
   }
 
-  async function addProduct(product0, pack0 = null) {
+  async function addProduct(found, pack0 = null) {
+    const product0 = await withPrice(found, pack0); // صنف بلا سعر: يُسأل عنه مرة ويُحفظ
+    if (!product0) return;
+    if (product0.sell_price !== found.sell_price) loadProducts();
     const conv = inBase(product0, pack0);
     if (!conv) return;
     const { product, pack } = conv;
@@ -543,7 +551,7 @@ export function renderSale(el, params = {}) {
           h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(shownPrice(p), p.currency)),
           h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
         : h('button', { class: `row row-tap ${n === sel ? 'on' : ''}`, type: 'button', dataset: { hit: '1' }, onclick: () => pick(p) },
-          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), money(shownPrice(p), p.currency)),
+          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), priceTag(p)),
       () => { closeResults(); search.blur(); productMenu(p.id, { onChanged: loadProducts }); }))
         : null,
       // لا صنف بهذا الاسم: يدخل الفاتورة بيدك باسمه (اكتب سعره فقط)
@@ -612,7 +620,7 @@ export function renderSale(el, params = {}) {
     fill(quickCats, chip(null, 'الكل'), ...cats.map((c) => chip(c.id, c.name)));
     // ضغطة تبيع، وضغط مطوّل يفتح قائمة الصنف: تعديل، تغيير السعر، إزالة الزر، حذف
     fill(quick, ...shown.map((p) => onLongPress(h('button', { class: 'quick-item', type: 'button', title: p.name, onclick: () => { feedback.tap(); addProduct(p); } },
-      productThumb(p, 44), h('span', { class: 'qi-name' }, p.name), h('span', { class: 'qi-price' }, money(shownPrice(p), p.currency))), () => productMenu(p.id, { onChanged: loadProducts }))),
+      productThumb(p, 44), h('span', { class: 'qi-name' }, p.name), h('span', { class: 'qi-price' }, priceTag(p))), () => productMenu(p.id, { onChanged: loadProducts }))),
     h('button', { class: 'quick-item quick-add', type: 'button', title: 'زر بيع سريع لصنف بلا باركود', onclick: () => navigate('/products/edit?quick=1') },
       icon('plus', 26), h('span', { class: 'qi-name' }, all.length ? 'زر جديد' : 'أضف زرًا لصنف بلا باركود')));
   }

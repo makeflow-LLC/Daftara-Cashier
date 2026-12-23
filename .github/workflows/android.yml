@@ -56,6 +56,29 @@ jobs:
       - name: Supabase schema tests (RLS, last-write-wins, append-only)
         run: bash supabase/tests/run.sh
 
+  # قراءة الصور بالمساعد الذكي (فاتورة، إشعار، كشف): على صور اختبار مخترعة، بالمفتاح الحقيقي.
+  # مع الإصدارات ومع ما يمس القراءة فقط. لا يوقف الإصدار: خدمة خارجية قد تتعطل، والتطبيق يعمل بدونها.
+  ai-read:
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read the sample pictures
+        env:
+          AZURE_AI_KEY: ${{ secrets.AZURE_AI_KEY }}
+          AZURE_AI_URL: https://makeflow-ai-resource.services.ai.azure.com/api/projects/makeflow-ai/openai/v1
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          if [ -z "$VERSION" ] && ! git diff --name-only HEAD~1 | grep -qE '^(site/ai/|src/domain/(reading|transfers)|scripts/ai-read|tests/fixtures/reading/)'; then echo "Nothing about reading changed."; exit 0; fi
+          node scripts/ai-read-check.mjs
+
   build:
     needs: [meta, test]
     env:

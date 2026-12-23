@@ -4,6 +4,8 @@ import { setShopCurrencies } from '../domain/currency.js';
 import { createDb } from './db.js';
 import { createStore } from './store.js';
 import { lockOf } from '../domain/closing.js';
+import { trailRow, foldRows } from '../domain/trail.js';
+import { OWNER_DRAWER } from '../domain/cash.js';
 import { uuid } from './ids.js';
 import { bus } from './bus.js';
 import { config } from './config.js';
@@ -26,6 +28,8 @@ import { createSaleRepo } from '../features/sale/repo.js';
 import { createCustomerRepo } from '../features/customers/repo.js';
 import { createInventoryRepo } from '../features/inventory/repo.js';
 import { createCashRepo } from '../features/cash/repo.js';
+import { createTransferRepo } from '../features/transfers/repo.js';
+import { createTrailRepo } from '../features/trail/repo.js';
 import { createWalletRepo } from '../features/wallet/repo.js';
 import { createDues } from './dues.js';
 import { createExpenseRepo } from '../features/expenses/repo.js';
@@ -56,7 +60,7 @@ export const app = {
   mediaSync: null,
   shop: null,
   features: {},
-  ctx: { shopId: null, deviceId: null, prefix: 'A', userId: null, role: 'owner', deviceName: null },
+  ctx: { shopId: null, deviceId: null, prefix: 'A', userId: null, role: 'owner', deviceName: null, drawer: null },
   clock,
   config,
   bus,
@@ -86,6 +90,8 @@ export const app = {
   can(action) {
     if (!app.staff) return true;
     if (!app.user) return false;
+    // شاشة الصندوق: لمن له الصندوق، ولكل بائع حين له صندوقه الخاص (يعدّه ويغلقه ولا يرى المتوقع)
+    if (action === 'drawer') return allowed(app.user, 'cash') || (!!app.ctx.drawer && allowed(app.user, 'sell'));
     return allowed(app.user, action);
   },
 
@@ -99,8 +105,14 @@ export const app = {
     app.user = id ? userById(app.shop?.settings?.staff, id) : null;
     app.ctx.userId = app.user && !app.user.owner ? app.user.id : null;
     app.ctx.role = !app.user || app.user.owner ? 'owner' : 'staff';
+    app.setDrawer();
     await app.meta.set('staff:current', app.user ? app.user.id : null);
     bus.emit('user', app.user);
+  },
+
+  /** «صندوق لكل موظف»: درج من يستعمل الجهاز الآن، أو null حين الدرج واحد للمحل (domain/cash.js). */
+  setDrawer() {
+    app.ctx.drawer = app.staff && app.shop?.settings?.cashierDrawers ? app.ctx.userId || OWNER_DRAWER : null;
   },
 
   feature(name) {
@@ -138,21 +150,24 @@ export const app = {
       emit: (e) => bus.emit('data', e),
       guard: (table) => app.license && app.license.guard(table),
       lock: () => lockOf(app.shop?.settings),
+      trail: { row: trailRow, fold: foldRows },
     });
     const deps = { db: app.db, store: app.store, getContext: () => app.ctx };
     app.products = createProductRepo(deps);
     app.media = createMedia(deps);
     app.loyalty = createLoyaltyRepo({ ...deps, getRules: () => loyaltyRules(app.shop?.settings, app.feature('loyalty')) });
-    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty });
-    app.customers = createCustomerRepo(deps);
+    app.transfers = createTransferRepo({ ...deps, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
+    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty, transfers: app.transfers });
+    app.customers = createCustomerRepo({ ...deps, transfers: app.transfers });
     app.inventory = createInventoryRepo({ ...deps, clock });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
-    app.wallet = createWalletRepo({ ...deps, customers: app.customers });
+    app.wallet = createWalletRepo({ ...deps, customers: app.customers, transfers: app.transfers });
     app.accounting = createAccountingRepo({
       ...deps, clock, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch),
       inventory: app.inventory, customers: app.customers,
     });
+    app.trail = createTrailRepo({ db: app.db, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.orders = createOrderRepo({ ...deps, clock });
     const base = () => app.shop?.base_currency || 'ILS';
     app.quotes = createQuoteRepo({ ...deps, clock, today: () => localDay(), getCurrency: base, getRates: () => app.shop?.settings?.rates || {} });
@@ -211,6 +226,7 @@ export const app = {
     app.user = app.staff ? userById(app.staff, id) : null;
     app.ctx.userId = app.user && !app.user.owner ? app.user.id : null;
     app.ctx.role = !app.user || app.user.owner ? 'owner' : 'staff';
+    app.setDrawer();
     bus.emit('shop', app.shop);
   },
 

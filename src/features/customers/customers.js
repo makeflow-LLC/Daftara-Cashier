@@ -20,6 +20,7 @@ import { showVoucher } from './voucher.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { statementSheet } from './statement.js';
 import { readPrefs } from '../settings/settings.js';
+import { noticeBar, noticeRequired, openNotice } from '../transfers/notice.js';
 import { creditGate, limitLine } from './limit.js';
 import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesale.js';
 import { planForm, openPlan } from '../installments/installments.js';
@@ -379,7 +380,13 @@ export async function renderCustomer(el, params) {
     const methods = isPay ? [...(await app.sales.paymentMethods()).filter((m) => m.kind !== 'credit'), ...(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => m.box) : [])] : [];
     let method = methods.find((m) => m.kind === 'cash') || methods[0] || null;
     const chips = h('div', { class: 'chips' });
-    const paintChips = () => fill(chips, ...methods.map((m) => h('button', { class: `chip ${method === m ? 'on' : ''}`, type: 'button', onclick: () => { method = m; paintChips(); } }, m.name)));
+    // دفع بحوالة: إشعارها يُفحص (مكرر؟ ناقص؟) ويُحفظ مع الدفعة
+    let notice = null;
+    const nBar = isPay ? noticeBar({ get: () => notice, set: (n) => { notice = n; }, amount: () => read(amt) || null }) : null;
+    const paintChips = () => {
+      fill(chips, ...methods.map((m) => h('button', { class: `chip ${method === m ? 'on' : ''}`, type: 'button', onclick: () => { method = m; paintChips(); } }, m.name)));
+      if (nBar) nBar.hidden = method?.kind !== 'transfer';
+    };
     paintChips();
     // دفعة من زبون عليه خطة تقسيط جارية: تُحسب من أقساطها (يُلغى بضغطة إن كانت عن دين آخر)
     const activePlans = isPay ? plans.filter((r) => r.progress.status === 'active') : [];
@@ -399,12 +406,17 @@ export async function renderCustomer(el, params) {
         const d = canDisc ? read(disc) : 0;
         if (d === null || d < 0) { feedback.error(); toast('اكتب مبلغ الخصم', { kind: 'error' }); disc.focus(); return; }
         if (v === null || v < 0 || (!v && !d)) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
+        if (isPay && v && method?.kind === 'transfer' && !notice && noticeRequired()) {
+          const form = e.target;
+          openNotice({ amount: v, saveLabel: 'اعتمد واحفظ الدفعة', onSave: (n) => { notice = n; nBar.repaint(); form.requestSubmit(); }, onSkip: () => { notice = {}; form.requestSubmit(); } });
+          return;
+        }
         busy = true;
         // حد دين الزبون: دين يدوي فوقه يحتاج تأكيدًا أو موافقة
         if (!isPay && !(await creditGate(c.id, v, { what: 'دين' }))) { busy = false; return; }
         try {
           if (planPick && v + d > planPick.progress.remaining) throw Object.assign(new Error('x'), { errors: { amount: `المبلغ أكبر من الباقي على خطة التقسيط (${formatMoney(planPick.progress.remaining, cur())}) — اختر «دفعة عامة»` } });
-          const entry = isPay ? await app.customers.recordPayment(c.id, v, method, { discount: d, note: note.value, planId: planPick ? planPick.plan.id : null }) : await app.customers.addDebt(c.id, v, note.value);
+          const entry = isPay ? await app.customers.recordPayment(c.id, v, method, { discount: d, note: note.value, planId: planPick ? planPick.plan.id : null, notice: method?.kind === 'transfer' ? notice : null }) : await app.customers.addDebt(c.id, v, note.value);
           if (v) app.sms.notify(isPay ? 'payment' : 'debt', c, v); // رسالة SMS تلقائية إن شغّلها صاحب المحل
           feedback.ok();
           close();
@@ -422,6 +434,7 @@ export async function renderCustomer(el, params) {
       field(isPay ? 'المبلغ المستلم' : 'مبلغ الدين', amt),
       isPay && c.balance > 0 ? h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = fmt(c.balance); disc.value = ''; paintDisc(); } }, 'كامل المبلغ ', num(formatMoney(c.balance, cur())))) : null,
       isPay && methods.length > 1 ? h('div', { class: 'field' }, chips) : null,
+      nBar,
       activePlans.length ? planBox : null,
       canDisc ? h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'خصم (اختياري)'), disc, discHint) : null,
       canDisc ? discQuick : null,

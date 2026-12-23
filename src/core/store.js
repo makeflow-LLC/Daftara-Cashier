@@ -6,8 +6,11 @@ import { applyMovement, foldProduct, PURCHASE_VOID } from '../domain/stock.js';
 import { uuid } from './ids.js';
 import { touchesLocked, lockedError } from '../domain/closing.js';
 
-/** lock(): حدّ إقفال السنة المالية { day, end } أو null — ما تاريخه قبله لا يُكتب ولا يُعدَّل (domain/closing.js). */
-export function createStore({ db, clock, getContext, emit = () => {}, guard = () => {}, lock = () => null }) {
+/**
+ * trail: { row(table, before, after) → سطر سجل أو null، fold(rows) → rows } (domain/trail.js) — سجل التعديلات يُكتب في المعاملة نفسها.
+ * lock(): حدّ إقفال السنة المالية { day, end } أو null — ما تاريخه قبله لا يُكتب ولا يُعدَّل (domain/closing.js).
+ */
+export function createStore({ db, clock, getContext, emit = () => {}, guard = () => {}, lock = () => null, trail = null }) {
   const TX_TABLES = [...SYNCED, 'outbox', 'stock', 'wh_stock', 'meta', 'files'];
 
   /**
@@ -20,7 +23,7 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
     await db.outbox.add({ key, table, id, rev: (old?.rev || 0) + 1, tries: 0, ...(MERGED.has(table) ? { base: (old ? old.base : before) || null, full: !!old?.full } : {}) });
   }
 
-  function writer(changed) {
+  function writer(changed, edits) {
     const ctx = getContext();
     const locked = lock();
     const checkLock = (table, row, existing) => { if (locked && touchesLocked(table, row, existing, locked.end)) throw lockedError(locked.day); };
@@ -47,6 +50,8 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
           updated_at: existing?.updated_at && !(existing.updated_at < now) ? new Date(Date.parse(existing.updated_at) + 1).toISOString() : now,
         });
         checkLock(table, full, existing);
+        const edit = trail && existing ? trail.row(table, existing, full) : null;
+        if (edit) edits.push(edit);
         await db.table(table).put(full);
         await enqueue(table, id, existing);
         changed.add(table);
@@ -115,7 +120,13 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
   async function write(fn) {
     const changed = new Set();
     // الدالة async ضرورية: بدونها تُحفظ الخطوات الأولى ولا تُلغى إن فشلت خطوة لاحقة (اختبار atomic)
-    const result = await db.transaction('rw', TX_TABLES.map((n) => db.table(n)), async () => fn(writer(changed)));
+    const result = await db.transaction('rw', TX_TABLES.map((n) => db.table(n)), async () => {
+      const edits = [];
+      const w = writer(changed, edits);
+      const r = await fn(w);
+      if (edits.length) for (const e of trail.fold(edits)) await w.append('audit_log', { ...e, user_id: w.ctx.userId ?? null });
+      return r;
+    });
     emit({ tables: [...changed], source: 'local' });
     return result;
   }

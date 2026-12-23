@@ -37,7 +37,7 @@ function toBlob(canvas, type, quality) {
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-async function render(img, max, targetBytes) {
+async function render(img, max, targetBytes, type = 'image/webp') {
   const { w, h } = fitWithin(img.naturalWidth, img.naturalHeight, max);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -46,8 +46,8 @@ async function render(img, max, targetBytes) {
   g.fillRect(0, 0, w, h);
   g.drawImage(img, 0, 0, w, h);
   let q = 0.82;
-  let blob = await toBlob(c, 'image/webp', q);
-  if (!blob || blob.type !== 'image/webp') blob = await toBlob(c, 'image/jpeg', q); // WebView بلا WebP
+  let blob = await toBlob(c, type, q);
+  if (!blob || blob.type !== type) blob = await toBlob(c, 'image/jpeg', q); // WebView بلا WebP
   while (blob && blob.size > targetBytes && q > 0.4) {
     q -= 0.12;
     blob = await toBlob(c, blob.type, q);
@@ -62,6 +62,18 @@ export async function compressImage(file) {
   const full = await render(img, MAX_SIDE, TARGET_BYTES);
   const thumb = await render(img, THUMB_SIDE, 12 * 1024);
   return { blob: full.blob, thumb: thumb.blob, width: full.width, height: full.height, bytes: full.blob.size };
+}
+
+/**
+ * نسخة تُقرأ منها الكتابة (فاتورة، إشعار): أكبر من صور الأصناف، بلا حفظ. { url: data:, hash, blob }.
+ * hash: بصمة الملف الأصلي نفسه — الصورة نفسها مرتين لها البصمة نفسها، فيُعرف الإشعار المكرر ولو لم يُقرأ رقمه.
+ */
+export async function readableImage(file) {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const { blob } = await render(await loadImage(file), 1800, 700 * 1024, 'image/jpeg');
+  const url = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
+  return { url, hash, blob };
 }
 
 /** يفتح الكاميرا (camera=true) أو المعرض ويرجع الملف المختار أو null. */

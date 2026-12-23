@@ -95,7 +95,7 @@ export function renderHome(el) {
     if (await app.meta.get('guideDismissed')) { fill(guide); return; }
     const [products, sales, customers] = await Promise.all([app.db.products.count(), app.db.invoices.where('type').equals('sale').count(), app.db.customers.count()]);
     const steps = [
-      { done: products > 0, title: 'أضف أصنافك', sub: 'امسح الباركود واكتب الاسم والسعر', go: '/products/rapid' },
+      { done: products > 0, title: 'أضف أصنافك', sub: 'اختر من الأصناف الجاهزة، أو امسح الباركود', go: '/products' },
       { done: sales > 0, title: 'بِع أول فاتورة', sub: 'من الزر الأخضر «بيع»', go: '/sale' },
       { done: customers > 0, title: 'أضف زبائنك', sub: 'أو انقلهم من تطبيق دفترة', go: '/customers' },
     ];
@@ -110,6 +110,10 @@ export function renderHome(el) {
         h('span', { class: 'guide-dot' }, st.done ? icon('check', 18) : h('span', { class: 'num' }, String(i + 1))),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, st.title), h('span', { class: 'row-sub' }, st.sub)),
         st.done ? null : icon('chevron', 20))),
+      !products && app.can('products') ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/products/starter') },
+        h('span', { class: 'guide-dot' }, icon('sparkles', 18)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أصناف جاهزة'), h('span', { class: 'row-sub' }, 'فواكه، خضار، بقالة، سوبرماركت، عطارة… بضغطة')),
+        icon('chevron', 20)) : null,
       // صاحب محل قادم من برنامج آخر: لا يكتب أصنافه وديونه من جديد
       !app.staff || app.user?.owner ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/tools/migrate') },
         h('span', { class: 'guide-dot' }, icon('swap', 18)),
@@ -122,7 +126,9 @@ export function renderHome(el) {
     // مجموع ما لك عند الزبائن: لصاحب المحل ومن أعطاه صلاحية «يرى مجموع الديون»
     const debts = app.can('see_debts') ? await app.customers.totals() : null;
     const owed = app.can('purchases') ? await app.inventory.supplierTotals() : null;
-    const drawer = await app.cash.summary();
+    // صندوق لكل موظف: من له الصندوق يرى مجموع الأدراج، والبائع يفتح صندوقه دون أن يرى المتوقع
+    const blind = !!app.ctx.drawer && !app.can('cash');
+    const drawer = blind ? null : await app.cash.overview();
     const showProfit = app.can('see_profit');
     fill(kpis,
       h('button', { class: 'hero-main', type: 'button', onclick: () => navigate('/reports') },
@@ -133,7 +139,7 @@ export function renderHome(el) {
         h('button', { class: 'hero-pill', type: 'button', onclick: () => navigate('/reports') }, h('span', { class: 'hero-mini-label' }, 'التقارير'), icon('chart', 22))),
     );
     fill(stats,
-      h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/cash') }, h('div', { class: 'stat-label' }, icon('cash', 18), 'النقد في الدرج'), h('div', { class: 'stat-value' }, money(drawer.expectedCash))),
+      h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/cash') }, h('div', { class: 'stat-label' }, icon('cash', 18), blind ? 'صندوقي' : drawer.drawers.length > 1 ? 'النقد في الأدراج' : 'النقد في الدرج'), h('div', { class: 'stat-value' }, blind ? 'عُدّه وأغلقه' : money(drawer.total))),
       debts ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/customers') }, h('div', { class: 'stat-label' }, icon('users', 18), 'لك عند الزبائن'), h('div', { class: 'stat-value' }, secretMoney(debts.total))) : null,
       // ما عليك للتجار: ظاهر دائمًا في الرئيسية بجانب ما لك (كان مدفونًا في «المزيد»)
       owed ? h('button', { class: 'stat stat-tap', type: 'button', onclick: () => navigate('/suppliers') }, h('div', { class: 'stat-label' }, icon('truck', 18), 'عليك للتجار'), h('div', { class: 'stat-value' }, money(owed.total))) : null,

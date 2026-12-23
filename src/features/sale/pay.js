@@ -14,6 +14,7 @@ import { formatDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
 import { pickCustomer } from '../customers/picker.js';
 import { limitLine } from '../customers/limit.js';
+import { noticeBar, noticeRequired, openNotice } from '../transfers/notice.js';
 
 const KIND_ICON = { cash: 'cash', transfer: 'wallet', credit: 'user' };
 // آخر تاريخ اختير لفاتورة قديمة: يُقترح عند «غيّر تاريخها» التالية (من يدخل دفترًا قديمًا يدخل فواتير متتالية)
@@ -55,6 +56,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
   let offDigit = () => {};
   let day = '';           // فاتورة قديمة: YYYY-MM-DD، أو '' لفاتورة اليوم
   let dayOpen = false;
+  let notice = null;      // إشعار التحويل الذي فُحص لهذه الفاتورة (transfers/notice.js)
   // الدفع بعملة أخرى (دولار، دينار…): عملات المحل التي لها سعر صرف. الباقي يُرد بالعملة الأساسية.
   const rates = app.shop?.settings?.rates || {};
   const foreign = app.feature('multiCurrency') && !prior
@@ -101,6 +103,16 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         if (err.startsWith('اختر الزبون')) { const c = await pickCustomer({ title: 'البيع بالآجل على…' }); if (!c) return; cust = c; return confirm(payments); }
         feedback.error(); toast(err, { kind: 'error' }); return;
       }
+      // إشعار التحويل يُحفظ مع أول تحويل جديد. ومحل يطلبه لكل تحويل: يُسأل عنه هنا قبل الحفظ (لا لفاتورة قديمة، ولا لما دُفع قبل التعديل)
+      if (!when.at && !prior) {
+        const bare = payments.find((p) => p.kind === 'transfer' && !p.notice && !p.noNotice);
+        if (bare && notice) bare.notice = notice;
+        else if (bare && noticeRequired()) {
+          openNotice({ amount: bare.amount_currency ?? bare.amount, currency: bare.currency || base, others: payments.map((p) => p.notice).filter(Boolean), saveLabel: 'اعتمد واحفظ البيع',
+            onSave: (n) => { bare.notice = n; confirm(payments); }, onSkip: () => { bare.noNotice = true; confirm(payments); } });
+          return;
+        }
+      } else if (prior && notice && !when.at) { const t = payments.find((p) => p.kind === 'transfer'); if (t) t.notice = notice; }
       busy = true;
       const change = paymentSummary(total, payments).change;
       try {
@@ -172,6 +184,13 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         h('button', { class: 'link-btn', type: 'button', onclick: () => { contactOpen = false; repaint(); } }, 'بلا جوال ولا عنوان'));
     }
 
+    // الزبون دفع بحوالة وأرى البائع إشعارها: يُفحص قبل تسليم البضاعة
+    const hasTransfer = () => methods.some((m) => m.kind === 'transfer');
+    const mainNotice = () => (hasTransfer() && !day && (due > 0 || !credit) ? noticeBar({
+      get: () => notice, set: (n) => { notice = n; },
+      amount: () => (payCur !== base && !credit ? dueInCurrency(total, payCur, rates[payCur], base) : due), currency: () => (credit ? base : payCur), link: true, label: 'دفع بحوالة؟ افحص إشعارها أولًا',
+    }) : null);
+
     function paintMain() {
       fill(body,
         h('div', { class: 'pay-total' }, h('span', null, order ? 'سعر الطلبية' : prior ? 'الإجمالي بعد التعديل' : credit ? 'ثمن البضاعة الجديدة' : 'المطلوب'), money(total)),
@@ -182,13 +201,14 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         cust && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
         contactRow(paintMain),
         dateRow(paintMain),
+        mainNotice(),
         foreign.length && !credit ? curChips(paintMain) : null,
         payCur !== base && !credit ? foreignPanel() : credit && !due
           ? button(order ? 'سلّم الطلبية' : prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
           : h('div', { class: 'pay-methods' }, ...methods.map((m, i) => h('button', {
             class: `pay-method pay-${m.kind}`, type: 'button', onclick: () => confirm(build(m)),
           }, i < 9 ? kbd(String(i + 1)) : null, icon(KIND_ICON[m.kind], 26), h('span', null, m.name)))),
-        app.feature('splitPayment') && !credit ? button('تقسيم الدفع على أكثر من طريقة', { kind: 'text', onclick: () => { split = true; rows = []; paintSplit(); } }) : null,
+        app.feature('splitPayment') && !credit ? button('تقسيم الدفع على أكثر من طريقة', { kind: 'text', onclick: () => { split = true; rows = []; notice = null; paintSplit(); } }) : null,
       );
     }
 
@@ -240,6 +260,12 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
           r.p.currency && r.p.currency !== base ? h('span', { class: 'row-end' }, money(r.p.amount_currency, r.p.currency), h('small', { class: 'muted' }, ' = ', money(r.p.amount))) : money(r.p.amount),
           h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'حذف', onclick: () => { rows.splice(i, 1); paintSplit(); } }, icon('x', 18)),
         ))) : null,
+        ...(day ? [] : rows.filter((r) => r.p.kind === 'transfer').map((r, i, all) => noticeBar({
+          get: () => r.p.notice || null, set: (n) => { if (n) r.p.notice = n; else delete r.p.notice; },
+          amount: () => r.p.amount_currency ?? r.p.amount, currency: () => r.p.currency || base,
+          others: () => all.filter((o) => o !== r).map((o) => o.p.notice).filter(Boolean),
+          label: all.length > 1 ? `افحص إشعار ${r.name}` : 'افحص إشعار التحويل',
+        }))),
         h('div', { class: `pay-remaining ${s.remaining ? 'bad' : 'ok'}` }, h('span', null, s.remaining ? 'المتبقي' : 'اكتمل الدفع'), money(s.remaining)),
         s.remaining ? h('div', null,
           foreign.length ? curChips(paintSplit) : null,

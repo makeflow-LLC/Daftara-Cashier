@@ -8,6 +8,7 @@ import { FEATURES, SHOP_TYPES, missingWallets } from '../../domain/features.js';
 import { CURRENCIES, PRESET_CURRENCIES, MAX_SHOP_CURRENCIES, parseRate, shopCurrencies, cleanCurrency, customCode, rateText } from '../../domain/currency.js';
 import { shopWallets } from '../../domain/wallet.js';
 import { formatDecimal, normalizeDigits, parseDecimal } from '../../domain/money.js';
+import { transferSettings } from '../transfers/transfers.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -285,6 +286,7 @@ export function renderPayments(el) {
       list,
       wallets,
       button('أضف طريقة دفع', { kind: 'outline', icon: 'plus', block: true, onclick: () => edit(null) }),
+      transferSettings(),
     ),
   );
 }

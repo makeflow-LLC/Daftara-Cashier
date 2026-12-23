@@ -9,6 +9,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { shopWallets, walletAmount, walletCode, telUri, normalizeWalletNumber, cleanCustomWallet, cleanPrefix, customWalletNumber, WALLETS, MAX_CUSTOM_WALLETS } from '../../domain/wallet.js';
 import { parseMoney, formatMoney } from '../../domain/currency.js';
+import { noticeBar, noticeRequired, openNotice } from '../transfers/notice.js';
 import { app } from '../../core/app.js';
 import { customerDisplay } from '../../core/display.js';
 import { navigate } from '../../core/router.js';
@@ -98,15 +99,21 @@ export async function renderWallet(el, params) {
     customerDisplay.show({ kind: 'qr', svg: qrBox.innerHTML, amount: a.cents, wallet: wallet.name, number: wallet.number });
   }
 
+  let notice = null; // إشعار الزبون إن فُحص
+  const nBar = noticeBar({ get: () => notice, set: (n) => { notice = n; }, amount: () => { const a = walletAmount(amt.value); return a ? parseMoney(a.text, base) : null; }, label: 'افحص إشعار الزبون' });
   let busy = false;
   async function record() {
     if (busy) return;
     const a = walletAmount(amt.value);
     const v = a ? parseMoney(a.text, base) : null;
     if (!v) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
+    if (!notice && noticeRequired()) {
+      openNotice({ amount: v, saveLabel: 'اعتمد وسجّل الدفعة', onSave: (n) => { notice = n; record(); }, onSkip: () => { notice = {}; record(); } });
+      return;
+    }
     busy = true;
     try {
-      await app.wallet.receive({ wallet, amount: v, customerId: customer?.id || null });
+      await app.wallet.receive({ wallet, amount: v, customerId: customer?.id || null, notice });
       feedback.ok();
       if (customer) {
         app.sms.notify('payment', customer, v);
@@ -117,6 +124,7 @@ export async function renderWallet(el, params) {
       }
       toast(`سُجّل استلام ${formatMoney(v, base)} بـ${wallet.name}`, { kind: 'ok', ms: 3500 });
       amt.value = '';
+      notice = null; nBar.repaint();
       paint();
     } catch (err) {
       feedback.error();
@@ -133,6 +141,7 @@ export async function renderWallet(el, params) {
       h('div', { class: 'wallet-card' }, qrBox, target, codeWrap),
       steps,
       h('p', { class: 'muted small' }, customer ? `بعد أن يصلك إشعار المحفظة بوصول المبلغ اضغط «سجّل الدفعة» فتُخصم من حساب ${customer.name}.` : 'بعد أن يصلك إشعار المحفظة بوصول المبلغ اضغط «سجّل الدفعة».'),
+      nBar,
       h('div', { class: 'sticky-save' }, saveBtn),
     ),
   );

@@ -1,10 +1,12 @@
 // سجلّ الوحدات: كل وحدة تضيف شاشاتها هنا. وحدة جديدة = مجلد جديد + سطر هنا، دون لمس الوحدات الأخرى.
+import { renderTrail } from './trail/trail.js';
 import { renderHome } from './home/home.js';
 import { renderSale } from './sale/sale.js';
 import { renderReturns } from './sale/returns.js';
 import { renderProducts } from './products/products.js';
 import { renderProductForm } from './products/form.js';
 import { renderRapidAdd } from './products/rapid.js';
+import { renderStarter } from './products/starter.js';
 import { renderCategories } from './products/categories.js';
 import { renderCustomers, renderCustomer } from './customers/customers.js';
 import { renderRemind } from './customers/remind.js';
@@ -47,6 +49,8 @@ import { renderSmsSettings } from './settings/sms.js';
 import { renderLock, renderStaff } from './staff/staff.js';
 import { renderOffers } from './offers/offers.js';
 import { renderScaleSettings } from './settings/scale.js';
+import { renderTransfers } from './transfers/transfers.js';
+import { renderMatch } from './transfers/match.js';
 import { renderWallet, renderWalletSettings } from './wallet/wallet.js';
 import { renderPrinterSettings } from './settings/printer.js';
 import { renderDevices, renderScannerTest, renderDisplaySettings, renderLabelPrinter } from './settings/devices.js';
@@ -57,7 +61,7 @@ import {
   renderPayments, renderSync, renderAppearance, renderAbout,
 } from './settings/settings.js';
 
-// perm: صلاحية الموظف المطلوبة لفتح الشاشة (domain/staff.js)، و 'owner' لصاحب المحل وحده.
+// perm: صلاحية الموظف المطلوبة لفتح الشاشة (domain/staff.js)، و 'owner' لصاحب المحل وحده، و 'drawer' لمن له الصندوق أو له صندوقه الخاص (app.can).
 // write: true = شاشة كتابة (بيع، شراء، تعديل أصناف): في وضع القراءة فقط تُحوَّل إلى «الاشتراك».
 export const MODULES = [
   { id: 'home', routes: [{ path: '/', tab: 'home', render: renderHome }] },
@@ -74,6 +78,7 @@ export const MODULES = [
       { path: '/products', tab: 'products', render: renderProducts },
       { path: '/products/edit', perm: 'products', write: true, tab: 'products', chrome: false, render: renderProductForm },
       { path: '/products/rapid', perm: 'products', write: true, tab: 'products', chrome: false, render: renderRapidAdd },
+      { path: '/products/starter', perm: 'products', write: true, tab: 'products', chrome: false, render: renderStarter },
       { path: '/offers', perm: 'products', tab: 'settings', chrome: false, render: renderOffers },
       { path: '/settings/categories', perm: 'products', tab: 'settings', chrome: false, render: renderCategories },
     ],
@@ -151,7 +156,13 @@ export const MODULES = [
     ],
   },
   { id: 'wallet', routes: [{ path: '/wallet', perm: 'sell', write: true, chrome: false, render: renderWallet }] },
-  { id: 'cash', routes: [{ path: '/cash', perm: 'cash', tab: 'settings', chrome: false, render: renderCash }] },
+  { id: 'transfers', routes: [
+    { path: '/transfers', perm: 'cash', tab: 'settings', chrome: false, render: renderTransfers },
+    { path: '/transfers/match', perm: 'cash', tab: 'settings', chrome: false, render: renderMatch },
+  ] },
+  { id: 'cash', routes: [{ path: '/cash', perm: 'drawer', tab: 'settings', chrome: false, render: renderCash }] },
+  // سجل التعديلات: من غيّر ماذا ومتى (صاحب المحل وحده)
+  { id: 'trail', routes: [{ path: '/trail', perm: 'owner', tab: 'settings', chrome: false, render: renderTrail }] },
   { id: 'invoices', routes: [{ path: '/invoices', tab: 'settings', chrome: false, render: renderInvoices }] },
   {
     id: 'inventory',

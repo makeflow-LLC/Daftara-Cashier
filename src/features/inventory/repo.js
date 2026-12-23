@@ -9,6 +9,7 @@ import { formatQty } from '../../domain/units.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
+import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 export function createInventoryRepo({ db, store, getContext, clock }) {
   function invalid(errors) { return Object.assign(new Error(Object.values(errors)[0]), { errors }); }
@@ -19,8 +20,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     return seq;
   }
   async function openSessionId() {
-    const s = (await db.cash_sessions.orderBy('opened_at').reverse().limit(5).toArray()).find((x) => !x.deleted && !x.closed_at);
-    return s ? s.id : null;
+    return sessionIdFor(db, getContext());
   }
   async function cashMethodId() {
     return (await db.payment_methods.toArray()).find((m) => m.kind === 'cash' && !m.deleted)?.id || null;
@@ -384,7 +384,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     async productsWithStock() {
       const [products, stock] = await Promise.all([db.products.toArray(), db.stock.toArray()]);
       const st = new Map(stock.map((s) => [s.product_id, s]));
-      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
+      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, tracked: st.has(p.id), ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
     },
     /** المباع من كل صنف منذ تاريخ (بالوحدة الأساسية وبالألف، بعد طرح المرتجع): Map(product_id → qty) */
     async soldSince(fromIso) {

@@ -6,6 +6,7 @@ import { normalizeScaleCode, parseScaleBarcode, scaleQuantity } from '../../doma
 import { mainPack } from '../../domain/units.js';
 import { linkPlan } from '../../domain/link.js';
 import { sameValue } from '../../domain/merge.js';
+import { markExisting } from '../../domain/starter.js';
 import { uuid } from '../../core/ids.js';
 
 export function createProductRepo({ db, store, getContext }) {
@@ -192,6 +193,46 @@ export function createProductRepo({ db, store, getContext }) {
         return p;
       });
       return { product, isNew, warnings: v.warnings, deviceId: ctx.deviceId };
+    },
+
+    /**
+     * أصناف جاهزة اختارها صاحب المحل (domain/starter.js) — كلها في معاملة واحدة. ما عنده صنف بنفس اسمه لا يُضاف.
+     * items: [{ key, name, unit, category, quick, price? }] (price بأصغر وحدة، وبلا سعر = 0 تسأل عنه شاشة البيع).
+     * يرجع { ids, categories, skipped } — لِـ removeStarter إن تراجع.
+     */
+    async addStarter(items, { currency = 'ILS' } = {}) {
+      return store.write(async (w) => {
+        const fresh = markExisting(items, await db.products.toArray()).filter((it) => !it.have);
+        const all = (await db.categories.toArray()).filter((c) => !c.deleted);
+        const cats = new Map(all.map((c) => [c.name, c.id]));
+        const categories = [], ids = [];
+        let sort = all.length;
+        for (const it of fresh) {
+          if (it.category && !cats.has(it.category)) {
+            const c = await w.put('categories', { name: it.category, sort: sort++ });
+            cats.set(it.category, c.id); categories.push(c.id);
+          }
+          const price = Number.isSafeInteger(it.price) && it.price > 0 ? it.price : 0;
+          const p = await w.put('products', { name: it.name, unit: it.unit, sell_price: price, cost_price: 0, currency, category_id: cats.get(it.category) || null, is_quick: !!it.quick });
+          ids.push(p.id);
+        }
+        return { ids, categories, skipped: items.length - fresh.length };
+      });
+    },
+    /** تراجع عن إضافة جاهزة: يُحذف ما لم يُبَع ولم يُشترَ منه شيء، والتصنيف الذي بقي فارغًا. */
+    async removeStarter({ ids, categories }) {
+      return store.write(async (w) => {
+        let removed = 0;
+        for (const id of ids) {
+          const p = await db.products.get(id);
+          if (!p || p.deleted || await db.movements.where('product_id').equals(id).count()) continue;
+          await w.remove('products', id);
+          removed++;
+        }
+        const used = new Set((await db.products.toArray()).filter((p) => !p.deleted).map((p) => p.category_id));
+        for (const id of categories) if (!used.has(id)) await w.remove('categories', id);
+        return removed;
+      });
     },
 
     /**

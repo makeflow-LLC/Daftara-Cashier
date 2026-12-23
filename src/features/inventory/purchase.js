@@ -22,6 +22,8 @@ import { pickSupplier, setSupplierDue } from './suppliers.js';
 import { unknownBarcode } from '../products/link.js';
 import { addDays } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
+import { openPhotoReader } from '../ask/reader.js';
+import { reviewInvoice, takeWaiting, INVOICE_READER } from './read-invoice.js';
 import { showReceipt } from '../sale/receipt.js';
 
 export async function renderPurchase(el, params) {
@@ -31,6 +33,7 @@ export async function renderPurchase(el, params) {
   let products = [];
   let scanner = null;
   let photo = null;
+  let alive = true;
   // أين تدخل البضاعة: المحل (null) أو مخزن خارجي — يظهر الاختيار فقط إن كان للمحل مخازن
   const warehouses = await app.inventory.warehouses();
   let dest = params.to && warehouses.some((w) => w.id === params.to) ? params.to : null;
@@ -40,6 +43,7 @@ export async function renderPurchase(el, params) {
   const search = input({ type: 'search', placeholder: 'ابحث بالاسم أو اكتب الباركود', enterkeyhint: 'search', autocomplete: 'off' });
   const results = h('div', { class: 'search-results', hidden: true });
   const supEl = h('div');
+  const readBox = h('div', { class: 'read-box' }, button('اقرأ الفاتورة من صورة', { kind: 'outline', icon: 'sparkles', block: true, onclick: () => readFromPhoto() }));
   const listEl = h('div', { class: 'cart' });
   const totalEl = h('div', { class: 'paybar-total' });
   const saveBtn = h('button', { class: 'btn btn-primary btn-lg paybtn', type: 'button', onclick: finish }, icon('check', 22), h('span', null, 'حفظ'), kbd('F10'));
@@ -49,7 +53,7 @@ export async function renderPurchase(el, params) {
     header('شراء بضاعة', { back: true }),
     scanBox, camStatus,
     h('div', { class: 'sale-search' }, h('div', { class: 'search-row' }, icon('search', 20), search), results),
-    supEl, listEl,
+    supEl, readBox, listEl,
     h('div', { class: 'paybar' }, totalEl, h('div', { class: 'paybar-actions' }, photoBtn, iconButton('truck', 'التاجر', chooseSupplier, 'pb-icon'), saveBtn))));
 
   function changed() { paint(); app.inventory.saveDraft({ lines: draft.lines, supplier: draft.supplier }); }
@@ -176,6 +180,25 @@ export async function renderPurchase(el, params) {
     startCam();
   }
 
+  /** صورة فاتورة ← مراجعة ← سطورها في المسودة، والصورة تُرفق بالشراء. */
+  async function readFromPhoto(ready = null) {
+    if (scanner) await scanner.stop();
+    scanner = null; scanBox.hidden = true;
+    const again = () => { if (alive) startCam(); };
+    const review = ({ reading, files }) => reviewInvoice({ reading, onClose: again, onAdd: async ({ lines, supplier }) => {
+      for (const l of lines) {
+        const i = draft.lines.findIndex((x) => x.key === l.key);
+        draft.lines = i >= 0 ? draft.lines.map((x, j) => (j === i ? l : x)) : [...draft.lines, l];
+      }
+      if (supplier) draft.supplier = supplier;
+      products = await app.products.list();
+      if (files && files[0]) { try { photo = await compressImage(files[0]); } catch { /* تبقى بلا صورة */ } }
+      changed();
+      again();
+    } });
+    if (ready) review(ready); else openPhotoReader({ ...INVOICE_READER, onRead: review, onClose: again });
+  }
+
   function finish() {
     if (!draft.lines.length) return;
     if (scanner) scanner.pause();
@@ -235,6 +258,7 @@ export async function renderPurchase(el, params) {
   }
 
   async function startCam() {
+    if (isDesktop()) return;
     scanBox.hidden = false;
     scanner = await startInlineScanner({ box: scanBox, onCode, onStatus: (m) => { camStatus.textContent = m; } });
     if (!scanner) scanBox.hidden = true;
@@ -245,8 +269,9 @@ export async function renderPurchase(el, params) {
   if (params.supplier) { const s = await app.inventory.supplier(params.supplier); if (s) draft.supplier = { id: s.id, name: s.name }; }
   products = await app.products.list();
   paint();
-  if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();
+  const ready = takeWaiting(); // فاتورة قُرئت في «اسأل دفترة»
+  if (ready || params.photo) readFromPhoto(ready); else if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();
   const offKeys = listenKeyScanner(onCode);
   const offShortcuts = pageShortcuts([{ key: 'F10', label: 'احفظ الشراء', run: () => { if (!saveBtn.disabled) finish(); } }]);
-  return () => { offKeys(); offShortcuts(); if (scanner) scanner.stop(); };
+  return () => { alive = false; offKeys(); offShortcuts(); if (scanner) scanner.stop(); };
 }

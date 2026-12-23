@@ -49,6 +49,7 @@ export function renderTools(el) {
     app.staff && !app.user?.owner ? null : h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الانتقال من برنامج آخر'), h('div', { class: 'list' },
       row({ icon: 'swap', title: 'النقل من الأصيل الذهبي', sub: 'أصنافك وزبائنك ومورّدوك بأرصدتهم، من ملف Excel يصدّره الأصيل', onclick: go('/tools/migrate') }))),
     h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الأصناف'), h('div', { class: 'list' },
+      row({ icon: 'sparkles', title: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، سوبرماركت، عطارة، قرطاسية… اختر ما تبيعه', onclick: go('/products/starter') }),
       row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ارفع ملف أصنافك (‎.xlsx أو ‎.xls أو CSV) فتدخل كلها مرة واحدة', onclick: go('/tools/import') }),
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),
       app.feature('labels') ? row({ icon: 'scan', title: 'ملصقات الباركود', sub: 'ورقة A4 للطباعة للأصناف بلا باركود', onclick: go('/tools/labels') }) : null,

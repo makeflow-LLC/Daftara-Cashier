@@ -241,6 +241,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
   }));
   // الباقي يُخصم من النقد: المحفوظ هو ما دخل الدرج فعلًا
   let changeLeft = pay.change;
+  const notices = []; // إشعار التحويل المعروض مع الدفعة (domain/transfers.js): يُحفظ في سجل العمليات لا في الدفعة
   const paymentRows = payments.map((p) => {
     let amount = p.amount;
     if (p.kind === 'cash' && changeLeft > 0) {
@@ -248,8 +249,10 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
       amount -= take;
       changeLeft -= take;
     }
+    const id = env.newId();
+    if (p.notice && p.kind === 'transfer') notices.push({ id, notice: p.notice });
     return {
-      id: env.newId(), invoice_id: invoiceId, customer_id: p.kind === 'credit' ? customerId : null,
+      id, invoice_id: invoiceId, customer_id: p.kind === 'credit' ? customerId : null,
       cash_session_id: p.kind === 'cash' && !at ? env.cashSessionId ?? null : null,
       direction: 'in', method_id: p.method_id ?? null, method_kind: p.kind, amount,
       fee: p.kind === 'transfer' ? percentOf(p.amount, p.fee_bp || 0) : 0,
@@ -266,7 +269,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     id: env.newId(), customer_id: customerId, type: 'sale_credit', amount: pay.credit, invoice_id: invoiceId,
     note: invoice.number, created_at: invoice.created_at,
   }] : [];
-  return { invoice, lines: invoiceLines, payments: paymentRows, movements, customerEntries, change: pay.change, profit: totals.profit };
+  return { invoice, lines: invoiceLines, payments: paymentRows, notices, movements, customerEntries, change: pay.change, profit: totals.profit };
 }
 
 // ---------- المرتجع ----------

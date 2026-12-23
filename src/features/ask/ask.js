@@ -14,6 +14,11 @@ import { AI_FREE_PER_DAY } from '../../domain/license.js';
 import { draftCard, confirmDraft, draftError } from './drafts.js';
 import { canListen, listen as hear, stopListening, liveListening } from '../../core/voice.js';
 import { toast } from '../../ui/overlay.js';
+import { formatMoney } from '../../domain/currency.js';
+import { readNotice } from '../../domain/reading.js';
+import { openPhotoReader } from './reader.js';
+import { sendToPurchase } from '../inventory/read-invoice.js';
+import { sendToMatch } from '../transfers/match.js';
 
 let voiceNext = false; // فُتحت الشاشة من زر «تكلّم» في الرئيسية: نبدأ الاستماع فورًا
 /** يفتح «اسأل دفترة» ويبدأ الاستماع. */
@@ -83,6 +88,7 @@ export function renderAsk(el) {
   const q = h('textarea', { class: 'input ask-input', rows: 1, placeholder: 'اكتب سؤالك…', enterkeyhint: 'send' });
   const send = h('button', { class: 'btn btn-primary ask-send', type: 'button', 'aria-label': 'اسأل', onclick: () => submit() }, icon('send', 22));
   const mic = h('button', { class: 'btn btn-outline ask-mic', type: 'button', 'aria-label': 'اسأل بالصوت', hidden: true, onclick: () => (listening ? stopListening() : listen()) }, icon('mic', 24));
+  const photoBtn = h('button', { class: 'btn btn-outline ask-photo', type: 'button', 'aria-label': 'أرِه صورة: فاتورة أو إشعار تحويل', title: 'صورة فاتورة أو إشعار', onclick: () => openPhoto() }, icon('camera', 24));
   const heard = h('div', { class: 'ask-heard', hidden: true, 'aria-live': 'polite' });
   const hint = h('p', { class: 'ask-hint muted small' });
   let speakOn = false;
@@ -139,7 +145,7 @@ export function renderAsk(el) {
     log,
     voiceBox,
     hint),
-  h('div', { class: 'ask-bar' }, heard, q, mic, send));
+  h('div', { class: 'ask-bar' }, heard, photoBtn, q, mic, send));
 
   const paint = () => {
     paintExamples();
@@ -219,6 +225,31 @@ export function renderAsk(el) {
     saveHistory();
     paintQuota();
     if (speakOn) speak(item.a.text);
+  }
+
+  /** صورة: المساعد يعرف وحده هل هي فاتورة تاجر أم إشعار تحويل أم كشف حساب، ويفتح شاشتها جاهزة للمراجعة. */
+  function openPhoto() {
+    if (busy || listening) return;
+    openPhotoReader({ want: 'auto', title: 'أرِ المساعد صورة', hint: 'فاتورة من تاجر، إشعار تحويل بنكي أو محفظة، أو كشف حساب — ورقًا أو من شاشة جوال.', onRead: async (r) => {
+      const say = (a) => { history = [...history, { q: '📷 صورة', a }].slice(-20); paint(); saveHistory(); paintQuota(); };
+      const { reading } = r;
+      if (reading.kind === 'invoice') {
+        if (!app.can('purchases')) { say({ text: 'هذه فاتورة شراء، وإدخالها ليس من صلاحياتك.' }); return; }
+        say({ text: 'قرأت فاتورة الشراء وفتحتها لك للمراجعة.', links: [{ label: 'شراء بضاعة', route: '/inventory/purchase' }] });
+        sendToPurchase(r);
+      } else if (reading.kind === 'statement') {
+        if (!app.can('cash')) { say({ text: 'هذا كشف حساب، ومطابقته ليست من صلاحياتك.' }); return; }
+        say({ text: 'قرأت كشف الحساب وفتحت مطابقته مع تحويلاتك.', links: [{ label: 'التحويلات', route: '/transfers' }] });
+        sendToMatch(reading);
+      } else if (reading.kind === 'notice') {
+        const n = readNotice(reading.notice, { base: app.shop?.base_currency || 'ILS', hash: r.images[0]?.hash });
+        if (!n) { say({ text: `هذا إشعار تحويل لكن لم أقرأ رقمه ولا مبلغه. ${reading.problem || 'صوّره أقرب.'}`, unknown: true }); return; }
+        const c = await app.transfers.check(n);
+        const mark = { stop: '⛔', warn: '⚠️', ok: 'ℹ️' };
+        const facts = [n.amount ? `المبلغ **${formatMoney(n.amount, n.currency)}**` : null, n.ref ? `الرقم المرجعي ${n.ref}` : null, n.sender ? `المرسل ${n.sender}` : null, n.day ? `بتاريخ ${n.day.split('-').reverse().join('/')}${n.time ? ` ${n.time}` : ''}` : null, n.to ? `إلى ${n.to}` : null].filter(Boolean);
+        say({ text: [`إشعار تحويل: ${c.level === 'stop' ? '**لا تقبله قبل أن تتأكد**' : 'لم يُستعمل من قبل في المحل'}`, ...facts.map((f) => `- ${f}`), ...c.flags.map((f) => `- ${mark[f.level]} ${f.text}`), 'تأكد من وصول المبلغ في حسابك: الصورة قد تُزوَّر.'].join('\n'), links: app.can('cash') ? [{ label: 'التحويلات', route: '/transfers' }] : [] });
+      } else say({ text: `لم أجد في الصورة فاتورة ولا إشعار تحويل. ${reading.problem || 'صوّرها كاملة وواضحة.'}`, unknown: true });
+    } });
   }
 
   let listening = false;

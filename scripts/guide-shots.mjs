@@ -44,6 +44,61 @@ const posDesk = async () => {
   await devices.save('scale', { on: true, path: 'COM3', baud: 9600 });
   await devices.save('labels', { target: { kind: 'win', name: 'XP-365B' }, size: '40x30' });
 };
+// صنف جاهز بلا سعر: أول بيع يسأل عن سعره
+const starterOne = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.sales.saveCurrent({ lines: [], discount: null });
+  await app.products.addStarter([{ key: 'موز', name: 'موز', unit: 'kg', category: 'فواكه', quick: true }]);
+};
+// تحويلات بإشعاراتها، منها إشعار استُعمل مرتين، وواحد وصل
+const transfersOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  if ((await app.transfers.list()).rows.some((r) => r.notice)) return;
+  const { makeCustomLine } = await import('/src/domain/cart.js');
+  const m = (await app.sales.paymentMethods()).filter((x) => x.kind === 'transfer');
+  const day = new Date().toISOString().slice(0, 10);
+  const sell = (amount, method, ref, sender) => app.sales.checkout({ lines: [makeCustomLine({ name: 'بضاعة', amount, key: ref + amount })], payments: [{ kind: 'transfer', method_id: method.id, amount, notice: { ref, sender, amount, day } }] });
+  await sell(15000, m[0], '100234567', 'سامي عبد الله'); await sell(8500, m[1], '900417733', 'هدى يوسف'); await sell(4200, m[0], '100234591', 'محمود النجار');
+  const rows = (await app.transfers.list()).rows;
+  await app.transfers.mark([{ id: rows[2].id, state: 'arrived' }]);
+};
+const noticeDup = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  const p = (await app.products.list()).find((x) => x.name.startsWith('تونة'));
+  await app.sales.saveCurrent({ lines: [makeLine(p, { qty: 7000, avgCost: p.cost_price })], discount: null });
+};
+const statementRead = async () => {
+  const { sendToMatch } = await import('/src/features/transfers/match.js');
+  const day = new Date().toISOString().slice(0, 10);
+  setTimeout(() => sendToMatch({ statement: { currency: 'ILS', lines: [
+    { date: day, text: 'حوالة واردة سامي عبد الله', ref: '100234567', in: 150, out: null }, { date: day, text: 'حوالة واردة محمود النجار', ref: '100234591', in: 42, out: null }, { date: day, text: 'إيداع نقدي', ref: '100234702', in: 300, out: null },
+  ] } }), 700);
+};
+const invoiceRead = async () => {
+  const { sendToPurchase } = await import('/src/features/inventory/read-invoice.js');
+  const l = (name, qty, unit, price) => ({ name, qty, unit, price, total: qty * price });
+  setTimeout(() => sendToPurchase({ files: [], images: [], reading: { kind: 'invoice', problem: null, invoice: { supplier: 'مؤسسة النور للتوزيع', number: '4471', date: null, currency: 'ILS', discount: null, tax: null, total: 246, lines: [
+    l('تونة 160 غم', 24, 'حبة', 5.5), l('شاي أسود 100 كيس', 6, 'علبة', 9.5), l('سكر أبيض 1 كيلو', 12, 'حبة', 4.75)] } } }), 700);
+};
+// موظفان لكل منهما صندوقه، وتعديلات بأسمائهم (آخر اللقطات: يبقى نظام الموظفين مفعّلًا بعدها)
+const teamOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeCustomLine } = await import('/src/domain/cart.js');
+  if (app.staff) return;
+  if (await app.cash.openSession()) await app.cash.close((await app.cash.summary()).expectedCash);
+  const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+  const m = (id, name) => ({ id, name, role: 'cashier', perms: ['sell'], pv: 2, pin: { salt: 'x', hash: 'x' }, active: true });
+  await app.updateShopSettings({ staff: { enabled: true, owner: { name: 'أبو محمد', pin: { salt: 'x', hash: 'x' } }, members: [m(a, 'سامي'), m(b, 'رامي')] }, cashierDrawers: true });
+  const cash = (await app.sales.paymentMethods()).find((x) => x.kind === 'cash');
+  const sell = (amount) => app.sales.checkout({ lines: [makeCustomLine({ name: 'بضاعة', amount, key: `t${amount}` })], payments: [{ kind: 'cash', method_id: cash.id, amount }] });
+  await app.setUser(a); await app.cash.open(10000); await sell(18500); await sell(7250);
+  await app.setUser(b); await app.cash.open(10000); const r = await sell(9400); await sell(12600); await app.sales.voidInvoice(r.invoice.id); await app.cash.close(22100);
+  const p = (await app.products.list())[0]; await app.products.save({ ...p, sell_price: p.sell_price + 100 });
+  await app.setUser(a);
+  const c = (await app.db.customers.toArray())[0]; await app.store.patch('customers', c.id, { credit_limit: 50000 });
+  await app.setUser('owner');
+};
 const proTools = async () => { const { app } = await import('/src/core/app.js'); await app.meta.set('acc:advanced', true); };
 const taxOn = async () => { const { app } = await import('/src/core/app.js'); await app.updateShopSettings({ tax: { enabled: true, rate: 1600, inclusive: true, number: '562481357' } }); };
 const directOn = async () => {
@@ -104,14 +159,18 @@ const SHOTS = [
   { name: 'sale-receipt', path: '/sale', before: cart, steps: [{ click: '.paybar .btn-primary' }, { click: '.sheet .pay-method' }] },
   { name: 'returns', path: '/sale/returns' }, { name: 'invoices', path: '/invoices' }, { name: 'wallets', path: '/settings/wallets' },
   { name: 'offers', path: '/offers' }, { name: 'products', path: '/products' }, { name: 'product-form', path: '/products/edit?id={product}' },
-  { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' }, { name: 'migrate', path: '/tools/migrate' },
+  { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' },
+  { name: 'starter', path: '/products/starter', steps: [{ text: 'محل خضار وفواكه' }, { scroll: '.st-group' }] }, { name: 'starter-price', path: '/sale', before: starterOne, steps: [{ text: 'موز' }] },
+  { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
   { name: 'customers', path: '/customers' }, { name: 'customers-import', path: '/customers/import' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },
   { name: 'transfer', path: '/inventory/transfer?from={warehouse}' },
-  { name: 'cash', path: '/cash' }, { name: 'expenses', path: '/expenses' }, { name: 'payroll', path: '/payroll' },
+  { name: 'cash', path: '/cash' }, { name: 'transfers', path: '/transfers', before: transfersOn },
+  { name: 'match', path: '/more', before: statementRead, wait: 2200 }, { name: 'read-invoice', path: '/more', before: invoiceRead, wait: 2500 },
+  { name: 'notice', path: '/sale', before: noticeDup, steps: [{ click: '.paybar .btn-primary' }, { click: '.notice-bar .link-btn' }, { click: '.notice-sheet .input-xl' }, { type: '100234567', wait: 900 }] }, { name: 'expenses', path: '/expenses' }, { name: 'payroll', path: '/payroll' },
   { name: 'reports', path: '/reports' }, { name: 'daily', path: '/reports/daily', wait: 1500 },
   { name: 'staff', path: '/settings/staff' }, { name: 'chat', path: '/chat' }, { name: 'subscribe', path: '/subscribe', before: payOn },
   { name: 'settings', path: '/settings' }, { name: 'shop', path: '/settings/shop' }, { name: 'features', path: '/settings/features' },
@@ -133,6 +192,8 @@ const SHOTS = [
   { name: 'order', path: '/orders', before: ordersOn, steps: [{ text: 'أم علي' }] },
   { name: 'closing-new', path: '/accounting/closing', before: closingData, steps: [{ text: 'أقفل سنة مالية' }] },
   { name: 'closing', path: '/accounting/closing', before: closingOn },
+  // نظام الموظفين يبقى مفعّلًا بعد هاتين
+  { name: 'drawers', path: '/cash', before: teamOn }, { name: 'trail', path: '/trail', before: teamOn },
   // أجهزة الكاشير: آخر الصور، لأن posDesk يحوّل الصفحة إلى برنامج ويندوز بأجهزة وهمية
   { name: 'devices', path: '/settings/devices', before: posDesk }, { name: 'printer', path: '/settings/printer', before: posDesk },
   { name: 'scanner', path: '/settings/scanner', before: posDesk, steps: [{ type: '6291003000010' }, { press: 'Enter' }] },
@@ -189,6 +250,7 @@ try {
     for (const step of s.steps || []) {
       if (step.click) await page.locator(step.click).first().click();
       if (step.text) await page.getByText(step.text, { exact: !!step.exact }).first().click();
+      if (step.scroll) await page.locator(step.scroll).first().evaluate((n) => n.scrollIntoView({ block: 'start' }));
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
       await idle(step.wait || 450);

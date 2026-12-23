@@ -7,7 +7,7 @@ import { app } from '../../core/app.js';
 import { createTools } from './tools.js';
 
 export const AI_KEY = 'ask:ai'; // meta: false = المستخدم أوقف المساعد الذكي
-let status = null; // { on, at }
+let status = null; // { on, read, at }
 
 /** هل الوسيط يعمل؟ (يُسأل مرة كل 10 دقائق) */
 export async function aiAvailable({ force = false } = {}) {
@@ -18,7 +18,7 @@ export async function aiAvailable({ force = false } = {}) {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
     const r = await fetch(AI_URL, { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t);
     const j = await r.json();
-    status = { on: !!(j && j.ok && j.on), at: Date.now() };
+    status = { on: !!(j && j.ok && j.on), read: !!(j && j.read), at: Date.now() };
   } catch { status = { on: false, at: Date.now() }; }
   return status.on;
 }
@@ -41,20 +41,23 @@ async function saveQuota(j) {
   if (j && j.limit !== undefined) await app.meta.set(QUOTA_KEY, { day: today(), limit: j.limit, left: j.left, ai: !!j.ai });
 }
 
-async function call(tier, input, context, q) {
+const newId = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+
+/** طلب للوسيط: هوية الجهاز وكود الاشتراك وجلسة المحل تُضاف هنا لكل طلب (سؤال أو قراءة صورة). */
+async function post(body, ms = 90000) {
   const code = app.license?.aiCode || '';
   // المساعد فُعّل للمحل من لوحة الإدارة ولم يصل كوده لهذا الجهاز بعد: الوسيط يتحقق من الخادم بجلسة المزامنة
   let shop = '', token = '';
   if (!app.license?.aiUntil && app.api && app.ctx?.shopId) {
     try { token = (await app.api.auth.getSession())?.access_token || ''; shop = token ? app.ctx.shopId : ''; } catch { token = ''; }
   }
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
   try {
     const res = await fetch(AI_URL, {
       method: 'POST', signal: ctl.signal,
       // text/plain: بلا طلب OPTIONS مسبق، كما في وسيط الدفع
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ v: TOOLS_VERSION, tier, input, context, q, device: app.license?.device || '', code, ...(token ? { shop, token } : {}) }),
+      body: JSON.stringify({ ...body, device: app.license?.device || '', code, ...(token ? { shop, token } : {}) }),
     });
     const j = await res.json().catch(() => null);
     await saveQuota(j && (j.quota || j));
@@ -62,9 +65,22 @@ async function call(tier, input, context, q) {
     if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || 'network', shop: j?.shop || '' });
     return j;
   } catch (e) {
-    if (e.code) throw e;
+    if (e.code && typeof e.code === 'string') throw e;
     throw Object.assign(new Error('network'), { code: 'network' });
   } finally { clearTimeout(t); }
+}
+const call = (tier, input, context, q) => post({ v: TOOLS_VERSION, tier, input, context, q });
+
+/** هل قراءة الصور متاحة الآن؟ 'on' | 'off' (أوقف المستخدم المساعد) | 'offline'. */
+export async function readState() {
+  if ((await app.meta.get(AI_KEY)) === false) return 'off';
+  return (await aiAvailable()) && status?.read ? 'on' : 'offline';
+}
+/** يرسل صورًا (data:) للقراءة ويرجع ما فيها خامًا (domain/reading.js ينظّفه). want: invoice | notice | statement | auto. */
+export async function readImages(images, want = 'auto') {
+  // task أولًا: الوسيط يعرف منها أن الطلب صورة قبل أن يفكّه كله
+  const r = await post({ task: 'read', want, tier: 'smart', images, v: TOOLS_VERSION, q: newId() }, 130000);
+  return textOf(r.output || []);
 }
 
 const ERRORS = {
@@ -92,7 +108,7 @@ export async function ask(question, { past = [], now = new Date(), onStage = () 
   ];
 
   // رقم السؤال: الوسيط يعدّ الأسئلة لا النداءات، والتحويل للنموذج الأقوى يبقى السؤال نفسه
-  const qid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  const qid = newId();
   async function run(tier) {
     const ctx = { now, drafts: [], links: [] };
     const tools = createTools(ctx);

@@ -5,6 +5,7 @@ import { priorReturns } from '../../domain/tax.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
 import { doubleEdits, invoiceArrived } from '../../domain/invoice.js';
+import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 /** هل يُكمل هذا المرتجع كل ما بقي من الفاتورة؟ */
 export function completesReturn(rows, picks) {
@@ -12,8 +13,8 @@ export function completesReturn(rows, picks) {
   return rows.every((r) => (q.get(r.line.id) || 0) === r.returnable);
 }
 
-/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. */
-export function createSaleRepo({ db, store, getContext, clock, loyalty = null }) {
+/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. transfers: إشعارات التحويل، مثلها. */
+export function createSaleRepo({ db, store, getContext, clock, loyalty = null, transfers = null }) {
   async function nextSeq(type) {
     const key = `seq:${type}`;
     const seq = ((await db.meta.get(key))?.value || 0) + 1;
@@ -22,10 +23,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
   }
 
   async function openSessionId() {
-    const ctx = getContext();
-    const s = (await db.cash_sessions.orderBy('opened_at').reverse().limit(10).toArray())
-      .find((x) => !x.deleted && !x.closed_at && (!x.device_id || x.device_id === ctx.deviceId));
-    return s ? s.id : null;
+    return sessionIdFor(db, getContext(), { sameDevice: true });
   }
 
   async function writeAll(w, r) {
@@ -54,7 +52,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
   }
   /** سطر «أُدخلت بتاريخ قديم» في سجل العمليات لهذه الفاتورة، أو null. */
   async function backdatedLog(invoiceId) {
-    return (await db.audit_log.toArray()).find((a) => a.action === 'invoice_backdated' && a.entity === 'invoice' && a.entity_id === invoiceId) || null;
+    return (await db.audit_log.where('entity_id').equals(invoiceId).toArray()).find((a) => a.action === 'invoice_backdated' && a.entity === 'invoice') || null;
   }
   async function returnsOf(invoiceId) {
     return (await db.invoices.where('type').equals('sale_return').toArray()).filter((r) => r.original_invoice_id === invoiceId && !r.deleted && r.status !== 'void');
@@ -114,6 +112,10 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
           replaces: old ? old.invoice : null, at,
         });
         await writeAll(w, r);
+        if (transfers) {
+          for (const n of r.notices) await transfers.write(w, n.id, n.notice);
+          if (old) await transfers.carry(w, old.payments, r.payments, new Set(r.notices.map((n) => n.id)));
+        }
         // تسليم طلبية من دفتر الطلبيات: تُغلق على هذه الفاتورة في المعاملة نفسها (فشلها يلغي البيع)
         if (sale.inTx) await sale.inTx(w, r);
         // نقاط الولاء: صرف sale.points (إن طُلب) وكسب هذه الفاتورة — نقاط لا تكفي تلغي البيع كله
@@ -170,7 +172,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null })
     },
     /** من ألغى الفاتورة أو عدّلها ومتى (من سجل العمليات): { action, user_id, created_at } أو null. */
     async voidInfo(invoiceId) {
-      const rows = (await db.audit_log.toArray()).filter((a) => a.entity === 'invoice' && a.entity_id === invoiceId && a.action !== 'invoice_backdated');
+      const rows = (await db.audit_log.where('entity_id').equals(invoiceId).toArray()).filter((a) => a.entity === 'invoice' && a.action !== 'invoice_backdated');
       return rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] || null;
     },
 

@@ -341,13 +341,14 @@ export function extraTools(env) {
     async draft_cash({ action, amount }) {
       if (!can('cash')) return NO;
       const a = minor(amount); if (a === null) return { error: action === 'open' ? 'كم في الدرج الآن؟' : 'كم عددت في الدرج؟' };
-      const s = await app.cash.summary();
+      const s = await app.cash.summary(); // «صندوق لكل موظف»: صندوق من يسأل وحده
+      const name = app.ctx.drawer ? 'صندوقك' : 'الصندوق';
       if (action === 'open') {
-        if (s.session) return { error: 'الصندوق مفتوح من قبل' };
-        return draft({ kind: 'cash_open', key: 'cash', title: `فتح الصندوق بـ ${fm(a)}`, warnings: [], facts: [], data: { amount: a } });
+        if (s.session) return { error: `${name} مفتوح من قبل` };
+        return draft({ kind: 'cash_open', key: 'cash', title: `فتح ${name} بـ ${fm(a)}`, warnings: [], facts: [], data: { amount: a } });
       }
       const diff = a - s.expectedCash;
-      return draft({ kind: 'cash_close', key: 'cash', title: `إغلاق الصندوق: عددت ${fm(a)}`, warnings: diff ? [diff > 0 ? `زيادة ${fm(diff)} عن المتوقع` : `عجز ${fm(-diff)} عن المتوقع`] : [], facts: [['المتوقع في الدرج', fm(s.expectedCash)], ['المعدود', fm(a)], ['النتيجة', diff === 0 ? 'مطابق ✓' : diff > 0 ? `زيادة ${fm(diff)}` : `عجز ${fm(-diff)}`]], data: { counted: a } });
+      return draft({ kind: 'cash_close', key: 'cash', title: `إغلاق ${name}: عددت ${fm(a)}`, warnings: diff ? [diff > 0 ? `زيادة ${fm(diff)} عن المتوقع` : `عجز ${fm(-diff)} عن المتوقع`] : [], facts: [['المتوقع في الدرج', fm(s.expectedCash)], ['المعدود', fm(a)], ['النتيجة', diff === 0 ? 'مطابق ✓' : diff > 0 ? `زيادة ${fm(diff)}` : `عجز ${fm(-diff)}`]], data: { counted: a } });
     },
     async draft_whatsapp({ customer, kind, text }) {
       if (!seesCustomer()) return NO;
