@@ -74,15 +74,17 @@ export function secretMoney(minor, code = app.shop?.base_currency || 'ILS') {
  * أزرار أعلى قائمة فيها بيانات: عملان ظاهران، والباقي (نقل، استيراد، تقارير…) في «المزيد» حتى تبدأ القائمة عاليًا.
  * items: [{ label, icon, onclick, sub }] (null يُترك). الأول هو الأساسي. القائمة الفارغة تعرضها كلها (all). lead: كم زرًا يبقى ظاهرًا.
  */
-export function actionRow(items, { title = 'المزيد', all = false, lead = 2 } = {}) {
+export function actionRow(items, { title = 'المزيد', all = false, lead = 3 } = {}) {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const btn = (x, i) => button(x.label, { kind: i ? 'outline' : 'primary', icon: x.icon, onclick: x.onclick });
   if (all) return h('div', { class: 'product-actions' }, ...list.map(btn));
   const rest = list.slice(lead);
-  return h('div', { class: 'act-row' }, ...list.slice(0, lead).map(btn),
-    rest.length ? h('button', { class: 'btn btn-outline act-more', type: 'button', 'aria-label': `${title}: ${rest.map((x) => x.label).join('، ')}`, title, onclick: () => openSheet((close) => h('div', { class: 'list' },
-      ...rest.map((x) => row({ icon: x.icon, title: x.label, sub: x.sub || null, onclick: () => { close(); x.onclick(); } }))), { title }) }, icon('dots', 22)) : null);
+  // نفس شكل اختصارات الرئيسية: أيقونة لامعة واسم، بأعمدة متساوية
+  const tile = (x) => h('button', { class: `quick-btn q-${x.tone || 'green'}`, type: 'button', onclick: x.onclick }, icon(x.icon, 26), h('span', null, x.label));
+  return h('div', { class: `quick quick-pins act-tiles n${Math.min(list.length, lead + 1)}` }, ...list.slice(0, lead).map(tile),
+    rest.length ? h('button', { class: 'quick-btn q-gray', type: 'button', 'aria-label': `${title}: ${rest.map((x) => x.label).join('، ')}`, title, onclick: () => openSheet((close) => h('div', { class: 'list' },
+      ...rest.map((x) => row({ icon: x.icon, title: x.label, sub: x.sub || null, onclick: () => { close(); x.onclick(); } }))), { title }) }, icon('dots', 26), h('span', null, 'المزيد')) : null);
 }
 
 export function emptyState(ic, title, text = '', action = null) {

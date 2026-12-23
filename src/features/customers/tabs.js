@@ -1,5 +1,6 @@
 // مفتاح «الديون» أعلى القائمتين: لك عند الزبائن / عليك للتجار. كل جهة بمجموعها، فيرى صاحب المحل
 // الصورة كلها من نظرة، وينتقل بضغطة. (قسم التجار كان مدفونًا في «المزيد» فلا يجده أحد.)
+import { icon } from '../../ui/icons.js';
 import { h, fill } from '../../ui/dom.js';
 import { money, secretMoney } from '../../ui/components.js';
 import { app } from '../../core/app.js';
@@ -12,7 +13,7 @@ export function debtTabs(active) {
   const tab = (id, title, sub, path) => h('button', {
     class: `debt-tab debt-tab-${id} ${active === id ? 'on' : ''}`, type: 'button', 'aria-pressed': active === id ? 'true' : 'false',
     onclick: () => { if (active !== id) navigate(path, { replace: true }); },
-  }, h('span', { class: 'debt-tab-title' }, title), h('span', { class: 'debt-tab-sub' }, sub), amounts[id]);
+  }, h('span', { class: 'debt-tab-ic' }, icon(id === 'customers' ? 'users' : 'truck', 24)), h('span', { class: 'debt-tab-title' }, title), h('span', { class: 'debt-tab-sub' }, sub), amounts[id]);
   const el = h('div', { class: 'debt-tabs', role: 'group', 'aria-label': 'الديون' },
     tab('customers', 'الزبائن', 'لك عندهم', '/customers'),
     tab('suppliers', 'التجار', 'عليك لهم', '/suppliers'));

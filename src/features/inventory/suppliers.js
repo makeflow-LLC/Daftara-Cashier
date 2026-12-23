@@ -137,8 +137,8 @@ export function renderSuppliers(el) {
         h('div', { class: 'search-row' }, icon('search', 20), search),
         actionRow([
           { label: 'تاجر جديد', icon: 'plus', onclick: add },
-          { label: 'صوّر فاتورة', icon: 'camera', onclick: () => shootInvoice() },
-          { label: 'شراء بفاتورة', sub: 'تدخل الأصناف مخزونك', icon: 'truck', onclick: () => navigate('/inventory/purchase') },
+          { label: 'صوّر فاتورة', tone: 'violet', icon: 'camera', onclick: () => shootInvoice() },
+          { label: 'شراء بفاتورة', tone: 'blue', sub: 'تدخل الأصناف مخزونك', icon: 'truck', onclick: () => navigate('/inventory/purchase') },
           app.feature('accounting') && app.can('cash') ? { label: 'الشيكات', sub: 'ما كتبته للتجار ومواعيده', icon: 'cheque', onclick: () => navigate('/accounting/cheques') } : null,
         ], { title: 'المزيد للتجار' }));
     }
@@ -159,7 +159,7 @@ export function renderSuppliers(el) {
       }));
       return;
     }
-    fill(body, items.length ? h('div', { class: 'list' }, ...items.slice(0, 200).map((s) => {
+    fill(body, items.length ? h('div', { class: 'list soft-list' }, ...items.slice(0, 200).map((s) => {
       const days = daysSince(s.oldestUnpaidAt);
       const badge = s.balance > 0 ? dueBadge(s.id) : null;
       // الموعد أهم من عمر الدين: إن حُدّد يظهر مكانه
