@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -259,6 +259,7 @@ create table if not exists public.cashier_invoices (
   tax bigint not null default 0,                  -- ضريبة القيمة المضافة ضمن total (0011)
   note text, attachment_path text,
   contact_phone text, contact_address text,       -- جوال الزبون وعنوانه على فاتورة التوصيل (0013)
+  notes jsonb,                                    -- ملاحظات الفاتورة وأصنافها (0025)
   created_by uuid,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   deleted boolean not null default false, server_seq bigint, server_at timestamptz
@@ -2517,5 +2518,11 @@ revoke all on function public.cashier_phone_send(uuid), public.cashier_phone_con
 grant execute on function public.cashier_phone_send(uuid), public.cashier_phone_confirm(uuid, text), public.cashier_reset_send(text),
   public.cashier_reset_confirm(text, text, text), public.cashier_admin_sms(), public.cashier_admin_sms_set(text, text, boolean, integer),
   public.cashier_admin_sms_test(text) to authenticated;
+
+-- ===== 0025_invoice_notes.sql =====
+-- ملاحظات فاتورة البيع: {"memo": "ملاحظة على الفاتورة كلها", "lines": {"0": "ملاحظة على السطر الأول"}}، أو null بلا ملاحظات.
+-- ملاحظات الأصناف على الفاتورة لا على سطورها: السطور إضافة فقط لا يُعاد رفعها، والفاتورة تُرفع من جديد وحدها بعد تحديث الخادم.
+-- آمن لإعادة التشغيل.
+alter table public.cashier_invoices add column if not exists notes jsonb;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

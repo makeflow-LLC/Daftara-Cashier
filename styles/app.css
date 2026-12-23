@@ -378,6 +378,9 @@ html.scanning-inline .sale{background:transparent}
 .cl-main{flex:1;min-width:0;display:flex;flex-direction:column;text-align:right;padding:6px 0}
 .cl-main .row-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cl-disc{color:var(--danger-700)}
+.cl-note{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--brand-700);overflow-wrap:anywhere}
+.memo-chip{max-width:calc(100% - 2 * var(--space-4))}
+.memo-text{background:none;border:0;padding:6px 0;font:inherit;color:inherit;text-align:start;min-width:0;overflow-wrap:anywhere;cursor:pointer}
 .cl-total{flex:none;font-weight:700;min-width:64px;text-align:left}
 .stepper{flex:none;display:flex;align-items:center;gap:2px;background:var(--neutral-200);border-radius:var(--radius-pill);padding:2px}
 .stepper button{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--brand-700)}
@@ -448,6 +451,8 @@ html.scanning-inline .sale{background:transparent}
 .rc-lines{border-top:1px dashed #bab6b6;border-bottom:1px dashed #bab6b6;padding:var(--space-1) 0}
 .rc-line{padding:5px 0}
 .rc-name{font-weight:600}
+.rc-note{font-size:13px;overflow-wrap:anywhere}
+.rc-memo{margin-top:var(--space-2);padding-top:var(--space-2);border-top:1px dashed #bab6b6;font-size:14px;overflow-wrap:anywhere}
 .rc-calc{display:flex;justify-content:space-between;color:#605d5d;font-size:14px}
 .rc-calc > .num:last-child{color:#201e1d;font-weight:700}
 .rc-totals{padding-top:var(--space-2)}

@@ -66,7 +66,7 @@ export function saveQuoteSheet(cart, totals) {
     const editing = cart.quote && cart.quote.id;
     const name = input({ value: cart.customer ? cart.customer.name : cart.name || '', maxlength: 60, placeholder: 'اسم الزبون أو الشركة', autocomplete: 'off', disabled: !!cart.customer });
     const phone = input({ type: 'tel', dir: 'ltr', inputmode: 'tel', value: cart.customer ? cart.customer.phone || '' : cart.contact?.phone || '', maxlength: 20, placeholder: '059…', autocomplete: 'off' });
-    const note = input({ maxlength: 200, placeholder: 'مثال: السعر يشمل التركيب، التوصيل على حسابكم (اختياري)', autocomplete: 'off' });
+    const note = input({ value: cart.memo || '', maxlength: 200, placeholder: 'مثال: السعر يشمل التركيب، التوصيل على حسابكم (اختياري)', autocomplete: 'off' });
     let days = DEFAULT_VALID_DAYS;
     const daysEl = h('div', { class: 'chips pay-quick' });
     const paintDays = () => fill(daysEl, ...VALID_DAYS.map((d) => h('button', { class: `chip ${days === d ? 'on' : ''}`, type: 'button', onclick: () => { days = d; paintDays(); } },
@@ -76,7 +76,7 @@ export function saveQuoteSheet(cart, totals) {
     const paintUntil = () => fill(until, 'العرض صالح حتى ', num(dayText(addDays(localDay(), days))), ' — بعدها تختار: بأسعار العرض أو بأسعار اليوم.');
     daysEl.addEventListener('click', paintUntil);
     paintUntil();
-    if (editing) app.quotes.get(cart.quote.id).then((q) => { existing = q; if (q && q.note) note.value = q.note; });
+    if (editing) app.quotes.get(cart.quote.id).then((q) => { existing = q; if (q && q.note && !cart.memo) note.value = q.note; });
     let busy = false;
     openSheet((close) => h('form', {
       class: 'order-form',

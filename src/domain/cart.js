@@ -94,7 +94,8 @@ export function lineCost(l) {
 
 /** يضيف سطرًا أو يزيد كمية سطر مطابق (نفس الصنف والعبوة والسعر). يرجع قائمة جديدة. */
 export function addLine(lines, line) {
-  const i = lines.findIndex((l) => l.key === line.key && l.unit_price === line.unit_price && !l.discount);
+  // سطر بملاحظة («بلا سكر») يبقى وحده: الحبة التالية بلا ملاحظة سطر آخر
+  const i = lines.findIndex((l) => l.key === line.key && l.unit_price === line.unit_price && !l.discount && !l.note);
   if (i < 0) return [...lines, line];
   const next = lines.slice();
   next[i] = { ...next[i], qty: next[i].qty + line.qty };
@@ -168,6 +169,24 @@ export function cleanContact(c) {
   return { phone, address };
 }
 
+// ---------- الملاحظات: على الفاتورة كلها، وعلى كل صنف فيها ----------
+export const MEMO_MAX = 200;
+export const LINE_NOTE_MAX = 100;
+const tidy = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max).trim() || null;
+export const cleanMemo = (v) => tidy(v, MEMO_MAX);
+export const cleanLineNote = (v) => tidy(v, LINE_NOTE_MAX);
+/** ما يُحفظ في invoices.notes: { memo?, lines?: { موضع السطر: ملاحظته } } أو null إن لا ملاحظات. */
+export function buildNotes(memo, lines) {
+  const m = cleanMemo(memo);
+  const by = {};
+  lines.forEach((l, i) => { const n = cleanLineNote(l.note); if (n) by[i] = n; });
+  const has = Object.keys(by).length > 0;
+  return m || has ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}) } : null;
+}
+export const invoiceMemo = (invoice) => cleanMemo(invoice?.notes?.memo);
+/** ملاحظة سطر محفوظ من فاتورته، أو null. */
+export const lineNote = (invoice, line) => cleanLineNote(invoice?.notes?.lines?.[line.position || 0]);
+
 // ---------- فاتورة قديمة (تُدخل الآن بتاريخها) ----------
 export const BACKDATE_MIN = '2000-01-01';
 
@@ -193,7 +212,7 @@ export function backdateAt(day, now = new Date()) {
  * env.at: فاتورة قديمة تُدخل الآن بتاريخها (backdateProblem) — كل سجلاتها بهذا التاريخ، فلا تدخل درج اليوم
  * ولا تقاريره، ولا حركات مخزون لها (البضاعة خرجت قبل جرد المحل في التطبيق).
  */
-export function buildSale({ lines, discount = null, payments, customerId = null, note = null, tax = null, contact = null }, env) {
+export function buildSale({ lines, discount = null, payments, customerId = null, note = null, memo = null, tax = null, contact = null }, env) {
   // env.replaces: فاتورة تُعدَّل — الجديدة تأخذ رقمها وتاريخها وتشير إليها (الأصلية تُلغى في المعاملة نفسها)
   const replaces = env.replaces || null;
   const at = env.at || null;
@@ -229,6 +248,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     note: cleanNote(note),
     contact_phone: cleanContact(contact).phone,
     contact_address: cleanContact(contact).address,
+    notes: buildNotes(memo, lines),
     device_id: env.deviceId ?? null,
     created_at: replaces ? replaces.created_at : stamp,
     // المعدَّلة تبقى باسم من باعها (تقرير «حسب الموظف»)؛ من عدّلها مكتوب في سجل العمليات
@@ -446,7 +466,9 @@ export function cartFromInvoice(invoice, lines) {
       key: `${l.product_id ? `${l.product_id}:${l.unit_id || ''}` : 'custom'}:edit${i}:custom`,
       product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit || 'piece',
       factor: l.unit_factor || QTY_SCALE, qty: l.qty, unit_price: l.unit_price, unit_cost: l.unit_cost || 0, cost_milli: l.cost_milli ?? null, discount: l.discount || 0,
+      ...(lineNote(invoice, l) ? { note: lineNote(invoice, l) } : {}),
     })),
     discount: invoice.discount > 0 ? { type: 'amount', value: invoice.discount } : null,
+    memo: invoiceMemo(invoice),
   };
 }

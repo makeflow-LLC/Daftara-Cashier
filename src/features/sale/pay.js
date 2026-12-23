@@ -7,7 +7,7 @@ import { icon } from '../../ui/icons.js';
 import { button, money, input, field } from '../../ui/components.js';
 import { openSheet, toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { paymentSummary, validatePayment, backdateAt } from '../../domain/cart.js';
+import { paymentSummary, validatePayment, backdateAt, MEMO_MAX } from '../../domain/cart.js';
 import { localDay } from '../../domain/offers.js';
 import { parseMoney, formatMoney, CURRENCIES, shopCurrencies, convertToBase, dueInCurrency, rateText } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
@@ -41,10 +41,13 @@ let lastDay = '';
  * يزحما البيع العادي، ويظهران لزبون عابر ولزبون له حساب (جواله من بطاقته يُكتب وحده). يصلان onConfirm في contact.
  */
 /**
+ * memo: ملاحظة على الفاتورة كلها (تُطبع أسفلها) — رابط صغير يفتح خانتها. تصل onConfirm في memo.
+ */
+/**
  * backdate: يُسمح بفاتورة قديمة (لمن يعدّل الفواتير، بيع جديد بلا تبديل). «تاريخ الفاتورة» يصل onConfirm في at
  * (ISO) أو null لفاتورة اليوم.
  */
-export function openPay({ total, customer, credit = 0, prior = null, order = false, name = '', contact = null, backdate = false, onConfirm, onClose = null }) {
+export function openPay({ total, customer, credit = 0, prior = null, order = false, name = '', contact = null, memo = '', backdate = false, onConfirm, onClose = null }) {
   if (prior) credit = prior.reduce((a, p) => a + p.amount, 0);
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
@@ -91,6 +94,9 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
   blurOnEnter(addressInput);
   phoneInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addressInput.focus(); } });
   let contactOpen = !!(contact && (contact.phone || contact.address));
+  const memoInput = input({ value: memo || '', maxlength: MEMO_MAX, placeholder: 'مثال: التسليم الخميس، الضمان سنة', autocomplete: 'off', enterkeyhint: 'done' });
+  blurOnEnter(memoInput);
+  let memoOpen = !!memo;
   const contactNow = () => (contactOpen ? { phone: phoneInput.value, address: addressInput.value } : null);
 
   const sheet = openSheet((close) => {
@@ -116,7 +122,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       busy = true;
       const change = paymentSummary(total, payments).change;
       try {
-        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), at: when.at });
+        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), memo: memoInput.value, at: when.at });
         close();
         // دُفع بعملة أخرى أكثر من المطلوب: الباقي بالعملة الأساسية واضحًا أمام البائع
         if (change > 0 && !when.at && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
@@ -184,6 +190,12 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         h('button', { class: 'link-btn', type: 'button', onclick: () => { contactOpen = false; repaint(); } }, 'بلا جوال ولا عنوان'));
     }
 
+    // ملاحظة على الفاتورة: رابط صغير يفتح الخانة
+    function memoRow(repaint) {
+      if (memoOpen) return h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'ملاحظة على الفاتورة (اختياري)'), memoInput);
+      return h('button', { class: 'link-btn pay-date-link', type: 'button', onclick: () => { memoOpen = true; repaint(); setTimeout(() => memoInput.focus(), 80); } }, icon('edit', 16), ' اكتب ملاحظة على الفاتورة');
+    }
+
     // الزبون دفع بحوالة وأرى البائع إشعارها: يُفحص قبل تسليم البضاعة
     const hasTransfer = () => methods.some((m) => m.kind === 'transfer');
     const mainNotice = () => (hasTransfer() && !day && (due > 0 || !credit) ? noticeBar({
@@ -200,6 +212,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
           h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; paintMain(); } }, 'إزالة')) : nameField,
         cust && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
         contactRow(paintMain),
+        memoRow(paintMain),
         dateRow(paintMain),
         mainNotice(),
         foreign.length && !credit ? curChips(paintMain) : null,
