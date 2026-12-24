@@ -1,4 +1,5 @@
 // «المزيد»: كل أقسام التطبيق في مربعات كبيرة ملوّنة — الوصول لأي شيء بضغطة.
+import { startTour } from '../help/tour.js';
 import { h } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, syncBadge } from '../../ui/components.js';
@@ -65,7 +66,7 @@ export function renderMore(el) {
     ...group('المحل والتواصل',
       tile('store', 'كتالوج واتساب', 'teal', go('/settings/catalog'), can('settings')),
       tile('lock', 'الموظفون والصلاحيات', 'blue', go('/settings/staff'), isOwner),
-      tile('clipboard', 'سجل التعديلات', 'pink', go('/trail'), isOwner),
+      tile('clipboard', 'سجل الحركات', 'pink', go('/trail'), isOwner),
       raffTile,
       chatTile),
     h('h2', { class: 'section-title' }, 'التطبيق'),
@@ -76,6 +77,7 @@ export function renderMore(el) {
       tile('sliders', 'الإعدادات', 'gray', go('/settings'), can('settings')),
       tile('eye', 'حجم الخط', 'teal', textSizeSheet),
       tile('help', 'المساعدة', 'blue', go('/help')),
+      tile('rocket', 'جولة سريعة', 'violet', startTour),
       tile('chat', 'أرسل ملاحظة', 'green', () => openFeedback('note'))),
     h('p', { class: 'made-by' }, 'دفترة كاشير ', h('span', { class: 'num' }, app.info.version), app.config.release ? '' : ' — نسخة تجريبية'),
     makeflowMark(),

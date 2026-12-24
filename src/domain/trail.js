@@ -11,8 +11,8 @@ import { REVALUE_NOTE } from './stock.js';
 import { categoryName } from './expenses.js';
 import { countOf } from './ask.js';
 
-export const EDIT = 'edit', DELETE = 'delete', RESTORE = 'restore', BULK = 'bulk_edit';
-export const TRAIL_ACTIONS = [EDIT, DELETE, RESTORE, BULK];
+export const EDIT = 'edit', DELETE = 'delete', RESTORE = 'restore', BULK = 'bulk_edit', CREATE = 'create', BACKDATED = 'entry_backdated';
+export const TRAIL_ACTIONS = [EDIT, DELETE, RESTORE, BULK, CREATE, BACKDATED];
 /** أكثر من هذا في حفظ واحد (استيراد، نقل تصنيف…): سطر واحد يلخصها. */
 export const BULK_LIMIT = 20;
 
@@ -94,6 +94,20 @@ export function trailRow(table, before, after) {
   return { ...base, action: EDIT, data: { ...about, ...(Object.keys(changes).length ? { changes } : {}), ...extra } };
 }
 
+const BORN = Object.freeze({ products: 'product', customers: 'customer', suppliers: 'supplier' });
+/**
+ * سطر لسجل جديد، أو null: صنف أو زبون أو تاجر أُضيف (لا عمود في جداولهم يقول من أضافهم)،
+ * أو قيد دين كُتب اليوم بتاريخ قديم (وإلا لم يظهر يوم كتابته). now: وقت الجهاز ISO.
+ */
+export function bornRow(table, row, now) {
+  if (BORN[table]) return row.deleted ? null : { action: CREATE, entity: BORN[table], entity_id: row.id, data: { name: short(titleOf(row)) } };
+  if ((table === 'customer_entries' || table === 'supplier_entries') && !row.invoice_id && !isVoidEntry(row) && Date.parse(now) - Date.parse(row.created_at) > 86400000) {
+    const party = row.customer_id || row.supplier_id;
+    return { action: BACKDATED, entity: table === 'customer_entries' ? 'customer' : 'supplier', entity_id: party, data: { amount: row.amount, at: row.created_at } };
+  }
+  return null;
+}
+
 /** سطور حفظ واحد: الكثير المتشابه (الجدول والإجراء) يصير سطرًا واحدًا بعدده وأسماء أوله. */
 export function foldRows(rows, limit = BULK_LIMIT) {
   // السجل نفسه عُدّل مرتين في الحفظ الواحد: سطر واحد من أول قيمة إلى آخرها
@@ -173,11 +187,13 @@ export function trailEvents(data, ctx) {
       case 'transfer_notice': if (d.forced && !d.from) add({ ...base, kind: 'transfer', tone: 'danger', icon: 'alert', title: 'قُبل إشعار تحويل رغم التنبيه', lines: [d.ref ? `رقمه ${d.ref}` : null, d.forced.by ? `وافق ${d.forced.by}` : null], to: '/transfers' }); break;
       case 'transfer_confirm': if (d.state === 'missing') add({ ...base, kind: 'transfer', tone: 'warn', icon: 'wallet', title: 'تحويل عُلّم أنه لم يصل', to: '/transfers?state=missing' }); break;
       case BULK: {
-        const verb = d.of === DELETE ? 'حُذف' : d.of === RESTORE ? 'أُعيد' : 'عُدّل';
+        const verb = d.of === DELETE ? 'حُذف' : d.of === RESTORE ? 'أُعيد' : d.of === CREATE ? 'أُضيف' : d.of === BACKDATED ? 'قيود بتاريخ قديم' : 'عُدّل';
         const noun = NOUN[a.entity];
-        add({ ...base, kind: d.of === DELETE ? 'delete' : 'edit', tone: d.of === DELETE ? 'danger' : '', icon: d.of === DELETE ? 'trash' : 'edit', title: `${verb} معًا: ${noun ? countOf(d.count, noun) : `${d.count} (${byEntity[a.entity]?.label || 'سجل'})`}`, lines: [(d.names || []).length ? `${d.names.slice(0, 3).join('، ')}…` : null] });
+        add({ ...base, kind: d.of === DELETE ? 'delete' : d.of === CREATE ? 'add' : 'edit', tone: d.of === DELETE ? 'danger' : '', icon: d.of === DELETE ? 'trash' : d.of === CREATE ? 'plus' : 'edit', title: `${verb}${d.of === BACKDATED ? '' : ' معًا'}: ${d.of === BACKDATED ? d.count : noun ? countOf(d.count, noun) : `${d.count} (${byEntity[a.entity]?.label || 'سجل'})`}`, lines: [(d.names || []).length ? `${d.names.slice(0, 3).join('، ')}…` : null] });
         break;
       }
+      case CREATE: add({ ...base, kind: 'add', icon: 'plus', title: `${NOUN[a.entity] || 'سجل'} جديد: ${d.name || ''}`.trim(), to: a.entity === 'product' ? `/products/edit?id=${a.entity_id}` : a.entity === 'customer' ? `/customers/view?id=${a.entity_id}` : `/suppliers/view?id=${a.entity_id}` }); break;
+      case BACKDATED: add({ ...base, kind: 'edit', tone: 'warn', icon: 'calendar', title: `${d.amount > 0 ? 'دين' : 'دفعة'} بتاريخ قديم: ${nameIn(a.entity === 'customer' ? ctx.customers : ctx.suppliers, a.entity_id) || NOUN[a.entity]}`, lines: [m(Math.abs(d.amount)), d.at ? `بتاريخ ${day(new Date(d.at).toLocaleDateString('en-CA'))}` : null], to: `${a.entity === 'customer' ? '/customers' : '/suppliers'}/view?id=${a.entity_id}` }); break;
       case EDIT: case DELETE: case RESTORE: {
         const w = byEntity[a.entity];
         if (!w) break;

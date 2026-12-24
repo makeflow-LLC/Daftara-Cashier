@@ -1922,10 +1922,6 @@ select.input{appearance:auto;min-height:48px}
 .ri-total{display:flex;justify-content:space-between;font-weight:700;margin-bottom:8px}
 .tr-stats~.btn{margin-bottom:var(--space-3)}
 .blind-name{font-size:1.6rem}
-.trail-row{align-items:flex-start}
-.trail-row .row-title{white-space:normal}
-.trail-row .row-sub{display:block;white-space:normal;overflow-wrap:anywhere}
-.trail-who{color:var(--color-muted);font-weight:600}
 .page>.input[type=search]{margin-bottom:var(--space-3)}
 /* داخل النافذة نفسها لا على عرض الصفحة: يبقى في مكانه على شاشة الحاسوب */
 .ri-foot{position:sticky;bottom:calc(-1*(var(--space-4) + var(--sab)));z-index:2;margin:0 calc(-1*var(--space-4));padding:var(--space-2) var(--space-4) calc(var(--space-2) + var(--sab));background:var(--color-bg);box-shadow:0 -1px 0 var(--color-divider),0 24px 0 var(--color-bg)}
@@ -2311,3 +2307,61 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .won-bill.exact .ic{visibility:hidden}
 .won-bill.exact[aria-pressed=true]{color:#fff;background:linear-gradient(145deg,#0f9a6a,#066049);background-origin:border-box;border-color:transparent;box-shadow:0 6px 12px -5px #066049}
 .won-bill.exact[aria-pressed=true] .ic{visibility:visible}
+
+/* ---------------- الشريط السفلي: سطر واحد للأسماء، وعلامة تنزلق إلى القسم المفتوح ---------------- */
+.tabbar{border-radius:26px 26px 0 0;box-shadow:0 -1px 0 #e3e7ef,0 -8px 24px rgba(20,40,90,.1)}
+.tab,.tab.on,.tab:nth-child(n).on{position:relative;z-index:1;margin:0;border-radius:0;gap:4px;justify-content:flex-end;padding:0 2px 8px;line-height:20px;background:none;color:#5b6684;font-size:13.5px}
+.tab .ic{display:flex;align-items:center;justify-content:center;width:46px;height:36px;transition:color .2s ease,transform .12s ease}
+.tab .ic svg{width:25px;height:25px}
+.tab.on span:last-child{color:var(--brand-700)}
+.tab:nth-child(n).on .ic{color:#fff}
+.tab:active{background:none}
+.tab-mark{position:absolute;z-index:0;top:0;right:0;width:20%;height:var(--tabbar-h);display:flex;justify-content:center;transform:translateX(calc(var(--at,0) * -100%));transition:transform .28s cubic-bezier(.3,1.2,.5,1);pointer-events:none}
+.tab-mark i{width:46px;height:36px;margin-top:8px;border-radius:14px;background:linear-gradient(145deg,#10b981,#067a5c);box-shadow:0 6px 12px -5px #067a5c,inset 0 2px 2px rgba(255,255,255,.35)}
+.no-mark .tab-mark{display:none}
+.fab{left:40%;width:20%;height:auto;bottom:calc(var(--sab) + 8px);transform:none;gap:4px;line-height:20px;border-radius:0;background:none;box-shadow:none;color:var(--brand-700);font-size:13.5px}
+.fab .ic{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:22px;color:#fff;background:linear-gradient(145deg,#12b981,#066049 60%,#0b4a78);box-shadow:0 10px 18px -6px rgba(6,96,73,.75),0 0 0 5px #fff,inset 0 2px 2px rgba(255,255,255,.35);transition:transform .12s ease}
+.fab:active{transform:none}.fab:active .ic{transform:scale(.93)}
+.big-text .tab,.big-text .fab{font-size:14px}
+
+/* ---------------- الحركة ---------------- */
+.hub-tile,.quick-btn,.btn,.row-tap,.stat-tap,.seg-btn,.won-bill{position:relative}
+.ripple{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;border-radius:inherit;pointer-events:none}
+.ripple i{position:absolute;border-radius:50%;background:currentColor;opacity:.13;transform:scale(0);animation:ripple .5s ease-out forwards}
+@keyframes ripple{to{transform:scale(1);opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.entering .hub-tile,.entering .quick-btn,.entering .list>.row{animation:rise .32s ease backwards}
+.entering .hub-tile:nth-child(2),.entering .quick-btn:nth-child(2),.entering .list>.row:nth-child(2){animation-delay:.04s}
+.entering .hub-tile:nth-child(3),.entering .quick-btn:nth-child(3),.entering .list>.row:nth-child(3){animation-delay:.08s}
+.entering .hub-tile:nth-child(4),.entering .quick-btn:nth-child(4),.entering .list>.row:nth-child(4){animation-delay:.12s}
+.entering .hub-tile:nth-child(n+5),.entering .quick-btn:nth-child(n+5),.entering .list>.row:nth-child(n+5){animation-delay:.16s}
+
+/* ---------------- سجل الحركات ---------------- */
+.moves-day{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.moves-count{color:var(--color-muted);font-size:13.5px;font-weight:600;white-space:nowrap}
+.move-row{align-items:flex-start;gap:12px;padding-top:12px;padding-bottom:12px}
+.move-row .row-title{white-space:normal;overflow-wrap:anywhere}
+.move-row .row-sub{display:block;white-space:normal;overflow-wrap:anywhere}
+.move-row .move-who{display:flex;align-items:center;gap:4px;color:#55607c;font-weight:600}
+.move-ic{flex:none;display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:32%;color:#fff;background:linear-gradient(145deg,var(--t1),var(--t2))}
+.mv-green{--t1:#10d98a;--t2:#067a5c}.mv-blue{--t1:#12a0ff;--t2:#0540d8}.mv-amber{--t1:#ffb01f;--t2:#e05200}.mv-violet{--t1:#b56cff;--t2:#5420b8}
+.mv-teal{--t1:#08c4c4;--t2:#056a80}.mv-pink{--t1:#ff6aa9;--t2:#c00a5e}.mv-gray{--t1:#93a2b8;--t2:#475569}.mv-red{--t1:#ff6b6b;--t2:#b3131b}
+.move-amount{flex:none;align-self:center;display:flex;gap:3px;direction:ltr;font-size:16px;font-weight:700;color:#0b1736;white-space:nowrap}
+.move-amount.in{color:#067a5c}.move-amount.out{color:#b3131b}
+
+/* ---------------- الجولة السريعة ---------------- */
+.tour{position:fixed;z-index:70;top:0;right:0;bottom:0;left:0;opacity:0;transition:opacity .2s ease}
+.tour.show{opacity:1}
+.tour-hole{position:absolute;border-radius:22px;box-shadow:0 0 0 3px #fff,0 0 0 4000px rgba(8,20,40,.66);transition:top .3s ease,left .3s ease,width .3s ease,height .3s ease}
+.tour-card{position:absolute;width:min(360px,calc(100vw - 24px));padding:16px;border-radius:24px;background:#fff;color:#0b1736;box-shadow:0 14px 40px rgba(0,0,0,.3);transition:top .3s ease,left .3s ease}
+.tour-head{display:flex;align-items:center;gap:10px}
+.tour-head strong{flex:1;font-size:19px}
+.tour-ic{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:32%;color:#fff;background:linear-gradient(145deg,#10d98a,#067a5c)}
+.tour-n{color:var(--color-muted);font-size:14px;font-weight:600}
+.tour-card p{margin:10px 0 12px;font-size:16px;line-height:1.7}
+.tour-dots{display:flex;gap:5px;margin-bottom:14px}
+.tour-dots i{flex:1;height:4px;border-radius:2px;background:#e3e7ef;transition:background .2s ease}
+.tour-dots i.past{background:#9bdcc0}.tour-dots i.on{background:#067a5c}
+.tour-acts{display:flex;align-items:center;gap:8px}
+.tour-acts .btn-primary{flex:1}.tour-acts .btn-text{white-space:nowrap}
+@supports not (width:min(1px,2px)){.tour-card{width:336px;max-width:calc(100vw - 24px)}}

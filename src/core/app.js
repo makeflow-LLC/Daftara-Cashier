@@ -4,7 +4,7 @@ import { setShopCurrencies } from '../domain/currency.js';
 import { createDb } from './db.js';
 import { createStore } from './store.js';
 import { lockOf } from '../domain/closing.js';
-import { trailRow, foldRows } from '../domain/trail.js';
+import { trailRow, foldRows, bornRow } from '../domain/trail.js';
 import { OWNER_DRAWER } from '../domain/cash.js';
 import { uuid } from './ids.js';
 import { bus } from './bus.js';
@@ -150,7 +150,7 @@ export const app = {
       emit: (e) => bus.emit('data', e),
       guard: (table) => app.license && app.license.guard(table),
       lock: () => lockOf(app.shop?.settings),
-      trail: { row: trailRow, fold: foldRows },
+      trail: { row: trailRow, fold: foldRows, born: bornRow },
     });
     const deps = { db: app.db, store: app.store, getContext: () => app.ctx };
     app.products = createProductRepo(deps);

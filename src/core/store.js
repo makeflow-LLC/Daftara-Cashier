@@ -50,7 +50,7 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
           updated_at: existing?.updated_at && !(existing.updated_at < now) ? new Date(Date.parse(existing.updated_at) + 1).toISOString() : now,
         });
         checkLock(table, full, existing);
-        const edit = trail && existing ? trail.row(table, existing, full) : null;
+        const edit = !trail ? null : existing ? trail.row(table, existing, full) : trail.born ? trail.born(table, full, now) : null;
         if (edit) edits.push(edit);
         await db.table(table).put(full);
         await enqueue(table, id, existing);
@@ -82,6 +82,8 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
         });
         if (await db.table(table).get(full.id)) throw new Error(`append: ${table}/${full.id} exists`);
         checkLock(table, full, null);
+        const born = trail && trail.born ? trail.born(table, full, clock()) : null;
+        if (born) edits.push(born);
         await db.table(table).add(full);
         await enqueue(table, full.id);
         if (table === 'movements') await bumpStock(full);

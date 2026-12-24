@@ -1,5 +1,6 @@
 // المساعدة: دليل استخدام مصوّر لكل صفحة (مصنّف في أقسام)، وأسئلة شائعة بأجوبة قصيرة، وبحث فوري في الاثنين.
 // المحتوى بيانات فقط: domain/guide.js (الصفحات) و domain/faq.js (الأسئلة). زر «شرح» في كل صفحة: sheet.js.
+import { startTour } from './tour.js';
 import { h, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, input, emptyState, row } from '../../ui/components.js';
@@ -20,6 +21,7 @@ const contact = () => h('div', { class: 'section' }, h('h2', { class: 'section-t
     h('button', { class: 'btn btn-wa', type: 'button', onclick: () => askSupport() }, icon('chat', 22), h('span', null, 'اسألنا على واتساب')),
     h('button', { class: 'btn btn-outline', type: 'button', onclick: () => openFeedback('feature') }, icon('bulb', 22), h('span', null, 'اقترح ميزة'))));
 
+const tourRow = () => h('div', { class: 'list' }, row({ icon: 'rocket', title: 'جولة سريعة في التطبيق', sub: 'أهم ما فيه في أقل من دقيقة', onclick: startTour }));
 const topicRow = (t) => row({ icon: t.icon, title: t.title, sub: t.why, onclick: () => navigate(`/help/topic?id=${t.id}`) });
 const topicList = (list) => h('div', { class: 'list g-list' }, ...list.map(topicRow));
 
@@ -58,7 +60,7 @@ export function renderHelp(el, params = {}) {
     if (last.tab === 'guide') {
       fill(chips, chip('all', 'الكل'), ...GUIDE_CATS.map((c) => chip(c.id, c.name)));
       const cats = GUIDE_CATS.filter((c) => last.cat === 'all' || c.id === last.cat);
-      fill(body, ...cats.map((c) => h('div', { class: 'section' },
+      fill(body, last.cat === 'all' ? tourRow() : null, ...cats.map((c) => h('div', { class: 'section' },
         h('h2', { class: 'section-title faq-group' }, icon(c.icon, 20), c.name, h('span', { class: 'g-n-of muted num' }, String(topicsOf(c.id).length))),
         topicList(topicsOf(c.id)))));
     } else {

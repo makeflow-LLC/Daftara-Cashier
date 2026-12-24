@@ -9,6 +9,7 @@ import { configureFeedback } from './ui/feedback.js';
 import { applyTextSize } from './ui/textsize.js';
 import { closeTopSheet, closeAllSheets, toast } from './ui/overlay.js';
 import { closeScanner } from './ui/scanner.js';
+import { touchRipple } from './ui/motion.js';
 import { startPwa } from './core/pwa.js';
 import { appLock } from './features/shell/lock.js';
 import { watchDailyReport, dailySettings } from './features/reports/daily.js';
@@ -20,6 +21,7 @@ import { pageHelpButton } from './features/help/sheet.js';
 
 async function start() {
   if (window.__oldWebView) return;
+  touchRipple();
   startPwa(); // نسخة الويب: تعمل بلا إنترنت وتُثبَّت على الشاشة الرئيسية
   const prefs = readPrefs();
   applyTheme(prefs.theme);

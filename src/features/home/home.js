@@ -2,6 +2,8 @@
 import { h, num, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { money, secretMoney, section, row, syncBadge, emptyState, helpButton } from '../../ui/components.js';
+import { rollNumber } from '../../ui/motion.js';
+import { startTour } from '../help/tour.js';
 import { feedback } from '../../ui/feedback.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
@@ -129,6 +131,10 @@ export function renderHome(el) {
         h('span', { class: 'guide-dot' }, st.done ? icon('check', 18) : h('span', { class: 'num' }, String(i + 1))),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, st.title), h('span', { class: 'row-sub' }, st.sub)),
         st.done ? null : icon('chevron', 20))),
+      h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: startTour },
+        h('span', { class: 'guide-dot' }, icon('eye', 18)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'جولة سريعة في التطبيق'), h('span', { class: 'row-sub' }, 'أهم ما فيه في أقل من دقيقة')),
+        icon('chevron', 20)),
       !products && app.can('products') ? h('button', { class: 'guide-step guide-migrate', type: 'button', onclick: () => navigate('/products/starter') },
         h('span', { class: 'guide-dot' }, icon('sparkles', 18)),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أصناف جاهزة'), h('span', { class: 'row-sub' }, 'فواكه، خضار، بقالة، سوبرماركت، عطارة… بضغطة')),
@@ -165,6 +171,10 @@ export function renderHome(el) {
         h('button', { class: 'hero-pill', type: 'button', onclick: () => navigate('/invoices?range=today') }, h('span', { class: 'hero-mini-label' }, 'الفواتير'), num(String(s.invoiceCount))),
         app.can('drawer') ? h('button', { class: 'hero-pill', type: 'button', onclick: () => navigate('/cash') }, h('span', { class: 'hero-mini-label' }, blind ? 'صندوقي' : drawer.drawers.length > 1 ? 'في الأدراج' : 'في الدرج'), blind ? 'عُدّه' : money(drawer.total)) : null),
     );
+    // بعت فاتورة ورجعت: الرقم يصعد من حيث كان إلى حيث صار
+    const value = kpis.querySelector('.hero-value .num');
+    if (value) rollNumber(value, lastTotal && lastTotal.day === localDay() ? lastTotal.v : 0, s.salesTotal, (v) => formatMoney(v, app.shop?.base_currency || 'ILS'));
+    lastTotal = { day: localDay(), v: s.salesTotal };
     fill(stats,
       debts ? h('button', { class: 'stat stat-tap stat-in', type: 'button', onclick: () => navigate('/customers') }, h('div', { class: 'stat-label' }, icon('users', 18), 'لك عند الزبائن'), h('div', { class: 'stat-value' }, secretMoney(debts.total))) : null,
       // ما عليك للتجار: ظاهر دائمًا في الرئيسية بجانب ما لك (كان مدفونًا في «المزيد»)
@@ -210,6 +220,7 @@ export function renderHome(el) {
 
 // الرئيسية تُرسم من جديد بعد كل بيع: حساب «يخلص قريبًا» (حركات 30 يومًا) يكفي مرة في الدقيقة وهي مفتوحة
 let assistantMemo = null;
+let lastTotal = null; // آخر مبيعات عُرضت { day, v }
 function assistantCached() {
   if (!assistantMemo || Date.now() - assistantMemo.at > 60000) assistantMemo = { at: Date.now(), p: app.inventory.assistant() };
   return assistantMemo.p;

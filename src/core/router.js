@@ -1,5 +1,6 @@
 // تنقّل بسيط بالـ hash (#/sale). كل وحدة تسجّل شاشاتها؛ الشاشة دالة ترسم داخل عنصر وترجع دالة تنظيف.
 import { clear } from '../ui/dom.js';
+import { enterScreen } from '../ui/motion.js';
 
 const routes = new Map();
 let view = null;
@@ -55,6 +56,7 @@ export async function render() {
   clear(view);
   view.scrollTop = 0;
   for (const fn of listeners) fn(route);
+  enterScreen(view);
   const r = await route.render(view, params);
   if (typeof r === 'function') cleanup = r;
 }
