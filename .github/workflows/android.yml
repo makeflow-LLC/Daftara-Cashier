@@ -76,7 +76,7 @@ jobs:
           AZURE_AI_URL: https://makeflow-ai-resource.services.ai.azure.com/api/projects/makeflow-ai/openai/v1
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          if [ -z "$VERSION" ] && ! git diff --name-only HEAD~1 | grep -qE '^(site/ai/|src/domain/(reading|transfers)|scripts/ai-read|tests/fixtures/reading/)'; then echo "Nothing about reading changed."; exit 0; fi
+          if [ -z "$VERSION" ] && ! git diff --name-only HEAD~1 | grep -qE '^(site/ai/|src/domain/(reading|shelf|transfers)|scripts/ai-read|tests/fixtures/reading/)'; then echo "Nothing about reading changed."; exit 0; fi
           node scripts/ai-read-check.mjs
 
   build:

@@ -198,7 +198,7 @@ export function createProductRepo({ db, store, getContext }) {
     /**
      * أصناف جاهزة اختارها صاحب المحل (domain/starter.js) — كلها في معاملة واحدة. ما عنده صنف بنفس اسمه لا يُضاف.
      * items: [{ key, name, unit, category, quick, price? }] (price بأصغر وحدة، وبلا سعر = 0 تسأل عنه شاشة البيع).
-     * يرجع { ids, categories, skipped } — لِـ removeStarter إن تراجع.
+     * يرجع { ids, keys (مفتاح كل صنف في ids بترتيبها), categories, skipped } — لِـ removeStarter إن تراجع.
      */
     async addStarter(items, { currency = 'ILS' } = {}) {
       return store.write(async (w) => {
@@ -216,7 +216,7 @@ export function createProductRepo({ db, store, getContext }) {
           const p = await w.put('products', { name: it.name, unit: it.unit, sell_price: price, cost_price: 0, currency, category_id: cats.get(it.category) || null, is_quick: !!it.quick });
           ids.push(p.id);
         }
-        return { ids, categories, skipped: items.length - fresh.length };
+        return { ids, keys: fresh.map((it) => it.key), categories, skipped: items.length - fresh.length };
       });
     },
     /** تراجع عن إضافة جاهزة: يُحذف ما لم يُبَع ولم يُشترَ منه شيء، والتصنيف الذي بقي فارغًا. */

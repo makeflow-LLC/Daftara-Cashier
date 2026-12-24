@@ -18,6 +18,7 @@ export const ACTIONS = [
   { id: 'daily', label: 'تقرير اليوم', icon: 'chart', tone: 'teal', path: '/reports/daily', perm: ['reports'], pin: true, keys: 'ملخص اليوم' },
   { id: 'health', label: 'صحة المحل', icon: 'pulse', tone: 'pink', path: '/reports/health', perm: ['reports'], pin: true, keys: 'مقارنه ذروه راكد' },
   { id: 'product', label: 'صنف جديد', icon: 'plus', tone: 'blue', path: '/products/edit', perm: ['products'], pin: true, keys: 'اضافه صنف منتج' },
+  { id: 'shelf', label: 'صوّر الرف', long: 'أدخل أصناف الرف من صورة', icon: 'camera', tone: 'violet', path: '/products/shelf', perm: ['products'], pin: true, keys: 'صوره كاميرا رفوف ثلاجه ادخال اصناف بضاعه' },
   { id: 'rapid', label: 'إضافة بالمسح', long: 'إضافة أصناف سريعة بالمسح', icon: 'scan', tone: 'teal', path: '/products/rapid', perm: ['products'], pin: true, keys: 'باركود سريع اصناف' },
   { id: 'count', label: 'جرد', icon: 'clipboard', tone: 'pink', path: '/inventory/count', perm: ['purchases'], pin: true, keys: 'جرد عد كميات' },
   { id: 'reorder', label: 'ماذا أطلب؟', icon: 'sparkles', tone: 'violet', path: '/inventory/assistant', perm: ['purchases'], pin: true, keys: 'طلب بضاعه يخلص قريبا راكد' },

@@ -4,7 +4,7 @@
 // يحتاج Playwright مع Chromium (غير مذكور في package.json حتى لا يثقل التثبيت): npm i --no-save playwright
 // كل اسم هنا يقابل shots في مواضيع src/domain/guide.js — صورة جديدة = سطر في SHOTS ثم أعد تشغيل هذا الملف.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -92,6 +92,23 @@ const invoiceRead = async () => {
   setTimeout(() => sendToPurchase({ files: [], images: [], reading: { kind: 'invoice', problem: null, invoice: { supplier: 'مؤسسة النور للتوزيع', number: '4471', date: null, currency: 'ILS', discount: null, tax: null, total: 246, lines: [
     l('تونة 160 غم', 24, 'حبة', 5.5), l('شاي أسود 100 كيس', 6, 'علبة', 9.5), l('سكر أبيض 1 كيلو', 12, 'حبة', 4.75)] } } }), 700);
 };
+// «صوّر الرف»: الصورة التجريبية نفسها، وجواب القارئ من أماكنها المعروفة
+const shelfStub = (img, truth) => {
+  const real = window.fetch, json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+  const seen = new Set(), price = { 'شاي': 9.5, 'قهوة': 14, 'تمر': 12, 'تونة': 5.5, 'فول': 3, 'معجون': 4, 'زيت': 11, 'عصير': 6 };
+  const items = truth.filter(([n]) => !seen.has(n) && seen.add(n)).map(([name, ...box]) => { const w = name.split(' ')[0]; return { name, box, price: price[w] || null, category: { 'عصير': 'مشروبات', 'شاي': 'مشروبات ساخنة', 'قهوة': 'مشروبات ساخنة' }[w] || 'معلبات' }; });
+  window.fetch = async (url, o = {}) => {
+    if (!String(url).includes('/cashier/ai')) return real(url, o);
+    if ((o.method || 'GET') === 'GET') return json({ ok: true, on: true, v: 2, read: true });
+    window.shelfAsked = JSON.parse(o.body);
+    return json({ ok: true, quota: { limit: 10, left: 9, ai: false, shop: '' }, output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ items, problem: null }) }] }] });
+  };
+  const file = new File([Uint8Array.from(atob(img), (c) => c.charCodeAt(0))], 'shelf.jpg', { type: 'image/jpeg' });
+  const click = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click.call(this); const d = new DataTransfer(); d.items.add(file); this.files = d.files; this.dispatchEvent(new Event('change')); HTMLInputElement.prototype.click = click; return undefined; };
+};
+const FIX = 'tests/fixtures/reading/shelf';
+const shelfReady = `(${shelfStub})(${JSON.stringify(readFileSync(`${FIX}.jpg`).toString('base64'))}, ${readFileSync(`${FIX}.json`, 'utf8')})`;
 // موظفان لكل منهما صندوقه، وتعديلات بأسمائهم (آخر اللقطات: يبقى نظام الموظفين مفعّلًا بعدها)
 const teamOn = async () => {
   const { app } = await import('/src/core/app.js');
@@ -183,6 +200,7 @@ const SHOTS = [
   { name: 'offers', path: '/offers' }, { name: 'products', path: '/products' }, { name: 'product-form', path: '/products/edit?id={product}' },
   { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' },
   { name: 'starter', path: '/products/starter', steps: [{ text: 'محل خضار وفواكه' }, { scroll: '.st-group' }] }, { name: 'starter-price', path: '/sale', before: starterOne, steps: [{ text: 'موز' }] },
+  { name: 'shelf', path: '/products/shelf', before: shelfReady, steps: [{ click: '.photo-btns .btn', wait: 2500 }] },
   { name: 'daftara', path: '/tools/daftara' }, { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
   { name: 'customers', path: '/customers' }, { name: 'customers-import', path: '/customers/import' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },

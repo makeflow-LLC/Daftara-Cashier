@@ -85,10 +85,10 @@ export async function readState() {
   if ((await app.meta.get(AI_KEY)) === false) return 'off';
   return (await aiAvailable()) && status?.read ? 'on' : 'offline';
 }
-/** يرسل صورًا (data:) للقراءة ويرجع ما فيها خامًا (domain/reading.js ينظّفه). want: invoice | notice | statement | auto. */
-export async function readImages(images, want = 'auto') {
+/** يرسل صورًا (data:) للقراءة ويرجع ما فيها خامًا (domain/reading.js ينظّفه). want: invoice | notice | statement | shelf | auto. more: ما يُضاف للطلب. */
+export async function readImages(images, want = 'auto', more = {}) {
   // task أولًا: الوسيط يعرف منها أن الطلب صورة قبل أن يفكّه كله
-  const r = await post({ task: 'read', want, tier: 'smart', images, v: TOOLS_VERSION, q: newId() }, 130000);
+  const r = await post({ task: 'read', want, tier: 'smart', images, ...more, v: TOOLS_VERSION, q: newId() }, 130000);
   return textOf(r.output || []);
 }
 
