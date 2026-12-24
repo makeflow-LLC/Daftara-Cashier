@@ -395,6 +395,11 @@ jobs:
           [ "$code" = 200 ] && [ "$admin" = 200 ] && [ "$web" = 200 ] && [ "$devs" = 200 ] && [ "$pic" = 200 ] || { echo "::error::makeflow.tech/apps/cashier/ is not live ($code / $admin / $web / $devs / $pic)"; exit 1; }
           ai=$(curl -s "https://makeflow.tech/apps/cashier/ai/?v=${{ github.run_number }}" || true)
           echo "ask daftara proxy: $ai"
+          # صورة بحجم صورة الجوال على الموقع الحي نفسه: حد الاستضافة لا يظهر في اختبارات الوسيط هنا
+          node -e 'const fs=require("fs");const image="data:image/jpeg;base64,"+fs.readFileSync("tests/fixtures/reading/shelf.jpg").toString("base64");
+            fs.writeFileSync("/tmp/shelf.json",JSON.stringify({task:"read",want:"shelf",tier:"smart",images:[image],v:2,q:"live-check-${{ github.run_number }}",device:"0A1B2-C3D4E",pad:"x".repeat(900000)}))' || true
+          shelf=$(curl -s -m 100 -w ' http %{http_code}' -H 'Content-Type: text/plain' --data-binary @/tmp/shelf.json https://makeflow.tech/apps/cashier/ai/ || true)
+          case "$shelf" in *box*) echo "live shelf reading: works";; *) echo "::warning::live shelf reading failed: ${shelf:0:200}";; esac
           cfgpub=$(curl -s -o /dev/null -w '%{http_code}' "https://makeflow.tech/apps/cashier/ai/config.php")
           [ "$cfgpub" = 200 ] && [ -n "$(curl -s https://makeflow.tech/apps/cashier/ai/config.php)" ] && { echo "::error::ai/config.php is readable from outside"; exit 1; } || true
           echo "::notice::https://makeflow.tech/apps/cashier/ updated"
