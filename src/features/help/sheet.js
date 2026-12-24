@@ -28,6 +28,16 @@ export function openHelpSheet(topic) {
   { title: `شرح: ${topic.title}` });
 }
 
+const READ = 'cashier-help-read'; // صفحات فُتح شرحها على هذا الجهاز
+const readTopics = () => { try { const l = JSON.parse(localStorage.getItem(READ) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+
+/** ينبض الزر ويلمع حتى يُفتح شرح هذه الصفحة مرة، ثم يهدأ فيها. */
+function markRead(id) {
+  const l = readTopics();
+  if (!l.includes(id)) try { localStorage.setItem(READ, JSON.stringify([...l, id])); } catch { /* وضع خاص */ }
+  for (const b of document.querySelectorAll('.help-btn.fresh')) b.classList.remove('fresh');
+}
+
 /**
  * زر «شرح» للصفحة المفتوحة الآن (أو لموضوع محدد: topic). يرجع null إن لم يكن للصفحة شرح.
  * compact: علامة الاستفهام وحدها (وعلى الجوال دائمًا، فالعنوان أولى بالمكان؛ إلا موضوعًا محددًا: الإعداد والقفل). dark: فوق خلفية ملوّنة أو فوق الكاميرا.
@@ -35,10 +45,11 @@ export function openHelpSheet(topic) {
 export function pageHelpButton({ compact = false, dark = false, topic = null } = {}) {
   const fixed = topic ? topicById(topic) : null;
   if (!fixed && !topicForPath(here())) return null;
+  const fresh = !readTopics().includes((fixed || topicForPath(here())).id);
   const small = compact || (!fixed && !isWide());
   return h('button', {
-    class: `help-btn ${small ? 'compact' : ''} ${dark ? 'dark' : ''}`.replace(/\s+/g, ' ').trim(),
+    class: `help-btn ${small ? 'compact' : ''} ${dark ? 'dark' : ''} ${fresh ? 'fresh' : ''}`.replace(/\s+/g, ' ').trim(),
     type: 'button', 'aria-label': 'شرح هذه الصفحة', title: 'شرح هذه الصفحة',
-    onclick: () => { const t = fixed || topicForPath(here()); if (t) { feedback.tap(); openHelpSheet(t); } },
+    onclick: () => { const t = fixed || topicForPath(here()); if (t) { feedback.tap(); markRead(t.id); openHelpSheet(t); } },
   }, h('span', { class: 'help-q', 'aria-hidden': 'true' }, '؟'), small ? null : h('span', null, 'شرح'));
 }

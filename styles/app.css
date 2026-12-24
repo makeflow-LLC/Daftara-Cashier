@@ -2365,3 +2365,14 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .tour-acts{display:flex;align-items:center;gap:8px}
 .tour-acts .btn-primary{flex:1}.tour-acts .btn-text{white-space:nowrap}
 @supports not (width:min(1px,2px)){.tour-card{width:336px;max-width:calc(100vw - 24px)}}
+
+/* ---------------- زر الشرح «؟»: نبض ولمعة خفيفان حتى يُفتح شرح الصفحة ---------------- */
+.help-q{position:relative}
+.fresh .help-q{animation:helpBeat 3.2s ease-in-out infinite}
+.fresh .help-q::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;border:2.5px solid var(--blue);opacity:0;animation:helpRing 3.2s ease-out infinite}
+.fresh .help-q::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.95),rgba(255,255,255,0) 58%);opacity:0;animation:helpGlow 3.2s ease-in-out infinite}
+.dark.fresh .help-q::before{border-color:#fff}
+.dark.fresh .help-q::after{background:radial-gradient(circle at 32% 26%,rgba(16,217,138,.75),rgba(16,217,138,0) 62%)}
+@keyframes helpBeat{0%,45%,100%{transform:none}14%{transform:scale(1.14)}26%{transform:scale(1)}36%{transform:scale(1.07)}}
+@keyframes helpRing{0%,10%{transform:scale(1);opacity:0}16%{opacity:.7}55%,100%{transform:scale(1.65);opacity:0}}
+@keyframes helpGlow{0%,45%,100%{opacity:0}20%{opacity:.7}}
