@@ -337,7 +337,10 @@ body:not(.has-tabbar) .toast{bottom:calc(var(--sab) + 90px)}
 html.scanning-inline,html.scanning-inline body{background:transparent !important}
 html.scanning-inline .sale-cam{background:transparent}
 html.scanning-inline .sale > *:not(.sale-cam){background-color:var(--color-bg)}
-html.scanning-inline .sale{background:transparent}
+html.scanning-inline .sale{background:transparent;padding-bottom:0}
+/* ما تحت السلة وخلف شريط الدفع معتم أيضًا، وإلا ظهرت الكاميرا شريطًا هناك عند التمرير */
+html.scanning-inline .sale::after{content:'';flex:1 0 calc(var(--sab) + 150px);background:var(--color-bg)}
+html.scanning-inline body .view{padding-bottom:0}
 .cam-status{padding:0 var(--space-4);font-size:13px;color:var(--color-muted)}
 .search-row{
   display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);
@@ -852,6 +855,9 @@ body{font-weight:500}
 .zoom-bar{display:inline-flex;gap:6px;padding:4px;border-radius:999px;background:rgba(0,0,0,.55)}
 .zoom-btn{min-width:46px;height:40px;border-radius:999px;color:#fff;font-family:var(--font-num);font-size:15px;font-weight:700}
 .zoom-btn.on{background:#fff;color:#111}
+@media (max-width:359px){.sale .topbar{gap:4px}.sale .topbar .lbl-btn{min-width:44px;padding:0 1px;font-size:12px}.cam-overlay{justify-content:flex-end}.cam-hint{display:none}}
+.cam-tools{display:flex;align-items:center;gap:8px;flex:none}
+.cam-torch{display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}
 .scanner .zoom-bar{align-self:center;margin-bottom:var(--space-2)}
 
 /* الاشتراك والترخيص */

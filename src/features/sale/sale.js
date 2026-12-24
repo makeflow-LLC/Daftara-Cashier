@@ -67,7 +67,7 @@ export function renderSale(el, params = {}) {
   // ---------- العناصر ----------
   const scanBox = h('div', { class: 'scan-box sale-cam' }, h('span', { class: 'scan-laser' }));
   const camStatus = h('div', { class: 'cam-status' });
-  const search = input({ type: 'search', placeholder: 'ابحث بالاسم أو اكتب الباركود', enterkeyhint: 'search', autocomplete: 'off' });
+  const search = input({ type: 'search', placeholder: 'ابحث عن صنف', 'aria-label': 'ابحث بالاسم أو اكتب الباركود', enterkeyhint: 'search', autocomplete: 'off' });
   const results = h('div', { class: 'search-results', hidden: true });
   const quick = h('div', { class: 'quick-grid' });
   const quickCats = h('div', { class: 'chips quick-cats', hidden: true });
@@ -80,8 +80,6 @@ export function renderSale(el, params = {}) {
   const labeled = (ic, short, aria, fn, cls = '', key = null) => h('button', { class: `lbl-btn ${cls}`.trim(), type: 'button', 'aria-label': aria, onclick: fn }, icon(ic, 22), h('span', null, short), key ? kbd(key) : null);
   const heldBtn = labeled('cart', 'معلّقة', 'السلال المعلّقة', openHeld, '', 'F9');
   const camBtn = labeled('scan', 'الكاميرا', 'الكاميرا', toggleCamera);
-  const torchBtn = labeled('flash', 'فلاش', 'الفلاش', () => scanner && scanner.toggleTorch());
-  torchBtn.hidden = true;
   const payLabel = h('span', null, 'ادفع');
   const payBtn = h('button', { class: 'btn btn-primary btn-lg paybtn', type: 'button', onclick: pay }, icon('check', 22), payLabel, kbd('F10'));
   // البيع المباشر (الإعدادات ← الميزات): «نقدًا» يحفظ الفاتورة بالمبلغ كاملًا فورًا، بلا نافذة دفع ولا فاتورة تُغلق
@@ -93,7 +91,7 @@ export function renderSale(el, params = {}) {
   const manualBtn = h('button', { class: 'manual-btn', type: 'button', 'aria-label': 'فاتورة يدوية: اكتب الأصناف بيدك', onclick: () => openManualSheet() }, icon('edit', 20), h('span', null, 'يدوي'), kbd('Ctrl+M'));
 
   el.append(h('div', { class: 'sale' },
-    header('بيع', { back: true, actions: [torchBtn, camBtn, heldBtn, app.can('returns') ? labeled('undo', 'مرتجع', 'مرتجع', () => navigate('/sale/returns')) : null].filter(Boolean) }),
+    header('بيع', { back: true, actions: [camBtn, heldBtn, app.can('returns') ? labeled('undo', 'مرتجع', 'مرتجع', () => navigate('/sale/returns')) : null].filter(Boolean) }),
     scanBox, camStatus,
     h('div', { class: 'sale-search' }, h('div', { class: 'sale-search-line' }, h('div', { class: 'search-row' }, icon('search', 20), search), manualBtn), results),
     quickWrap, custEl, lastEl, cartEl,
@@ -655,14 +653,12 @@ export function renderSale(el, params = {}) {
     camStatus.textContent = '';
     scanner = await startInlineScanner({ box: scanBox, onCode, onStatus: (m) => { camStatus.textContent = m; } });
     if (!scanner) scanBox.hidden = true;
-    torchBtn.hidden = !(scanner && scanner.torch);
     camBtn.classList.toggle('on', !!scanner);
   }
   async function stopCam() {
     if (scanner) await scanner.stop();
     scanner = null;
     scanBox.hidden = true;
-    torchBtn.hidden = true;
     camBtn.classList.remove('on');
   }
   function toggleCamera() {

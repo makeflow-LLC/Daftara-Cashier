@@ -147,7 +147,7 @@ export function renderSubscribe(el) {
   const body = h('div');
   const isPlay = lic.hasBilling;
   let period = 'yearly';               // yearly | monthly
-  let withAi = !!lic.aiUntil;          // مع المساعد الذكي؟ (من عنده المساعد يجدّد به)
+  let withAi = !!lic.aiOnUntil;          // مع المساعد الذكي؟ (من عنده المساعد يجدّد به)
   let plan = 'yearly';
   let renewOpen = false;              // مشترك فتح «تريد تجديد اشتراكك؟»
   const pay = app.pay;
@@ -161,7 +161,7 @@ export function renderSubscribe(el) {
     fill(statusBox, h('div', { class: `lic-status lic-${t.tone}` },
       h('span', { class: 'lic-status-ic' }, icon(t.tone === 'ok' ? 'check' : t.tone === 'bad' ? 'alert' : 'star', 30)),
       h('div', null, h('strong', null, t.title), h('span', null, t.sub),
-        lic.aiUntil ? h('span', null, '🤖 المساعد الذكي مفعّل') : null)));
+        lic.aiOnUntil ? h('span', null, '🤖 المساعد الذكي مفعّل') : null)));
   }
 
   function planCard(key, title, price, per, note) {
@@ -196,7 +196,7 @@ export function renderSubscribe(el) {
   const payNow = () => openPaySheet({ pay, plan, meta: app.meta, onPaid: paid });
   // إضافة المساعد لاشتراك قائم: يدفع الفرق حتى نهاية اشتراكه (الوسيط يحسبه، وهذا تقديره)
   const upgradeDays = () => Math.max(1, Math.ceil((lic.state.until - Date.now()) / 86400000) + 1);
-  const canUpgrade = () => lic.state.status === 'active' && !lic.aiUntil && lic.state.until;
+  const canUpgrade = () => lic.state.status === 'active' && !lic.aiOnUntil && lic.state.until;
   const payAi = () => openPaySheet({ pay, plan: 'ai', price: aiUpgradePrice(upgradeDays()), meta: app.meta, onPaid: paid });
 
   async function buy() {

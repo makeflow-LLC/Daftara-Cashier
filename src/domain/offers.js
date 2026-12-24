@@ -135,3 +135,6 @@ export function localDay(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+/** لغة التواريخ المكتوبة بالكلام: ميلادية دائمًا، وبأسماء الشهور «يناير… ديسمبر» لا «كانون الأول»، وبأرقام 123. */
+export const AR_DATE = 'ar-EG-u-ca-gregory-nu-latn';

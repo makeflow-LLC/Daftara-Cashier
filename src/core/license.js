@@ -172,6 +172,11 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
     get codeText() { return code ? code.code : ''; },
     /** المساعد الذكي بلا حد: حتى متى (ملّي ثانية)، أو 0 إن لم يكن في الاشتراك. */
     get aiUntil() { const t = ai ? Date.parse(ai.expiresAt) : 0; return t && t >= trustedNow(clock(), lastSeen) ? t : 0; },
+    /** المساعد بلا حد لهذا المحل: بكود الجهاز، أو كما قال الخادم في آخر مزامنة (فُعّل من لوحة الإدارة ولم يصل كوده بعد). 0 = لا. */
+    get aiOnUntil() {
+      const t = server && server.is_active !== false && server.ai_until ? Date.parse(server.ai_until) : 0;
+      return Math.max(this.aiUntil, t > trustedNow(clock(), lastSeen) ? t : 0);
+    },
     /** الكود الذي يُرسل لوسيط المساعد: كود المساعد إن كان ساريًا، وإلا كود الاشتراك. */
     get aiCode() { return this.aiUntil ? ai.code : (code ? code.code : ''); },
     /** يرمي LicenseError إن كان الجدول مقفلًا في وضع القراءة فقط. */

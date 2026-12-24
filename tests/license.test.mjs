@@ -165,6 +165,15 @@ test('assistant switched on from the admin panel reaches the device through chec
   answer = { ...base, ai_code: makeCode({ device: lic.device, expires: '20261231', plan: 'm' }, sign) };
   await lic.gate({ api, ctx: { shopId: 's' } });
   assert.equal(lic.aiUntil, 0, 'a code without the assistant is ignored');
+  assert.equal(lic.aiOnUntil, 0);
+  // فُعّل للمحل ولم يصل كود الجهاز: لا يقال لصاحبه إن له 10 أسئلة
+  answer = { ...base, ai_until: '2026-12-31T00:00:00Z', ai_code: '' };
+  await lic.gate({ api, ctx: { shopId: 's' } });
+  assert.equal(lic.aiUntil, 0);
+  assert.ok(lic.aiOnUntil > t0, 'unlimited as the server said');
+  answer = { ...answer, is_active: false };
+  await lic.gate({ api, ctx: { shopId: 's' } });
+  assert.equal(lic.aiOnUntil, 0, 'a frozen shop has no assistant');
   const good = makeCode({ device: lic.device, expires: '20261231', plan: 'ma' }, sign);
   answer = { ...base, ai_code: good };
   await lic.gate({ api, ctx: { shopId: 's' } });

@@ -114,3 +114,8 @@ test('كم أعطاك؟: أوراق تكفي وتزيد من الأقرب، بع
   assert.deepEqual(billsFor(1800, 'XXX'), []);
   assert.deepEqual(billsFor(0, 'ILS'), []);
 });
+
+test('التاريخ المكتوب ميلادي وبأسماء الشهور المعتادة', async () => {
+  const { AR_DATE } = await import('../src/domain/offers.js');
+  assert.equal(new Date(2026, 11, 24).toLocaleDateString(AR_DATE, { day: 'numeric', month: 'long', year: 'numeric' }), '24 ديسمبر 2026');
+});

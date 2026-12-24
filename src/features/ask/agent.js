@@ -45,7 +45,7 @@ async function saveQuota(j) {
 }
 
 /** انتهت أسئلة المساعد لهذا اليوم؟ (كما قال الوسيط آخر مرة) */
-export async function spentToday() { return quotaSpent(await quota(), !!app.license?.aiUntil); }
+export async function spentToday() { return quotaSpent(await quota(), !!app.license?.aiOnUntil); }
 
 /** هل يعرض المساعد اقتراحاته الآن؟ لا، إن انتهت أسئلة اليوم، أو أوقفه المستخدم، أو لا إنترنت. */
 export async function canSuggest() { return !(await spentToday()) && aiAvailable(); }
