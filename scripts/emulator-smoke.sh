@@ -7,6 +7,7 @@ on_exit() {
   adb exec-out screencap -p > screenshot.png || true
   echo "--- on screen:"; grep -o 'text="[^"]*"' ui.xml 2>/dev/null | sort -u | head -40 || true
   echo "--- tab bar and screen edges:"; grep -oE '<node [^>]*(text|content-desc)="المزيد"[^>]*>' ui.xml 2>/dev/null | grep -oE 'bounds="[^"]*"' || true
+  echo "--- why the app left the screen (crashes, kills, focus):"; { adb logcat -b crash -d | tail -n 60; adb logcat -b events -d | grep -E "am_crash|am_proc_died|am_kill|am_low_memory|wm_finish_activity|wm_task_to_front|wm_pause_activity" | tail -n 30; adb logcat -d | grep -E "Fatal signal|has died|Force finishing|lowmemorykiller|Render process|GraphicBuffer|ANR in" | tail -n 30; } 2>/dev/null || true
   echo "--- logcat:"; adb logcat -d | grep -iE "Capacitor|chromium|FATAL|AndroidRuntime" | tail -n 60 || true
 }
 trap on_exit EXIT

@@ -2330,11 +2330,9 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .ripple i{position:absolute;border-radius:50%;background:currentColor;opacity:.13;transform:scale(0);animation:ripple .5s ease-out forwards}
 @keyframes ripple{to{transform:scale(1);opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-.entering .hub-tile,.entering .quick-btn,.entering .list>.row{animation:rise .32s ease backwards}
-.entering .hub-tile:nth-child(2),.entering .quick-btn:nth-child(2),.entering .list>.row:nth-child(2){animation-delay:.04s}
-.entering .hub-tile:nth-child(3),.entering .quick-btn:nth-child(3),.entering .list>.row:nth-child(3){animation-delay:.08s}
-.entering .hub-tile:nth-child(4),.entering .quick-btn:nth-child(4),.entering .list>.row:nth-child(4){animation-delay:.12s}
-.entering .hub-tile:nth-child(n+5),.entering .quick-btn:nth-child(n+5),.entering .list>.row:nth-child(n+5){animation-delay:.16s}
+/* مجموعات قليلة لا كل عنصر وحده: كل عنصر متحرك طبقة رسم، وعشرات منها تثقل على WebView القديم والقوائم الطويلة */
+.entering .hub,.entering .quick-pins,.entering .list{animation:rise .3s ease backwards}
+.entering .hub~.hub,.entering .list~.list,.entering .section~.section .list{animation:none}
 
 /* ---------------- سجل الحركات ---------------- */
 .moves-day{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
