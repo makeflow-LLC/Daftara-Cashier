@@ -8,19 +8,19 @@ import { app } from '../../core/app.js';
 import { createTools } from './tools.js';
 
 export const AI_KEY = 'ask:ai'; // meta: false = المستخدم أوقف المساعد الذكي
-let status = null; // { on, read, at }
+let status = null; // { on, at, lost: لم يصل جواب }
 
-/** هل الوسيط يعمل؟ (يُسأل مرة كل 10 دقائق) */
+/** هل الوسيط يعمل؟ (يُسأل مرة كل 10 دقائق. وإن لم يصل الجواب فبعد ربع دقيقة: لحظة انقطاع لا تُطفئ المساعد 10 دقائق) */
 export async function aiAvailable({ force = false } = {}) {
   if ((await app.meta.get(AI_KEY)) === false) return false;
   if (globalThis.navigator && navigator.onLine === false) return false;
-  if (!force && status && Date.now() - status.at < 600000) return status.on;
+  if (!force && status && Date.now() - status.at < (status.lost ? 15000 : 600000)) return status.on;
   try {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
     const r = await fetch(AI_URL, { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t);
     const j = await r.json();
-    status = { on: !!(j && j.ok && j.on), read: !!(j && j.read), at: Date.now() };
-  } catch { status = { on: false, at: Date.now() }; }
+    status = { on: !!(j && j.ok && j.on), at: Date.now() };
+  } catch { status = { on: false, lost: true, at: Date.now() }; }
   return status.on;
 }
 
@@ -71,7 +71,7 @@ async function post(body, ms = 90000) {
     const j = await res.json().catch(() => null);
     await saveQuota(j && (j.quota || j));
     // shop: ما وجده الوسيط حين سأل الخادم عن مساعد المحل (on/off/http403…) — يظهر مع رسالة الحد للتشخيص
-    if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || 'network', shop: j?.shop || '' });
+    if (!j || !j.ok) throw Object.assign(new Error(j?.error || `http ${res.status}`), { code: j?.error || `http ${res.status}`, shop: j?.shop || '' });
     return j;
   } catch (e) {
     if (e.code && typeof e.code === 'string') throw e;
@@ -80,15 +80,27 @@ async function post(body, ms = 90000) {
 }
 const call = (tier, input, context, q) => post({ v: TOOLS_VERSION, tier, input, context, q });
 
-/** هل قراءة الصور متاحة الآن؟ 'on' | 'off' (أوقف المستخدم المساعد) | 'offline'. */
-export async function readState() {
-  if ((await app.meta.get(AI_KEY)) === false) return 'off';
-  return (await aiAvailable()) && status?.read ? 'on' : 'offline';
+/** هل أوقف المستخدم المساعد؟ الاتصال لا يُفحص قبل الإرسال: الفحص قد يفشل لحظة الرجوع من الكاميرا والإنترنت موجود. */
+export async function readOff() { return (await app.meta.get(AI_KEY)) === false; }
+
+/**
+ * يعيد المحاولة إن انقطع الاتصال بسرعة (quick ملّي ثانية): أندرويد يوقف الشبكة والكاميرا مفتوحة، وتعود بعد لحظات من الرجوع.
+ * انقطاع بعد انتظار طويل، أو جواب من الوسيط نفسه، لا يُعاد.
+ */
+export async function patient(send, { waits = [1200, 3000], quick = 10000 } = {}) {
+  for (let i = 0; ; i++) {
+    const at = Date.now();
+    try { return await send(); } catch (e) {
+      if (e.code !== 'network' || i >= waits.length || Date.now() - at > quick) throw e;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
 }
 /** يرسل صورًا (data:) للقراءة ويرجع ما فيها خامًا (domain/reading.js ينظّفه). want: invoice | notice | statement | shelf | auto. more: ما يُضاف للطلب. */
 export async function readImages(images, want = 'auto', more = {}) {
   // task أولًا: الوسيط يعرف منها أن الطلب صورة قبل أن يفكّه كله
-  const r = await post({ task: 'read', want, tier: 'smart', images, ...more, v: TOOLS_VERSION, q: newId() }, 130000);
+  const q = newId(); // نفسه في كل محاولة: تُحسب سؤالًا واحدًا
+  const r = await patient(() => post({ task: 'read', want, tier: 'smart', images, ...more, v: TOOLS_VERSION, q }, 130000));
   return textOf(r.output || []);
 }
 
@@ -98,7 +110,7 @@ const ERRORS = {
   busy: 'المساعد مشغول الآن — حاول بعد قليل.',
   network: 'تعذّر الاتصال بالمساعد — تأكد من الإنترنت.',
 };
-export const errorText = (code, shop = '') => (ERRORS[code] || 'المساعد غير متاح الآن — حاول بعد قليل.') + (code === 'daily limit' && shop && shop !== 'off' ? ` (رمز: ${shop})` : '');
+export const errorText = (code, shop = '') => (ERRORS[code] || 'المساعد غير متاح الآن — حاول بعد قليل.') + (code === 'daily limit' && shop && shop !== 'off' ? ` (رمز: ${shop})` : ERRORS[code] || !code ? '' : ` (رمز: ${code})`);
 
 /**
  * يسأل المساعد. past: آخر أسئلة وأجوبة [{ q, text }] لمتابعة الحديث («وأم محمد؟»). page: الصفحة التي سأل منها.

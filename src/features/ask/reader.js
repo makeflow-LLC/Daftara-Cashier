@@ -9,12 +9,12 @@ import { feedback } from '../../ui/feedback.js';
 import { pickImage, readableImage } from '../../core/media.js';
 import { parseReading } from '../../domain/reading.js';
 import { app } from '../../core/app.js';
-import { readImages, readState, errorText, spentToday } from './agent.js';
+import { readImages, readOff, errorText, spentToday } from './agent.js';
 
 const NAMES = { invoice: 'فاتورة', notice: 'إشعار تحويل', statement: 'كشف حساب', other: 'شيء آخر' };
-export const READ_OFF = {
+const READ_OFF = {
   off: 'المساعد الذكي متوقف — شغّله من «محاسبك الافتراضي» لتُقرأ الصور، أو اكتب البيانات بيدك',
-  offline: 'قراءة الصورة تحتاج الإنترنت — اكتب البيانات بيدك الآن',
+  offline: 'لم تصل الصورة إلى المساعد — تأكد من الإنترنت وجرّب مرة أخرى، أو اكتب البيانات بيدك',
 };
 
 /** زران: «صوّر» و«من الصور». onFile(file) لكل صورة تُختار. */
@@ -34,11 +34,10 @@ export async function readPhotos(files, want = 'auto', { quiet = false } = {}) {
   try { images = await Promise.all(files.map(readableImage)); }
   catch { feedback.error(); toast('تعذّرت قراءة ملف الصورة', { kind: 'error' }); return { reading: null, images: [], error: 'file' }; }
   const fail = (error, msg) => { if (!quiet) { feedback.error(); toast(msg, { kind: 'error', ms: 5000 }); } return { reading: null, images, error, message: msg }; };
-  const state = await readState();
-  if (state !== 'on') return fail(state, READ_OFF[state]);
+  if (await readOff()) return fail('off', READ_OFF.off);
   let reading = null;
   try { reading = parseReading(await readImages(images.map((i) => i.url), want)); }
-  catch (e) { console.warn(e); return fail(e.code, errorText(e.code, e.shop)); }
+  catch (e) { console.warn(e); return fail(e.code, e.code === 'network' ? READ_OFF.offline : errorText(e.code, e.shop)); }
   if (!reading) return fail('unclear', 'لم تُفهم الصورة — صوّرها أقرب وبإضاءة أوضح');
   if (want !== 'auto' && reading.kind !== want) return { ...fail('kind', reading.kind === 'other' ? `لم أجد ${NAMES[want]} في الصورة — ${reading.problem || 'صوّرها كاملة وواضحة'}` : `هذه ${NAMES[reading.kind]}، والمطلوب هنا ${NAMES[want]}`), other: reading };
   return { reading, images };

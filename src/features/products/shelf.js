@@ -11,7 +11,7 @@ import { nameKey } from '../../domain/starter.js';
 import { parseMoney, CURRENCIES } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
-import { readImages, readState, errorText, spentToday } from '../ask/agent.js';
+import { readImages, readOff, errorText, spentToday } from '../ask/agent.js';
 import { photoButtons, readingLine } from '../ask/reader.js';
 
 const itemsText = (n) => (n === 1 ? 'صنف واحد' : n === 2 ? 'صنفان' : n <= 10 ? `${n} أصناف` : `${n} صنفًا`);
@@ -31,7 +31,8 @@ export async function renderShelf(el) {
   const chosen = () => drafts.filter((d) => d.keep);
 
   // ---------- 1: الصورة ----------
-  function paintStart(problem = '') {
+  // file: صورة لم تُقرأ (انقطع الاتصال مثلًا)، تُعاد قراءتها بلا تصوير من جديد
+  function paintStart(problem = '', file = null) {
     const note = h('div');
     fill(body,
       problem ? h('p', { class: 'notice-note', role: 'alert' }, problem) : null,
@@ -39,6 +40,7 @@ export async function renderShelf(el) {
         h('div', { class: 'sh-icon' }, icon('camera', 34)),
         h('h2', null, 'صورة واحدة تُدخل أصناف الرف'),
         h('p', { class: 'muted' }, 'نستخرج كل صنف باسمه وصورته، وسعره إن كان مكتوبًا على الرف. ثم تراجعها قبل أن تُضاف.')),
+      file ? h('div', { class: 'sh-again' }, h('img', { class: 'sh-photo', src: url(file), alt: 'صورة الرف' }), button('جرّب مرة أخرى بالصورة نفسها', { block: true, size: 'lg', icon: 'undo', onclick: () => read(file) })) : null,
       photoButtons(read, { shoot: 'صوّر الرف', pick: 'من الصور' }),
       h('ul', { class: 'sh-tips' },
         h('li', null, 'صوّر رفًا أو رفّين من الأمام، قريبًا حتى تُقرأ الأسماء.'),
@@ -51,14 +53,13 @@ export async function renderShelf(el) {
 
   async function read(file) {
     fill(body, h('img', { class: 'sh-photo', src: url(file), alt: 'صورة الرف' }), readingLine('أقرأ الرف وأقص صور الأصناف… قد تأخذ نصف دقيقة'));
-    const stop = (msg) => { if (gone) return; feedback.error(); paintStart(msg); };
+    const stop = (msg, again = false) => { if (gone) return; feedback.error(); paintStart(msg, again ? file : null); };
     let image;
     try { image = await readableImage(file); } catch { return stop('تعذّرت قراءة ملف الصورة. جرّب صورة أخرى.'); }
-    const state = await readState();
-    if (state !== 'on') return stop(state === 'off' ? 'المساعد الذكي متوقف. شغّله من «محاسبك الافتراضي» لتُقرأ صورة الرف.' : 'قراءة الرف تحتاج الإنترنت. تأكد من الاتصال وجرّب مرة أخرى.');
+    if (await readOff()) return stop('المساعد الذكي متوقف. شغّله من «محاسبك الافتراضي» ثم جرّب مرة أخرى.', true);
     let shelf;
     try { shelf = parseShelf(await readImages([image.url], 'shelf', { categories: cats.map((c) => c.name).slice(0, 40) })); }
-    catch (e) { console.warn(e); return stop(errorText(e.code, e.shop)); }
+    catch (e) { console.warn(e); return stop(errorText(e.code, e.shop), e.code !== 'daily limit'); }
     if (!shelf?.items.length) return stop(shelf?.problem || 'لم أجد أصنافًا واضحة في الصورة. صوّر رفًا أو رفّين من الأمام، قريبًا حتى تُقرأ الأسماء.');
     let cuts = [];
     if (pictures) try { cuts = await cutImages(file, shelf.items.map((it) => it.box)); } catch (e) { console.warn(e); }
