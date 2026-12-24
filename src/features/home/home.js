@@ -22,7 +22,7 @@ import { readPrefs } from '../settings/settings.js';
 import { editPins } from './pins.js';
 import { updateBanner } from '../settings/update.js';
 import { raffBanner } from '../raff/raff.js';
-import { localDay } from '../../domain/offers.js';
+import { localDay, AR_DATE } from '../../domain/offers.js';
 import { agendaFor } from '../../domain/agenda.js';
 import { rateText } from '../../domain/commission.js';
 import { pinnedActions } from '../../domain/actions.js';
@@ -38,7 +38,7 @@ export function renderHome(el) {
   const goalBox = h('div');
   const today = new Date();
   // ca-gregory: بعض الأجهزة تعرض التاريخ العربي هجريًا إن لم يُطلب الميلادي صراحة
-  const dateText = today.toLocaleDateString('ar-PS-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const dateText = today.toLocaleDateString(AR_DATE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   const guide = h('div');
   const dailyBox = h('div', null, dailyReportBanner());

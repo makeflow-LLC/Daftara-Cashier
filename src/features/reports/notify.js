@@ -1,5 +1,6 @@
 // إعداد التنبيهات على هذا الجهاز (core/notify.js): بطاقة في شاشة تقرير اليوم، ولافتة في الرئيسية
 // تدعو لتفعيلها مرة واحدة على أندرويد (أندرويد 13 وما بعده يسأل المستخدم عن الإذن).
+import { AR_DATE } from '../../domain/offers.js';
 import { h, fill } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { button, input, switchRow } from '../../ui/components.js';
@@ -12,7 +13,7 @@ function when(list) {
   if (!list.length) return 'لا شيء مجدول في الأيام السبعة القادمة';
   const x = list[0];
   const d = new Date(x.at);
-  const day = d.toLocaleDateString('ar-PS-u-ca-gregory-nu-latn', { weekday: 'long' });
+  const day = d.toLocaleDateString(AR_DATE, { weekday: 'long' });
   const t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return `القادم: ${day} ${t} — ${x.title} (${list.length} مجدولة لأسبوع)`;
 }

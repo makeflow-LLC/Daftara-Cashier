@@ -348,7 +348,9 @@ export async function startInlineScanner({ box, onCode, onStatus = () => {} }) {
       await native.startScan({ formats: FORMATS, lensFacing: 'BACK' });
       try { ctl.torch = (await native.isTorchAvailable()).available; } catch { /* */ }
       const zoom = await setupZoom(native);
-      overlay = h('div', { class: 'cam-overlay' }, h('span', { class: 'cam-hint' }, SCAN_HINT), zoom);
+      // الفلاش مع التكبير داخل نافذة الكاميرا: في رأس الصفحة كان يأكل اسمها على الجوال
+      const torch = ctl.torch ? h('button', { class: 'zoom-btn cam-torch', type: 'button', 'aria-label': 'الفلاش', onclick: (e) => { e.currentTarget.classList.toggle('on'); ctl.toggleTorch(); } }, icon('flash', 20)) : null;
+      overlay = h('div', { class: 'cam-overlay' }, h('span', { class: 'cam-hint' }, SCAN_HINT), h('span', { class: 'cam-tools' }, torch, zoom));
       box.append(overlay);
       onStatus('');
       return ctl;
