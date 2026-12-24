@@ -1186,7 +1186,6 @@ body{font-weight:500}
 .link-box{margin-top:var(--space-3)}
 
 /* ---------------- التحديثات ---------------- */
-.update-banner{margin:0 0 var(--space-4);background:var(--violet-100);border-color:#cbb6f2;color:var(--violet-700)}
 .update-notes li{margin-bottom:6px}
 .update-notes b{display:block}
 
@@ -2364,3 +2363,14 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 @keyframes helpBeat{0%,45%,100%{transform:none}14%{transform:scale(1.14)}26%{transform:scale(1)}36%{transform:scale(1.07)}}
 @keyframes helpRing{0%,10%{transform:scale(1);opacity:0}16%{opacity:.7}55%,100%{transform:scale(1.65);opacity:0}}
 @keyframes helpGlow{0%,45%,100%{opacity:0}20%{opacity:.7}}
+
+/* ---------------- تحديث جديد: أعلى الرئيسية و«المزيد» ---------------- */
+.update-now{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 var(--space-3);padding:12px 14px;border-radius:22px;text-align:right;color:#fff;background:linear-gradient(145deg,#1277f0,#0a3fae);box-shadow:0 8px 18px -8px #0a3fae}
+.update-now:active{transform:scale(.985)}
+.update-ic{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:32%;background:rgba(255,255,255,.18)}
+.update-now strong{display:block;font-size:16.5px;line-height:1.5}
+.update-what{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13.5px;color:#dfeaff}
+.update-now .row-main{min-width:0}
+.update-cta{flex:none;display:flex;align-items:center;min-height:42px;padding:0 14px;border-radius:14px;background:#fff;color:#0a3fae;font-size:15px;font-weight:700;white-space:nowrap}
+@media (max-width:359px){.update-now{flex-wrap:wrap}.update-now .row-main{flex:1 1 60%}.update-cta{flex:1 1 100%;justify-content:center}}
+.big-text .update-now{flex-wrap:wrap}.big-text .update-now .row-main{flex:1 1 60%}.big-text .update-cta{flex:1 1 100%;justify-content:center}

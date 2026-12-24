@@ -10,11 +10,13 @@ import { openFeedback } from '../help/feedback.js';
 import { makeflowMark, textSizeSheet } from '../settings/settings.js';
 import { lockNow } from '../staff/staff.js';
 import { shootInvoice } from '../inventory/read-invoice.js';
+import { updateBanner } from '../settings/update.js';
 import { searchPill } from '../search/search.js';
 import { COACH_NAME } from '../../domain/coach.js';
 
 export function renderMore(el) {
   const can = (p) => app.can(p);
+  const updateBox = updateBanner({ always: true });
   const tile = (ic, label, tone, onclick, show = true) => !show ? null : h('button', { class: `hub-tile hub-${tone}`, type: 'button', onclick }, h('span', { class: 'hub-ic' }, icon(ic, 28)), h('span', { class: 'hub-label' }, label));
   // قسم بعنوانه، ويختفي العنوان إن لم يبقَ تحته شيء لصلاحيات هذا المستخدم
   const group = (title, ...tiles) => (tiles.some(Boolean) ? [h('h2', { class: 'section-title' }, title), h('div', { class: 'hub' }, ...tiles)] : []);
@@ -40,6 +42,7 @@ export function renderMore(el) {
 
   el.append(header('المزيد', { actions: [syncBadge()] }), h('div', { class: 'page' },
     searchPill('ابحث عن أي قسم أو اسم أو فاتورة'),
+    updateBox,
     shopCard,
     ...group('البيع',
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
@@ -82,4 +85,5 @@ export function renderMore(el) {
     h('p', { class: 'made-by' }, 'دفترة كاشير ', h('span', { class: 'num' }, app.info.version), app.config.release ? '' : ' — نسخة تجريبية'),
     makeflowMark(),
   ));
+  return () => updateBox.cleanup();
 }

@@ -70,6 +70,7 @@ export function renderHome(el) {
       kpis),
     h('div', { class: 'page home-page' },
       h('div', { class: 'omni' }, searchPill()),
+      updateBox, // قبل أي شيء آخر: يراه العميل بلا تمرير
       talk,
       // لا يُؤخَّر: توقف الاشتراك، ورسالة أو تعميم من أهل المحل، وطلب جديد من المتجر
       urgent ? licenseBanner() : null,
@@ -84,7 +85,6 @@ export function renderHome(el) {
           stats,
           goalBox,
           h('div', { class: 'home-news' },
-            updateBox,
             installBanner(),
             urgent ? null : licenseBanner(),
             reminderBanner(),
