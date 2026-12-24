@@ -173,7 +173,7 @@ export function renderHome(el) {
     );
     // بعت فاتورة ورجعت: الرقم يصعد من حيث كان إلى حيث صار
     const value = kpis.querySelector('.hero-value .num');
-    if (value) rollNumber(value, lastTotal && lastTotal.day === localDay() ? lastTotal.v : 0, s.salesTotal, (v) => formatMoney(v, app.shop?.base_currency || 'ILS'));
+    if (value) rollNumber(value, lastTotal && lastTotal.day === localDay() ? lastTotal.v : s.salesTotal, s.salesTotal, (v) => formatMoney(v, app.shop?.base_currency || 'ILS'));
     lastTotal = { day: localDay(), v: s.salesTotal };
     fill(stats,
       debts ? h('button', { class: 'stat stat-tap stat-in', type: 'button', onclick: () => navigate('/customers') }, h('div', { class: 'stat-label' }, icon('users', 18), 'لك عند الزبائن'), h('div', { class: 'stat-value' }, secretMoney(debts.total))) : null,

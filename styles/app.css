@@ -1929,7 +1929,7 @@ select.input{appearance:auto;min-height:48px}
 /* «محاسبك الافتراضي» في كل صفحة (1.52): الوجه العائم، فقاعة الاقتراح، والمحادثة فوق الصفحة */
 .coach-face{flex:none;display:inline-block;line-height:0}
 .coach-face.on-brand{border-radius:32%;padding:5px;background:linear-gradient(145deg,var(--brand),#0b5a7a);box-shadow:0 4px 10px rgba(13,110,90,.25)}
-.cf-eyes{transform-origin:24px 20.5px;animation:coachBlink 6s infinite}
+.cf-eyes{transform-origin:24px 20.5px;animation:coachBlink 6s 3}
 @keyframes coachBlink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
 .coach{position:fixed;z-index:29;right:12px;width:56px;height:56px;transition:bottom .2s ease,transform .25s ease,opacity .25s ease}
 .coach.left{right:auto;left:12px}
@@ -2229,7 +2229,7 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 
 /* رأس الرئيسية: موجتان تتحركان ببطء فوق التدرّج (إزاحة فقط، فلا ترهق الجهاز) */
 .home-waves{position:absolute;z-index:0;right:0;left:0;bottom:0;height:64%;overflow:hidden;pointer-events:none}
-.home-waves i{position:absolute;left:0;bottom:0;width:200%;height:100%;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.11' d='M0 50C60 15 140 15 200 50S340 85 400 50V100H0Z'/%3E%3C/svg%3E") 0 100%/50% 100% repeat-x;animation:homeWave 16s linear infinite;will-change:transform}
+.home-waves i{position:absolute;left:0;bottom:0;width:200%;height:100%;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.11' d='M0 50C60 15 140 15 200 50S340 85 400 50V100H0Z'/%3E%3C/svg%3E") 0 100%/50% 100% repeat-x;animation:homeWave 16s linear 2;will-change:transform}
 .home-waves i+i{height:72%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.09' d='M0 45C40 70 90 80 140 60S250 5 310 15S370 26 400 45V100H0Z'/%3E%3C/svg%3E");animation-duration:25s;animation-direction:reverse}
 @keyframes homeWave{to{transform:translateX(-50%)}}
 .askhero-card{margin-bottom:var(--space-4);padding:14px;border:2px solid #b56cff;border-radius:24px;background:linear-gradient(150deg,#f3e9ff,#fff 62%);box-shadow:0 5px 14px rgba(84,32,184,.13)}
@@ -2324,16 +2324,6 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .fab:active{transform:none}.fab:active .ic{transform:scale(.93)}
 .big-text .tab,.big-text .fab{font-size:14px}
 
-/* ---------------- الحركة ---------------- */
-.hub-tile,.quick-btn,.btn,.row-tap,.stat-tap,.seg-btn,.won-bill{position:relative}
-.ripple{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;border-radius:inherit;pointer-events:none}
-.ripple i{position:absolute;border-radius:50%;background:currentColor;opacity:.13;transform:scale(0);animation:ripple .5s ease-out forwards}
-@keyframes ripple{to{transform:scale(1);opacity:0}}
-@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-/* مجموعات قليلة لا كل عنصر وحده: كل عنصر متحرك طبقة رسم، وعشرات منها تثقل على WebView القديم والقوائم الطويلة */
-.entering .hub,.entering .quick-pins,.entering .list{animation:rise .3s ease backwards}
-.entering .hub~.hub,.entering .list~.list,.entering .section~.section .list{animation:none}
-
 /* ---------------- سجل الحركات ---------------- */
 .moves-day{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .moves-count{color:var(--color-muted);font-size:13.5px;font-weight:600;white-space:nowrap}
@@ -2364,11 +2354,11 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .tour-acts .btn-primary{flex:1}.tour-acts .btn-text{white-space:nowrap}
 @supports not (width:min(1px,2px)){.tour-card{width:336px;max-width:calc(100vw - 24px)}}
 
-/* ---------------- زر الشرح «؟»: نبض ولمعة خفيفان حتى يُفتح شرح الصفحة ---------------- */
+/* ---------------- زر الشرح «؟»: أربع نبضات خفيفة عند فتح الصفحة ثم يسكن، حتى يُفتح شرحها ---------------- */
 .help-q{position:relative}
-.fresh .help-q{animation:helpBeat 3.2s ease-in-out infinite}
-.fresh .help-q::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;border:2.5px solid var(--blue);opacity:0;animation:helpRing 3.2s ease-out infinite}
-.fresh .help-q::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.95),rgba(255,255,255,0) 58%);opacity:0;animation:helpGlow 3.2s ease-in-out infinite}
+.fresh .help-q{animation:helpBeat 3.2s ease-in-out 4}
+.fresh .help-q::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;border:2.5px solid var(--blue);opacity:0;animation:helpRing 3.2s ease-out 4}
+.fresh .help-q::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:50%;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.95),rgba(255,255,255,0) 58%);opacity:0;animation:helpGlow 3.2s ease-in-out 4}
 .dark.fresh .help-q::before{border-color:#fff}
 .dark.fresh .help-q::after{background:radial-gradient(circle at 32% 26%,rgba(16,217,138,.75),rgba(16,217,138,0) 62%)}
 @keyframes helpBeat{0%,45%,100%{transform:none}14%{transform:scale(1.14)}26%{transform:scale(1)}36%{transform:scale(1.07)}}
