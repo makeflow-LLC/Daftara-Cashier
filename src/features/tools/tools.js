@@ -50,6 +50,7 @@ export function renderTools(el) {
       row({ icon: 'swap', title: 'النقل من تطبيق دفترة', sub: 'زبائنك وديونهم وتجّارك وأصنافك، من ملف نسخة دفترة', onclick: go('/tools/daftara') }),
       row({ icon: 'swap', title: 'النقل من الأصيل الذهبي', sub: 'أصنافك وزبائنك ومورّدوك بأرصدتهم، من ملف Excel يصدّره الأصيل', onclick: go('/tools/migrate') }))),
     h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'الأصناف'), h('div', { class: 'list' },
+      row({ icon: 'camera', title: 'صوّر الرف', sub: 'صورة للرف تُدخل أصنافه بأسمائها وصورها', onclick: go('/products/shelf') }),
       row({ icon: 'sparkles', title: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، سوبرماركت، عطارة، قرطاسية… اختر ما تبيعه', onclick: go('/products/starter') }),
       row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ارفع ملف أصنافك (‎.xlsx أو ‎.xls أو CSV) فتدخل كلها مرة واحدة', onclick: go('/tools/import') }),
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),

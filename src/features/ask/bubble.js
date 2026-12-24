@@ -19,7 +19,7 @@ import { canSuggest } from './agent.js';
 import { coachFace } from './face.js';
 
 const HIDE = ['/ask', '/lock', '/account/required']; // المحادثة نفسها، وشاشتان بلا تنقّل
-const BARS = '#chrome .tabbar, #view .paybar, #view .sticky-save, #view .remind-bar, #view .chat-bar'; // أشرطة ثابتة أسفل الشاشة
+const BARS = '#chrome .tabbar, #view .paybar, #view .sticky-save, #view .remind-bar, #view .chat-bar, #view .st-foot'; // أشرطة ثابتة أسفل الشاشة
 const SIZE = 56;
 const HINTS = 'cashier-coach';     // حال الاقتراحات على هذا الجهاز
 const PLACE = 'cashier-coach-at';  // أين وضعه المستخدم { side, up }

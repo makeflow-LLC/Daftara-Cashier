@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { textOf } from '../src/domain/assistant.js';
 import { parseReading, readInvoice, readNotice, readStatement } from '../src/domain/reading.js';
+import { parseShelf } from '../src/domain/shelf.js';
+import { nameKey } from '../src/domain/starter.js';
 import { refKey } from '../src/domain/transfers.js';
 
 const { AZURE_AI_KEY: key, AZURE_AI_URL: url } = process.env;
@@ -23,6 +25,9 @@ const cfg = Buffer.from(JSON.stringify({ url, key, fast: 'gpt-6-luna', smart: 'g
 writeFileSync(join(dir, 'config.php'), `<?php return json_decode(base64_decode('${cfg}'), true);\n`, { mode: 0o600 });
 const php = spawn('php', ['-d', 'post_max_size=8M', '-S', `127.0.0.1:${port}`, '-t', dir], { stdio: 'ignore', env: { ...process.env, PHP_CLI_SERVER_WORKERS: '4' } });
 
+// صورة الرف: مكان كل عبوة معروف (shelf.json: [الاسم, أعلى, يسار, أسفل, يمين])، فيُقاس كم يغطي مربع القارئ أقرب عبوة من الصنف نفسه
+const truth = JSON.parse(readFileSync(join(root, 'tests/fixtures/reading/shelf.json'), 'utf8'));
+const overlap = ([a, b, c, d], [e, f, g, i]) => { const w = Math.min(d, i) - Math.max(b, f), t = Math.min(c, g) - Math.max(a, e); const x = w > 0 && t > 0 ? w * t : 0; return x / ((c - a) * (d - b) + (g - e) * (i - f) - x); };
 const near = (a, b) => a === b;
 const CHECKS = {
   invoice: { want: 'invoice', test(r) {
@@ -46,6 +51,17 @@ const CHECKS = {
     const s = readStatement(r.statement);
     return [['kind', r.kind, 'statement'], ['in', s.lines.map((l) => `${l.day}:${l.amount}`).join(), '2026-12-03:8500,2026-12-05:15000,2026-12-07:125000'], ['out', s.out, 2], ['refs', s.lines.map((l) => refKey(l.ref)).join(), '880012,FT26357K4821,880130']];
   } },
+  shelf: { want: 'shelf', more: { categories: ['مشروبات', 'معلبات'] }, parse: parseShelf, test(r) {
+    const find = (...words) => r.items.find((it) => words.every((w) => nameKey(it.name).includes(nameKey(w))));
+    const at = (it) => Math.max(...truth.filter(([n]) => nameKey(n).split(' ').filter((w) => nameKey(it.name).includes(w)).length >= 2).map(([, ...b]) => overlap(it.box, b)), 0);
+    const fits = r.items.map((it) => [it.name, Math.round(at(it) * 100)]);
+    console.log(fits.map(([n, p]) => `  box ${p}% ${n}`).join('\n'));
+    return [
+      ['products', r.items.length, 10], ['tea price', find('شاي')?.price, 9.5], ['tuna price', find('تونه')?.price, 5.5], ['no price', find('حمص')?.price, null],
+      ['both juices', !!find('عصير', 'برتقال') && !!find('عصير', 'تفاح'), true], ['shop category', find('عصير', 'تفاح')?.category, 'مشروبات'],
+      ['boxes on their packs', fits.filter(([, p]) => p >= 60).length, 10],
+    ];
+  } },
 };
 
 let bad = 0;
@@ -54,9 +70,9 @@ try {
   await Promise.all(Object.entries(CHECKS).map(async ([name, c], i) => {
     const image = `data:image/jpeg;base64,${readFileSync(join(root, `tests/fixtures/reading/${name}.jpg`)).toString('base64')}`;
     const t0 = Date.now();
-    const res = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body: JSON.stringify({ task: 'read', want: c.want, tier, images: [image], v: 2, q: `check-${name}-${i}`, device: '0A1B2-C3D4E' }) });
+    const res = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body: JSON.stringify({ task: 'read', want: c.want, tier, images: [image], ...c.more, v: 2, q: `check-${name}-${i}`, device: '0A1B2-C3D4E' }) });
     const j = await res.json().catch(() => ({}));
-    const reading = j.ok ? parseReading(textOf(j.output)) : null;
+    const reading = j.ok ? (c.parse || parseReading)(textOf(j.output)) : null;
     const lines = [];
     if (!reading) { bad++; lines.push(`  FAIL ${j.error || res.status} ${j.status || ''} ${j.detail || ''}`); } else {
       for (const [what, got, want] of c.test(reading)) { const ok = near(got, want); if (!ok) bad++; lines.push(`  ${ok ? 'ok  ' : 'FAIL'} ${what}: ${got}${ok ? '' : ` (expected ${want})`}`); }

@@ -7,6 +7,8 @@
 //          'synced'   مرفوعة (أو نزلت من الخادم) ومحفوظة هنا
 //          'missing'  صورة من جهاز آخر لم تنزل بعد
 
+import { cutArea } from '../domain/shelf.js';
+
 export const MAX_SIDE = 800;
 export const THUMB_SIDE = 160;
 export const TARGET_BYTES = 100 * 1024;
@@ -38,7 +40,7 @@ function toBlob(canvas, type, quality) {
 }
 
 async function render(img, max, targetBytes, type = 'image/webp') {
-  const { w, h } = fitWithin(img.naturalWidth, img.naturalHeight, max);
+  const { w, h } = fitWithin(img.naturalWidth || img.width, img.naturalHeight || img.height, max);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d');
@@ -57,8 +59,30 @@ async function render(img, max, targetBytes, type = 'image/webp') {
 }
 
 /** يضغط صورة من الكاميرا أو المعرض: {blob, thumb, width, height, bytes}. */
-export async function compressImage(file) {
+export async function compressImage(file) { return compress(await loadImage(file)); }
+
+/**
+ * يقص من صورة الرف صورة لكل مربع (domain/shelf.js) بدقة الكاميرا نفسها، مضغوطة كصور الأصناف ومعها small.
+ * واحدة بعد واحدة لا معًا: الجوال الرخيص لا يحمل ثلاثين لوحة رسم دفعة واحدة.
+ */
+export async function cutImages(file, boxes) {
   const img = await loadImage(file);
+  const out = [];
+  for (const box of boxes) {
+    const a = cutArea(box, img.naturalWidth, img.naturalHeight, MAX_SIDE);
+    const c = document.createElement('canvas');
+    c.width = c.height = a.side;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, a.side, a.side);
+    g.drawImage(img, a.sx, a.sy, a.sw, a.sh, a.dx, a.dy, a.dw, a.dh);
+    out.push({ ...(await compress(c)), small: a.small });
+    c.width = c.height = 0;
+  }
+  return out;
+}
+
+async function compress(img) {
   const full = await render(img, MAX_SIDE, TARGET_BYTES);
   const thumb = await render(img, THUMB_SIDE, 12 * 1024);
   return { blob: full.blob, thumb: thumb.blob, width: full.width, height: full.height, bytes: full.blob.size };

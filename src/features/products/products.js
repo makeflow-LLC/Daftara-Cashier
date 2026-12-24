@@ -47,7 +47,8 @@ export function renderProducts(el) {
   const paintTools = () => fill(tools, app.can('products') ? actionRow([
     { label: 'صنف جديد', icon: 'plus', onclick: go('/products/edit') },
     { label: 'أضف بالمسح', tone: 'blue', icon: 'scan', onclick: go('/products/rapid') },
-    app.can('purchases') ? { label: 'صوّر فاتورة', sub: 'تدخل أصنافها وكمياتها وأسعارها', icon: 'camera', onclick: () => shootInvoice(), tone: 'violet' } : null,
+    { label: 'صوّر الرف', sub: 'تدخل أصنافه بأسمائها وصورها', icon: 'camera', onclick: go('/products/shelf'), tone: 'violet' },
+    app.can('purchases') ? { label: 'صوّر فاتورة', sub: 'تدخل أصنافها وكمياتها وأسعارها', icon: 'receipt', onclick: () => shootInvoice(), tone: 'green' } : null,
     { label: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، عطارة…', icon: 'sparkles', onclick: go('/products/starter'), tone: 'amber' },
     { label: 'استيراد أصناف من ملف Excel', sub: 'كل أصنافك مرة واحدة', icon: 'clipboard', onclick: go('/tools/import') },
     { label: 'تحديث الأسعار', sub: 'ارفع أو خفّض مجموعة أصناف معًا', icon: 'tag', onclick: go('/tools/prices') },
@@ -99,6 +100,7 @@ export function renderProducts(el) {
       fill(body, emptyState('box', 'لا أصناف بعد', 'اختر نوع بضاعتك فتدخل أصنافها جاهزة بأسمائها. أصنافك في ملف Excel؟ ارفعه فتدخل كلها مرة واحدة. أو «أضف بالمسح»: امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
         h('div', { class: 'empty-actions' },
           app.can('products') ? button('أصناف جاهزة', { icon: 'sparkles', onclick: () => navigate('/products/starter') }) : null,
+          app.can('products') ? button('صوّر الرف فتدخل أصنافه بصورها', { kind: 'outline', icon: 'camera', onclick: () => navigate('/products/shelf') }) : null,
           app.can('products') && app.can('purchases') ? button('صوّر فاتورة تاجر فتدخل أصنافها', { kind: 'outline', icon: 'camera', onclick: () => shootInvoice() }) : null,
           app.can('products') ? button('ارفع ملف Excel', { kind: 'outline', icon: 'clipboard', onclick: () => navigate('/tools/import') }) : null,
           !app.staff || app.user?.owner ? button('انقل أصنافك من الأصيل الذهبي', { kind: 'outline', icon: 'swap', onclick: () => navigate('/tools/migrate?kind=items') }) : null)));

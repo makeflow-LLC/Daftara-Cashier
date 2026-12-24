@@ -138,6 +138,18 @@ test('proxy: a picture request reaches the model with a fixed shape, no tools, a
     for (const images of [[], null, ['https://example.com/a.jpg'], ['data:image/svg+xml;base64,AAAA'], [`data:image/png;base64,${'A'.repeat(200)}"<`], Array(5).fill(image)]) {
       assert.equal((await post({ task: 'read', images, device, q: 'question2' })).status, 400);
     }
+    // صورة رف: شكل آخر، ومعها تصنيفات المحل
+    assert.equal((await post({ task: 'read', want: 'shelf', tier: 'smart', images: [image], categories: ['مشروبات', 7, ' ألبان '], device, q: 'question1' })).status, 200);
+    const shelf = seen.pop();
+    assert.equal(shelf.model, 'S');
+    assert.equal(shelf.tools, undefined);
+    assert.equal(shelf.text.format.name, 'daftara_shelf');
+    assert.equal(shelf.input[0].content[0].text, 'تصنيفات المحل: مشروبات، ألبان');
+    assert.equal(shelf.input[1].content[1].image_url, image);
+    (function strict(s) {
+      if (s.type === 'object') { assert.deepEqual([...s.required].sort(), Object.keys(s.properties).sort()); assert.equal(s.additionalProperties, false); Object.values(s.properties).forEach(strict); }
+      if (s.items) strict(s.items);
+    }(shelf.text.format.schema));
     // سؤال نصي عادي كما كان، وبحدّه الصغير
     assert.equal((await post({ v: 2, tier: 'fast', input: [{ role: 'user', content: 'مرحبا' }], device, q: 'question3' })).status, 200);
     assert.ok(seen[1].tools.length > 5);
