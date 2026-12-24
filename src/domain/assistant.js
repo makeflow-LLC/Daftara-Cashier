@@ -263,7 +263,7 @@ export const SCREENS = Object.freeze({
   accounting: { route: '/accounting', label: 'المحاسبة', perm: 'cash', feature: 'accounting' },
   settings: { route: '/settings', label: 'الإعدادات', perm: 'settings' },
   staff: { route: '/settings/staff', label: 'الموظفون والصلاحيات', perm: 'owner' },
-  change_log: { route: '/trail', label: 'سجل التعديلات', perm: 'owner' },
+  change_log: { route: '/trail', label: 'سجل الحركات', perm: 'owner' },
   printer: { route: '/settings/printer', label: 'الطابعة', perm: 'settings' },
   features: { route: '/settings/features', label: 'الميزات', perm: 'settings' },
   backup: { route: '/account', label: 'حسابي والنسخ الاحتياطي', perm: 'settings' },

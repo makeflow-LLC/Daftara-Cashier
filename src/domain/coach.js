@@ -5,7 +5,7 @@
 export const COACH_NAME = 'محاسبك الافتراضي';
 
 /** wait: بعد فتح الصفحة. quiet: بلا لمس ولا كتابة. stay: تبقى ثم تنطوي. gap: بين اقتراحين. بالملّي ثانية. */
-export const COACH = { wait: 5000, quiet: 2500, stay: 11000, gap: 45000, perDay: 8, misses: 6 };
+export const COACH = { wait: 2500, quiet: 1500, stay: 9000, gap: 12000, perDay: 25, misses: 6 };
 
 const money = 'see_profit', debts = 'see_debts', buy = 'purchases', cash = 'cash';
 /**
@@ -60,6 +60,103 @@ export const PAGES = {
   catalog: { ask: ['كيف أبعث أصنافي للزبائن على واتساب؟'] },
 };
 
+/**
+ * رسالته الخاصة بكل صفحة: أول ما يقوله حين تفتحها. { text، label، وواحد من: ask سؤال يُرسل | draft كلام يُكتب ليكمله المستخدم | route صفحة | لا شيء = شرح الصفحة }.
+ * perm: لمن يملكها فقط. لا تتكرر رسالة بين صفحتين (tests/coach.test.mjs)، وكل موضوع له شاشة له رسالة.
+ */
+export const SAY = {
+  home: { text: 'أراجع لك مواعيد اليوم: شيكات وأقساط وديون حان وقتها؟', label: 'راجعها', ask: 'شو عندي مواعيد اليوم؟' },
+  more: { text: 'تبحث عن قسم معيّن؟ قل لي ماذا تريد أن تعمل، وأدلّك عليه.', label: 'دلّني', draft: 'أين أجد ' },
+  sale: { text: 'مستعجل؟ قل لي ما باعه الزبون، وأجهّز لك الفاتورة لتراجعها.', label: 'جهّزها', draft: 'بيع ' },
+  returns: { text: 'زبون يريد تبديل صنف بصنف؟ أشرح لك كيف يُحسب الفرق وحده.', label: 'اشرح لي', ask: 'كيف أبدّل صنفًا بصنف؟' },
+  invoices: { text: 'أعرض لك أكبر فواتير هذا الأسبوع؟', label: 'اعرضها', ask: 'شو أكبر فواتير هذا الأسبوع؟' },
+  wallet: { text: 'الزبون يمسح الرمز ويحوّل لك من محفظته. أريك كيف تجهّزه مرة واحدة؟', label: 'أرني' },
+  offers: { text: 'عندك بضاعة واقفة؟ أبحث لك عن أصناف تستاهل عرضًا.', label: 'ابحث لي', ask: 'أي أصناف راكدة تستاهل عرض؟' },
+  products: { text: 'تريد تغيير أسعار قسم كامل؟ قل لي القسم والنسبة، وأجهّزها لك.', label: 'جهّزها', draft: 'ارفع أسعار ' },
+  'product-form': { text: 'تبيع الصنف بالحبة وبالكرتونة؟ أشرح لك كيف تضعهما في بطاقة واحدة.', label: 'اشرح لي', ask: 'كيف أبيع نفس الصنف بالحبة وبالكرتونة؟' },
+  rapid: { text: 'امسح، اكتب الاسم والسعر، ثم امسح التالي. أريك أسرع طريقة لإدخال الرف كله؟', label: 'أرني' },
+  categories: { text: 'التصنيفات تجعل البحث أسرع وتغيير الأسعار أسهل. أشرح لك كيف ترتّبها؟', label: 'اشرح لي' },
+  tools: { text: 'عندك عمل على أصناف كثيرة؟ أدلّك على الأداة التي تختصره.', label: 'دلّني' },
+  starter: { text: 'لا تكتب الأسماء من الصفر: اختر نوع محلك وتدخل أصنافه جاهزة. أشرح لك؟', label: 'اشرح لي' },
+  import: { text: 'ملف Excel جاهز عندك؟ أشرح لك كيف ترتّب أعمدته قبل رفعه.', label: 'اشرح لي' },
+  daftara: { text: 'أنقل معك ديونك من تطبيق دفترة خطوة بخطوة. نبدأ من تنزيل الملف؟', label: 'نبدأ' },
+  migrate: { text: 'تنتقل من الأصيل الذهبي؟ أشرح لك أي ملف تُخرجه منه وكيف ترفعه.', label: 'اشرح لي' },
+  prices: { text: 'ارتفعت الأسعار عند التاجر؟ قل لي القسم والنسبة، وأحضّر التغيير لتراجعه.', label: 'حضّره', draft: 'ارفع أسعار المشروبات ' },
+  labels: { text: 'صنف بلا باركود؟ أشرح لك كيف تطبع له ملصقًا وتمسحه بعدها.', label: 'اشرح لي', ask: 'كيف أطبع باركود لصنف بلا باركود؟' },
+  customers: { text: 'زبون دفع لك الآن؟ قل لي اسمه والمبلغ، وأسجّلها بعد موافقتك.', label: 'سجّل دفعة', draft: 'دفعة من ' },
+  'customers-import': { text: 'دفتر ديونك في ملف؟ أشرح لك كيف يدخل الزبائن بأرصدتهم مرة واحدة.', label: 'اشرح لي' },
+  customer: { text: 'أكتب لك تذكيرًا لطيفًا لهذا الزبون يُرسل على واتساب؟', label: 'اكتبه', ask: 'اكتب له تذكيرًا لطيفًا على واتساب', perm: debts },
+  remind: { text: 'من أين تبدأ؟ أقول لك من تأخر في الدفع أكثر من شهر.', label: 'قل لي', ask: 'مين تأخر في الدفع أكثر من شهر؟', perm: debts },
+  aging: { text: 'أقدم دين هو الأصعب تحصيلًا. أريك لمن هو؟', label: 'أرني', ask: 'مين أقدم دين عندي؟', perm: debts },
+  installments: { text: 'أعرف لك من عليه قسط هذا الأسبوع؟', label: 'اعرف لي', ask: 'مين عليه قسط هذا الأسبوع؟', perm: debts },
+  loyalty: { text: 'النقاط تُرجع الزبون إليك. أشرح لك كم تعطي وكم تخصم؟', label: 'اشرح لي' },
+  suppliers: { text: 'أجمع لك كم عليك للتجار كلهم؟', label: 'اجمعها', ask: 'كم عليّ للتجار كلهم؟', perm: buy },
+  supplier: { text: 'أحسب لك كم اشتريت من هذا التاجر هذا الشهر؟', label: 'احسبها', ask: 'كم اشتريت من هذا التاجر هذا الشهر؟', perm: buy },
+  inventory: { text: 'أحضّر لك قائمة ما ينقصك لتطلبه من التاجر؟', label: 'حضّرها', route: '/inventory/assistant', perm: buy },
+  purchase: { text: 'معك فاتورة التاجر؟ صوّرها، وأقرأ لك أصنافها وأسعارها.', label: 'صوّرها', route: '/inventory/purchase?photo=1', perm: buy },
+  'purchase-return': { text: 'بضاعة تالفة أو زائدة؟ أشرح لك كيف ينزل ثمنها من حساب التاجر.', label: 'اشرح لي' },
+  assistant: { text: 'لا تعرف كم تطلب؟ أحسبها لك من سرعة بيعك.', label: 'احسبها', ask: 'شو لازم أطلب هذا الأسبوع؟', perm: buy },
+  count: { text: 'الجرد لا يحتاج إغلاق المحل. أشرح لك كيف تجرد رفًا كل يوم؟', label: 'اشرح لي', ask: 'كيف أعمل جرد بدون ما أسكّر المحل؟' },
+  warehouses: { text: 'بضاعتك في أكثر من مكان؟ أشرح لك كيف تعرف ما في كل مخزن.', label: 'اشرح لي' },
+  transfer: { text: 'تنقل بضاعة من المخزن إلى الرف؟ أشرح لك كيف تبقى الكميات صحيحة.', label: 'اشرح لي' },
+  cash: { text: 'عددت النقد؟ قل لي كم في الدرج، وأغلق الصندوق بعد موافقتك.', label: 'أغلقه', draft: 'سكّر الصندوق، عدّيت ', perm: cash },
+  transfers: { text: 'أجمع لك ما وصلك من تحويلات هذا الأسبوع؟', label: 'اجمعها', ask: 'كم وصلني تحويلات هذا الأسبوع؟', perm: cash },
+  expenses: { text: 'دفعت كهرباء أو إيجارًا؟ قل لي المبلغ، وأسجّله عنك.', label: 'سجّل مصروفًا', draft: 'سجّل مصروف ', perm: cash },
+  payroll: { text: 'أراجع لك من لم يأخذ راتبه بعد؟', label: 'راجع', ask: 'مين ما أخذ راتبه لهلأ؟', perm: 'owner' },
+  reports: { text: 'أقارن لك هذا الشهر بالشهر الماضي وأقول لك ما تغيّر؟', label: 'قارن لي', ask: 'قارن لي هذا الشهر بالشهر الماضي', perm: 'reports' },
+  daily: { text: 'هل كان اليوم أحسن من أمس؟ أقارنهما لك.', label: 'قارنهما', ask: 'كيف كان اليوم مقارنة بأمس؟', perm: 'reports' },
+  ask: { text: 'اسألني بكلامك العادي، أو قل لي ما أسجّله.', label: 'أرني كيف' },
+  health: { text: 'أقول لك أول شيء تصلحه في محلك؟', label: 'قل لي', ask: 'شو أول شيء أصلّحه في محلي؟', perm: 'reports' },
+  accounting: { text: 'أين مالك الآن؟ أجمع لك النقد وما في البنك.', label: 'اجمعه', ask: 'كم عندي نقد وفي البنك؟', perm: cash },
+  boxes: { text: 'عندك خزنة أو حساب بنك أو محفظة؟ أشرح لك كيف تضيفها وتنقل بينها.', label: 'اشرح لي' },
+  vouchers: { text: 'سند قبض أم سند صرف؟ أوضّح لك متى تستعمل كل واحد.', label: 'وضّح لي', ask: 'شو الفرق بين سند القبض وسند الصرف؟' },
+  cheques: { text: 'أنبّهك إلى الشيكات القريب موعدها؟', label: 'أرني', ask: 'شو الشيكات القريبة؟', perm: cash },
+  trial: { text: 'مدين ودائن؟ أشرح لك ميزان المراجعة بكلام بسيط.', label: 'اشرح لي' },
+  ledger: { text: 'تريد كشف حركة حساب واحد؟ أشرح لك كيف تقرأ دفتر الأستاذ.', label: 'اشرح لي' },
+  journal: { text: 'القيود هنا تُكتب وحدها. أشرح لك ما يعنيه كل قيد؟', label: 'اشرح لي' },
+  statements: { text: 'أشرح لك قائمة الدخل ببساطة: من أين جاء الربح وأين ذهب؟', label: 'اشرح لي', ask: 'اشرح لي قائمة الدخل ببساطة', perm: 'reports' },
+  centers: { text: 'أي قسم في محلك يربح وأيها يخسر؟ أشرح لك كيف تعرف.', label: 'اشرح لي' },
+  closing: { text: 'قبل أن تُقفل السنة: أشرح لك ما تراجعه، وما الذي لا يتغيّر بعدها.', label: 'اشرح لي' },
+  tax: { text: 'مشتغل مرخّص؟ أشرح لك كيف تُحسب ضريبتك وما تدفعه للدائرة.', label: 'اشرح لي' },
+  quotes: { text: 'وافق الزبون على العرض؟ أشرح لك كيف يصير فاتورة بضغطة.', label: 'اشرح لي', ask: 'كيف أحوّل عرض السعر لفاتورة؟' },
+  orders: { text: 'أرتّب لك الطلبيات التي تُسلَّم اليوم؟', label: 'رتّبها', ask: 'شو الطلبيات اللي لازم تتسلّم اليوم؟' },
+  staff: { text: 'لا تريد أن يرى الموظف أرباحك؟ أشرح لك كيف تخفيها عنه.', label: 'اشرح لي', ask: 'كيف أمنع الموظف من رؤية الربح؟' },
+  trail: { text: 'تبحث عن حركة معيّنة؟ أشرح لك كيف تعرف من فعلها ومتى.', label: 'اشرح لي' },
+  lock: { text: 'نسيت رمزك؟ أشرح لك ما تفعله.', label: 'اشرح لي' },
+  chat: { text: 'تعميم واحد يصل كل موظفيك، وتعرف من قرأه. أشرح لك؟', label: 'اشرح لي' },
+  devices: { text: 'تحتار أي جهاز تشتري؟ اسألني قبل أن تدفع.', label: 'انصحني', ask: 'أي طابعة أشتري للفواتير؟' },
+  printer: { text: 'الطابعة لا تطبع؟ نفحصها معًا خطوة بخطوة.', label: 'نفحصها', ask: 'الطابعة ما بتطبع، شو أعمل؟' },
+  scanner: { text: 'وصّل القارئ وامسح أي علبة هنا. لم يظهر شيء؟ أشرح لك السبب.', label: 'اشرح لي' },
+  'customer-display': { text: 'جهازك بشاشتين؟ أشرح لك كيف يرى الزبون حسابه وحده.', label: 'اشرح لي' },
+  scale: { text: 'تبيع بالوزن؟ أشرح لك كيف يدخل الوزن الفاتورة وحده.', label: 'اشرح لي' },
+  'label-printer': { text: 'تريد السعر على كل قطعة؟ أشرح لك كيف تضبط مقاس الملصق.', label: 'اشرح لي' },
+  account: { text: 'لو ضاع جوالك، هل ترجع بياناتك؟ أشرح لك كيف تطمئن.', label: 'اشرح لي' },
+  subscribe: { text: 'عندك سؤال عن الاشتراك أو الدفع؟ أوضّحه لك.', label: 'وضّح لي' },
+  settings: { text: 'أول إعداد يستحق وقتك: حماية بياناتك من الضياع. أشرح لك؟', label: 'اشرح لي', ask: 'كيف أحمي بياناتي من الضياع؟' },
+  shop: { text: 'شعارك ورقمك يظهران أعلى كل فاتورة. أشرح لك كيف تضيفهما؟', label: 'اشرح لي' },
+  features: { text: 'شاشات كثيرة لا تحتاجها؟ أشرح لك ما الذي تطفئه بأمان.', label: 'اشرح لي' },
+  currencies: { text: 'زبون يدفع بالدولار أو الدينار؟ أشرح لك كيف يُحسب الباقي.', label: 'اشرح لي' },
+  payments: { text: 'تقبض بمحفظة أو بنك؟ أشرح لك كيف تضيفهما إلى شاشة الدفع.', label: 'اشرح لي' },
+  sms: { text: 'رسالة تصل الزبون بعد كل دين أو دفعة. أشرح لك كيف تشغّلها؟', label: 'اشرح لي' },
+  catalog: { text: 'رابط واحد فيه أصنافك يصل زبائنك على واتساب. أشرح لك كيف؟', label: 'اشرح لي', ask: 'كيف أبعث أصنافي للزبائن على واتساب؟' },
+  raff: { text: 'تريد أن تبيع على الإنترنت؟ أشرح لك كيف تنشر أصنافك على رفّ.', label: 'اشرح لي' },
+  sync: { text: 'كل شيء محفوظ على الخادم؟ أشرح لك كيف تتأكد من هنا.', label: 'اشرح لي' },
+  appearance: { text: 'تريد قفل التطبيق بالبصمة أو تغيير الأصوات؟ أدلّك على مكانها.', label: 'دلّني' },
+  about: { text: 'تريد أن تعرف هل عندك آخر إصدار؟ أشرح لك كيف تحدّث.', label: 'اشرح لي' },
+  help: { text: 'بدل البحث في الدليل، اكتب لي سؤالك وأجيبك مباشرة.', label: 'اسألني', draft: '' },
+};
+
+/** رسالة الصفحة اقتراحًا جاهزًا، أو null لمن لا يملك صلاحيتها. */
+export function pageSay(topicId, can = () => true) {
+  const s = SAY[topicId];
+  if (!s || (s.perm && !can(s.perm))) return null;
+  const base = { say: true, text: s.text, label: s.label };
+  if (s.ask) return { ...base, kind: 'ask', value: s.ask };
+  if (s.draft !== undefined) return { ...base, kind: 'task', value: s.draft };
+  if (s.route) return { ...base, kind: 'route', route: s.route };
+  return { ...base, kind: 'help' };
+}
+
 const allowed = (list, can) => (list || []).map((x) => (Array.isArray(x) ? x : [x, null])).filter(([, p]) => !p || can(p)).map(([t]) => t);
 
 /** أزرار المحادثة في هذه الصفحة: [{ kind: 'ask' | 'task', text }]، حتى 4. */
@@ -99,17 +196,20 @@ export function liveHintFor(topicId, facts = {}) {
 export const INTRO = { kind: 'open', text: `أهلًا، أنا ${COACH_NAME}. اسألني عن محلك، أو قل لي ما أسجّله عنك.`, label: 'جرّبني' };
 
 /**
- * أي اقتراح الآن؟ ما رآه في الدفاتر أولًا، ثم نوع مختلف كل مرة (سؤال، مهمة، شرح، استفسار) حتى لا يتكرر الكلام.
- * turn: كم اقتراحًا عُرض على هذا الجهاز من قبل.
+ * أي اقتراح الآن؟ ما رآه في الدفاتر أولًا، ثم رسالة الصفحة الخاصة بها، ثم نوع مختلف كل زيارة (سؤال، مهمة، شرح، استفسار).
+ * turn: كم اقتراحًا عُرض على هذا الجهاز من قبل. seen: كم مرة تكلّم في هذه الصفحة نفسها.
  */
-export function pickHint(topic, turn, opts = {}) {
+export function pickHint(topic, turn, { seen = turn - 1, ...opts } = {}) {
   if (turn === 0) return INTRO;
   const all = pageHints(topic, opts);
   if (all[0].kind === 'live') return all[0];
+  const say = pageSay(topic.id, opts.can);
+  if (say && seen % 5 === 0) return say; // ثم ترجع بعد أن يقول غيرها
+  const at = say ? seen - Math.floor(seen / 5) - 1 : seen;
   const order = ['ask', 'task', 'help', 'open'];
   for (let i = 0; i < order.length; i++) {
-    const same = all.filter((x) => x.kind === order[(turn - 1 + i) % order.length]);
-    if (same.length) return same[Math.floor((turn - 1) / order.length) % same.length];
+    const same = all.filter((x) => x.kind === order[(at + i) % order.length]);
+    if (same.length) return same[Math.floor(at / order.length) % same.length];
   }
   return INTRO;
 }
@@ -119,8 +219,9 @@ export function pickHint(topic, turn, opts = {}) {
 export function hintState(raw, day) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const turn = Number.isInteger(r.turn) && r.turn >= 0 ? r.turn : 0;
-  if (r.day !== day) return { day, turn, count: 0, misses: 0, last: 0, shown: [] };
-  return { day, turn, count: r.count || 0, misses: r.misses || 0, last: r.last || 0, shown: Array.isArray(r.shown) ? r.shown : [] };
+  const seen = r.seen && typeof r.seen === 'object' && !Array.isArray(r.seen) ? r.seen : {};
+  if (r.day !== day) return { day, turn, seen, count: 0, misses: 0, last: 0, shown: [] };
+  return { day, turn, seen, count: r.count || 0, misses: r.misses || 0, last: r.last || 0, shown: Array.isArray(r.shown) ? r.shown : [] };
 }
 
 /** كم ننتظر قبل أن يجوز اقتراح في هذه الصفحة؟ 0 = الآن، null = ليس اليوم. */
@@ -129,13 +230,15 @@ export function hintDelay(st, topicId, now) {
   return Math.max(0, Math.min(COACH.gap, st.last + COACH.gap - now));
 }
 
-export function hintShown(st, topicId, now) {
-  return { ...st, turn: st.turn + 1, count: st.count + 1, last: now, shown: [...st.shown, topicId] };
+/** intro: عرّف بنفسه ولم يقل رسالة الصفحة بعد، فلا تُحسب لها. */
+export function hintShown(st, topicId, now, intro = false) {
+  if (intro) return { ...st, turn: st.turn + 1, count: st.count + 1, last: now };
+  return { ...st, seen: { ...st.seen, [topicId]: (st.seen?.[topicId] || 0) + 1 }, turn: st.turn + 1, count: st.count + 1, last: now, shown: [...st.shown, topicId] };
 }
 
-/** كيف انتهى؟ used: استعمله فيبقى مرحّبًا به. closed: أغلقه بيده. ignored: انطوى وحده. */
+/** كيف انتهى؟ used: استعمله فيبقى مرحّبًا به. closed: أغلقه بيده (ثلاث مرات متتالية = كفى اليوم). ignored: انطوى وحده، ولكل صفحة رسالة مختلفة فلا يُحسب عليه. */
 export function hintEnded(st, how) {
-  return { ...st, misses: how === 'used' ? 0 : st.misses + (how === 'closed' ? 2 : 1) };
+  return { ...st, misses: how === 'used' ? 0 : st.misses + (how === 'closed' ? 2 : 0) };
 }
 
 /** انتهت أسئلة اليوم؟ q: آخر ما قاله الوسيط اليوم أو null. unlimited: المساعد في الاشتراك (وقد يكون فُعّل بعد أن انتهت المجانية). */

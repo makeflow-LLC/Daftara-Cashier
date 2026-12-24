@@ -45,7 +45,7 @@ export const updates = {
   /** هل أخفاه المستخدم («لاحقًا») لهذا الإصدار مؤخرًا؟ */
   async snoozed(version) {
     const s = await app.meta.get(SNOOZE);
-    return !!(s && s.version === version && Date.now() - s.at < 3 * 86400000);
+    return !!(s && s.version === version && Date.now() - s.at < 86400000);
   },
   snooze(version) { return app.meta.set(SNOOZE, { version, at: Date.now() }); },
   /** يسأل الخادم الآن. يرجع الإصدار الأحدث أو null. */

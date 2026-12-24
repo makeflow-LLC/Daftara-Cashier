@@ -1,4 +1,5 @@
 // «المزيد»: كل أقسام التطبيق في مربعات كبيرة ملوّنة — الوصول لأي شيء بضغطة.
+import { startTour } from '../help/tour.js';
 import { h } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, syncBadge } from '../../ui/components.js';
@@ -9,11 +10,13 @@ import { openFeedback } from '../help/feedback.js';
 import { makeflowMark, textSizeSheet } from '../settings/settings.js';
 import { lockNow } from '../staff/staff.js';
 import { shootInvoice } from '../inventory/read-invoice.js';
+import { updateBanner } from '../settings/update.js';
 import { searchPill } from '../search/search.js';
 import { COACH_NAME } from '../../domain/coach.js';
 
 export function renderMore(el) {
   const can = (p) => app.can(p);
+  const updateBox = updateBanner({ always: true });
   const tile = (ic, label, tone, onclick, show = true) => !show ? null : h('button', { class: `hub-tile hub-${tone}`, type: 'button', onclick }, h('span', { class: 'hub-ic' }, icon(ic, 28)), h('span', { class: 'hub-label' }, label));
   // قسم بعنوانه، ويختفي العنوان إن لم يبقَ تحته شيء لصلاحيات هذا المستخدم
   const group = (title, ...tiles) => (tiles.some(Boolean) ? [h('h2', { class: 'section-title' }, title), h('div', { class: 'hub' }, ...tiles)] : []);
@@ -39,6 +42,7 @@ export function renderMore(el) {
 
   el.append(header('المزيد', { actions: [syncBadge()] }), h('div', { class: 'page' },
     searchPill('ابحث عن أي قسم أو اسم أو فاتورة'),
+    updateBox,
     shopCard,
     ...group('البيع',
       tile('chart', 'التقارير', 'green', go('/reports'), can('reports')),
@@ -65,7 +69,7 @@ export function renderMore(el) {
     ...group('المحل والتواصل',
       tile('store', 'كتالوج واتساب', 'teal', go('/settings/catalog'), can('settings')),
       tile('lock', 'الموظفون والصلاحيات', 'blue', go('/settings/staff'), isOwner),
-      tile('clipboard', 'سجل التعديلات', 'pink', go('/trail'), isOwner),
+      tile('clipboard', 'سجل الحركات', 'pink', go('/trail'), isOwner),
       raffTile,
       chatTile),
     h('h2', { class: 'section-title' }, 'التطبيق'),
@@ -76,8 +80,10 @@ export function renderMore(el) {
       tile('sliders', 'الإعدادات', 'gray', go('/settings'), can('settings')),
       tile('eye', 'حجم الخط', 'teal', textSizeSheet),
       tile('help', 'المساعدة', 'blue', go('/help')),
+      tile('rocket', 'جولة سريعة', 'violet', startTour),
       tile('chat', 'أرسل ملاحظة', 'green', () => openFeedback('note'))),
     h('p', { class: 'made-by' }, 'دفترة كاشير ', h('span', { class: 'num' }, app.info.version), app.config.release ? '' : ' — نسخة تجريبية'),
     makeflowMark(),
   ));
+  return () => updateBox.cleanup();
 }

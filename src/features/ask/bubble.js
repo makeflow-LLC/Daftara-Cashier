@@ -11,7 +11,7 @@ import { navigate, onRoute } from '../../core/router.js';
 import { canListen } from '../../core/voice.js';
 import { localDay } from '../../domain/offers.js';
 import { topicForPath } from '../../domain/guide.js';
-import { COACH, COACH_NAME, pickHint, liveHintFor, hintState, hintDelay, hintShown, hintEnded } from '../../domain/coach.js';
+import { COACH, COACH_NAME, INTRO, pickHint, liveHintFor, hintState, hintDelay, hintShown, hintEnded } from '../../domain/coach.js';
 import { readPrefs } from '../settings/settings.js';
 import { openHelpSheet } from '../help/sheet.js';
 import { openAssistant, canAsk } from './ask.js';
@@ -159,7 +159,7 @@ export function mountBubble(root) {
       feedback.tap(); hide('used');
       if (hint.kind === 'help') openHelpSheet(topic);
       else if (hint.route) navigate(hint.route);
-      else openAssistant({ ask: hint.kind === 'ask' ? hint.value : null, draft: hint.draft || (hint.kind === 'task' ? hint.value : null), ...opts });
+      else openAssistant({ ask: hint.kind === 'ask' ? hint.value : null, draft: hint.draft || (hint.kind === 'task' && hint.value ? hint.value : null), ...opts });
     };
     fill(tip,
       h('button', { class: 'coach-x', type: 'button', 'aria-label': 'أغلق الاقتراح', onclick: () => hide('closed') }, icon('x', 16)),
@@ -168,7 +168,7 @@ export function mountBubble(root) {
         h('button', { class: 'coach-go', type: 'button', onclick: () => run() }, hint.label),
         mic && hint.kind === 'open' ? h('button', { class: 'coach-go alt', type: 'button', onclick: () => run({ talk: true }) }, icon('mic', 16), 'تكلّم') : null));
     shown = hint;
-    store(HINTS, hintShown(state(), topic.id, Date.now()));
+    store(HINTS, hintShown(state(), topic.id, Date.now(), hint === INTRO));
     tip.hidden = false; place();
     requestAnimationFrame(() => { tip.classList.add('show'); el.classList.add('talking'); });
     const fold = () => { clearTimeout(stay); stay = setTimeout(() => hide('ignored'), COACH.stay); };
@@ -195,7 +195,8 @@ export function mountBubble(root) {
       const mic = await canListen();
       if (here() !== path) return;
       if (!calm()) { later(); return; }
-      show(pickHint(topic, state().turn, { can: (p) => app.can(p), live }), topic, mic);
+      const st = state();
+      show(pickHint(topic, st.turn, { seen: st.seen[topic.id] || 0, can: (p) => app.can(p), live }), topic, mic);
     };
     timer = setTimeout(tick, COACH.wait);
   }

@@ -27,17 +27,17 @@ export function updateSheet(latest) {
   ), { title: 'تحديث جديد متوفر' });
 }
 
-/** لافتة الرئيسية: تظهر حين يوجد إصدار أحدث (وتختفي 3 أيام بعد «لاحقًا»). */
-export function updateBanner() {
-  const box = h('div');
+/** لافتة أعلى الرئيسية حين يوجد إصدار أحدث (وتختفي يومًا بعد «لاحقًا»). always: أعلى «المزيد»، تبقى حتى يُحدَّث. */
+export function updateBanner({ always = false } = {}) {
+  const box = h('div', { class: 'update-box' });
   const paint = async () => {
     const a = await updates.available();
-    if (!a || (await updates.snoozed(a.version))) { fill(box); return; }
-    fill(box, h('button', { class: 'beta-banner update-banner', type: 'button', onclick: () => updateSheet(a) },
-      icon('rocket', 26),
-      h('span', { class: 'row-main' }, h('strong', null, 'تحديث جديد متوفر — ', num(a.version)),
-        h('span', null, a.notes && a.notes.length ? a.notes.slice(0, 3).map(noteTitle).join('، ') : 'ميزات وإصلاحات جديدة')),
-      h('span', { class: 'lic-cta' }, 'حدّث')));
+    if (!a || (!always && (await updates.snoozed(a.version)))) { fill(box); return; }
+    fill(box, h('button', { class: 'update-now', type: 'button', onclick: () => updateSheet(a) },
+      h('span', { class: 'update-ic', 'aria-hidden': 'true' }, icon('rocket', 26)),
+      h('span', { class: 'row-main' }, h('strong', null, 'تحديث جديد متوفر ', num(a.version)),
+        h('span', { class: 'update-what' }, a.notes && a.notes.length ? a.notes.slice(0, 3).map(noteTitle).join('، ') : 'ميزات وإصلاحات جديدة')),
+      h('span', { class: 'update-cta' }, 'حدّث الآن')));
   };
   paint();
   const off = app.bus.on('update', paint);

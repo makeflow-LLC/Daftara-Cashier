@@ -73,6 +73,13 @@ export function openSheet(content, { title = null, onClose = null } = {}) {
   return api;
 }
 
+/** طبقة أخرى يغلقها زر الرجوع كالورقة (الجولة). يرجع { remove }. */
+export function pushLayer(close) {
+  const api = { close };
+  sheets.push(api);
+  return { remove() { const i = sheets.indexOf(api); if (i >= 0) sheets.splice(i, 1); } };
+}
+
 /** يغلق كل الأوراق (عند الانتقال لشاشة أخرى). */
 export function closeAllSheets() {
   while (sheets.length) sheets[sheets.length - 1].close();

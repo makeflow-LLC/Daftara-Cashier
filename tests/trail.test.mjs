@@ -135,3 +135,41 @@ test('sessions of different drawers do not close each other; switching systems d
   const parts = splitDrawers([{ at: at(10), delta: 5, by: 'u1' }, { at: at(12), delta: 7, by: 'u2' }], list);
   assert.deepEqual(parts.map((p) => [p.key, p.flows.length, p.sessions.length]), [[null, 1, 1], ['u1', 1, 1], ['u2', 0, 1]]);
 });
+
+test('movements log: every money move and addition once, with who, amount and direction', async () => {
+  const t = await setup();
+  const { bornRow } = await import('../src/domain/trail.js');
+  t.store = createStore({ ...t, trail: { row: trailRow, fold: foldRows, born: bornRow } });
+  const deps = { ...t };
+  const products = createProductRepo(deps), customers = createCustomerRepo(deps), sales = createSaleRepo(deps), expenses = createExpenseRepo(deps);
+  t.as(A);
+  await products.save({ name: 'سكر', sell_price: 400, cost_price: 300, unit: 'piece' });
+  const c = await customers.create({ name: 'أبو علي' });
+  const line = () => makeCustomLine({ name: 'بضاعة', amount: 3000, key: uuid() });
+  const s1 = await sales.checkout({ lines: [line()], customerId: c.id, payments: [{ kind: 'cash', method_id: t.cashM.id, amount: 1000 }, { kind: 'credit', amount: 2000 }] });
+  t.as(null);
+  await customers.recordPayment(c.id, 500);
+  await expenses.save({ category: 'rent', amount: 2000 });
+  await t.store.append('customer_entries', { customer_id: c.id, type: 'adjustment', amount: 700, created_at: '2024-01-05T10:00:00.000Z' });
+  const since = new Date(Date.now() - 9 * 86400000).toISOString();
+  let ev = await t.trail.moves(since);
+  const one = (re) => { const l = ev.filter((e) => re.test(e.title)); assert.equal(l.length, 1, `${re}: ${ev.map((e) => e.title).join(' | ')}`); return l[0]; };
+  assert.deepEqual([one(/^بيع/).by, one(/^بيع/).amount, one(/^بيع/).dir], [A, 3000, 'in']);
+  assert.equal(one(/^بيع/).lines[0], 'أبو علي');
+  assert.match(one(/^بيع/).lines[1], /^نقدًا \+ دين .*20\.00/, 'only what was really paid');
+  assert.deepEqual([one(/^دفعة من أبو علي/).by, one(/^دفعة من/).amount, one(/^دفعة من/).dir], [null, 500, 'in']);
+  assert.deepEqual([one(/^مصروف/).amount, one(/^مصروف/).dir], [2000, 'out']);
+  assert.equal(one(/^صنف جديد: سكر/).by, A);
+  assert.equal(one(/^زبون جديد: أبو علي/).by, A);
+  assert.match(one(/^دين بتاريخ قديم: أبو علي/).lines.join(' '), /05\/01\/2024/);
+  assert.ok(!(await t.trail.events(since)).some((e) => e.kind === 'add'), 'additions are not edits');
+  // تعديل الفاتورة: البيعة سطر واحد بمبلغها الجديد، ومعه سطر التعديل
+  await sales.checkout({ lines: [{ ...line(), unit_price: 2500 }], customerId: c.id, payments: [{ kind: 'cash', method_id: t.cashM.id, amount: 1000 }, { kind: 'credit', amount: 1500 }], replaces: s1.invoice.id });
+  ev = await t.trail.moves(since);
+  assert.equal(one(/^بيع/).amount, 2500); one(/^عُدّلت فاتورة/);
+  assert.ok(ev.every((e, i) => !i || ev[i - 1].at >= e.at), 'newest first');
+  // استيراد مئات الأصناف سطر واحد
+  await t.store.write(async (w) => { for (let i = 0; i < 40; i++) await w.put('products', { name: `ص${i}`, sell_price: 100 }); });
+  ev = await t.trail.moves(since);
+  assert.match(one(/^أُضيف معًا/).title, /40/);
+});

@@ -1,7 +1,7 @@
 // «محاسبك الافتراضي» في كل صفحة: ماذا يعرض ومتى (domain/coach.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COACH, PAGES, INTRO, pageChips, pageHints, liveHintFor, pickHint, hintState, hintDelay, hintShown, hintEnded, quotaSpent } from '../src/domain/coach.js';
+import { COACH, PAGES, SAY, INTRO, pageSay, pageChips, pageHints, liveHintFor, pickHint, hintState, hintDelay, hintShown, hintEnded, quotaSpent } from '../src/domain/coach.js';
 import { TOPICS } from '../src/domain/guide.js';
 import { contextText } from '../src/domain/assistant.js';
 
@@ -26,11 +26,26 @@ test('coach: chips respect permissions and stay few', () => {
 test('coach: introduces itself first, then rotates kinds; unknown pages still help', () => {
   const home = topic('home');
   assert.equal(pickHint(home, 0), INTRO);
-  assert.deepEqual([1, 2, 3, 4, 5].map((n) => pickHint(home, n).kind), ['ask', 'task', 'help', 'open', 'ask']);
-  assert.notEqual(pickHint(home, 1).value, pickHint(home, 5).value);
+  const five = [0, 1, 2, 3, 4, 5].map((seen) => pickHint(home, 9, { seen }));
+  assert.deepEqual(five.map((x) => (x.say ? 'say' : x.kind)), ['say', 'ask', 'task', 'help', 'open', 'say']);
+  assert.notEqual(pickHint(home, 9, { seen: 1 }).value, pickHint(home, 9, { seen: 6 }).value);
   const bare = { id: 'nothing', title: 'صفحة' };
   for (let n = 1; n < 9; n++) assert.ok(['help', 'open'].includes(pickHint(bare, n).kind));
   assert.ok(pageHints(home, { can: () => false }).every((x) => !/ربحت|مصروف/.test(x.text)));
+});
+
+test('coach: every page with a screen says something of its own', () => {
+  const ids = TOPICS.filter((t) => t.routes?.length).map((t) => t.id);
+  assert.deepEqual(ids.filter((id) => !SAY[id]), []);
+  assert.deepEqual(Object.keys(SAY).filter((id) => !ids.includes(id)), []);
+  const texts = Object.values(SAY).map((s) => s.text);
+  assert.equal(new Set(texts).size, texts.length, 'لا تتكرر رسالة');
+  for (const id of ids) assert.equal(pickHint(topic(id), 3, { seen: 0 }).text, SAY[id].text);
+  assert.equal(pageSay('payroll', () => false), null);
+  assert.ok(!pickHint(topic('payroll'), 3, { seen: 0, can: () => false }).say);
+  const st = hintShown(hintState(null, day), 'home', 5, true);
+  assert.deepEqual([st.turn, st.seen.home, st.shown], [1, undefined, []], 'التعريف لا يأكل رسالة الصفحة');
+  assert.equal(hintState(hintShown(st, 'home', 9), '2026-12-24').seen.home, 1, 'يتذكر بين الأيام');
 });
 
 test('coach: what it sees in the books comes first, as counts only', () => {

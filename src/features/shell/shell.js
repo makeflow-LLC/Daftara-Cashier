@@ -31,9 +31,10 @@ const BARE = ['/lock', '/account/required'];
 export function mountShell(root) {
   const buttons = new Map();
   const bar = h('nav', { class: 'tabbar', 'aria-label': 'التنقل' },
+    h('span', { class: 'tab-mark', 'aria-hidden': 'true' }, h('i')), // علامة القسم المفتوح، تنزلق إليه
     ...TABS.map((t) => {
       if (!t) return h('span', { class: 'tab-gap', 'aria-hidden': 'true' });
-      const b = h('button', { class: 'tab', type: 'button', onclick: () => navigate(t.path) }, icon(t.icon, 24), h('span', null, t.label));
+      const b = h('button', { class: 'tab', type: 'button', dataset: { tab: t.id }, onclick: () => { feedback.tap(); navigate(t.path); } }, icon(t.icon, 24), h('span', null, t.label));
       buttons.set(t.id, b);
       return b;
     }),
@@ -54,7 +55,7 @@ export function mountShell(root) {
       app.can('sell') ? h('button', { class: `side-sale ${here() === '/sale' ? 'on' : ''}`, type: 'button', onclick: () => navigate('/sale') }, icon('scan', 24), h('span', null, 'بيع جديد'), kbd('F2')) : null,
       h('button', { class: 'side-find', type: 'button', onclick: openSearch }, icon('search', 20), h('span', null, 'ابحث عن أي شيء'), kbd('Ctrl K')),
       h('div', { class: 'side-items' }, ...visible.map((it, i) => h('button', {
-        class: `side-item ${current === it ? 'on' : ''}`, type: 'button', 'aria-current': current === it ? 'page' : null, onclick: () => navigate(it.path),
+        class: `side-item ${current === it ? 'on' : ''}`, type: 'button', 'aria-current': current === it ? 'page' : null, dataset: { path: it.path }, onclick: () => navigate(it.path),
       }, icon(it.icon, 22), h('span', null, it.label), i < 9 ? kbd(`Alt ${i + 1}`) : null))),
       h('div', { class: 'side-foot' }, syncBadge(), h('span', { class: 'side-hint' }, kbd('F1'), ' شرح الصفحة')));
   }
@@ -66,7 +67,10 @@ export function mountShell(root) {
     fab.hidden = !chrome || !app.can('sell');
     document.body.classList.toggle('has-tabbar', chrome);
     document.body.classList.toggle('has-side', !BARE.includes(here()));
-    for (const [id, b] of buttons) b.classList.toggle('on', id === route.tab);
+    for (const [id, b] of buttons) { b.classList.toggle('on', id === route.tab); if (id === route.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+    const at = TABS.findIndex((t) => t && t.id === route.tab);
+    bar.classList.toggle('no-mark', at < 0);
+    if (at >= 0) bar.style.setProperty('--at', at);
     paintSide();
   });
   app.bus.on('shop', paintSide);
