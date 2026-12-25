@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { purchaseLine, purchaseTotal, buildPurchase, stockAlerts, suggestedOrderQty, reorderText, countSummary, stockWorth } from '../src/domain/inventory.js';
+import { supplyText } from '../src/domain/supply.js';
+import { purchaseLine, purchaseTotal, buildPurchase, stockAlerts, suggestedOrderQty, countSummary, stockWorth } from '../src/domain/inventory.js';
 
 let n = 0;
 const env = (x = {}) => ({ newId: () => `i${++n}`, now: '2026-11-13T10:00:00.000Z', prefix: 'A', seq: 3, ...x });
@@ -48,7 +49,7 @@ test('alerts: out, low, expiring within 30 days, dead stock after 60 days', () =
 });
 
 test('reorder message and stock count differences', () => {
-  const t = reorderText({ shopName: 'بقالة النور', supplierName: 'أبو سامي', items: [{ name: 'حليب', unit: 'piece', qty: 24000 }, { name: 'جبنة', unit: 'kg', qty: 5500 }] });
+  const t = supplyText({ shopName: 'بقالة النور', supplierName: 'أبو سامي', items: [{ name: 'حليب', unit: 'piece', qty: 24000 }, { name: 'جبنة', unit: 'kg', qty: 5500 }] });
   assert.ok(t.includes('1. حليب — 24 قطعة') && t.includes('2. جبنة — 5.5 كغ') && t.includes('أبو سامي'));
   const s = countSummary([
     { product_id: 'a', recorded: 10000, actual: 8000, unit_cost: 400 },

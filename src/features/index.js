@@ -29,6 +29,7 @@ import { renderSuppliers, renderSupplier } from './inventory/suppliers.js';
 import { renderPurchaseReturn } from './inventory/purchase-return.js';
 import { renderCount } from './inventory/count.js';
 import { renderAssistant } from './inventory/assistant.js';
+import { renderSupplies, renderSupply } from './inventory/supply.js';
 import { renderWarehouses, renderWarehouse, renderTransfer } from './inventory/warehouses.js';
 import { renderExpenses } from './expenses/expenses.js';
 import { renderPayroll } from './expenses/payroll.js';
@@ -53,6 +54,9 @@ import { renderSubscribe } from './subscribe/subscribe.js';
 import { renderAccount, renderAccountRequired } from './account/account.js';
 import { renderSmsSettings } from './settings/sms.js';
 import { renderLock, renderStaff } from './staff/staff.js';
+import { renderReps } from './staff/reps.js';
+import { renderShops } from './account/shops.js';
+import { renderShared } from './inventory/shared.js';
 import { renderOffers } from './offers/offers.js';
 import { renderScaleSettings } from './settings/scale.js';
 import { renderTransfers } from './transfers/transfers.js';
@@ -184,6 +188,8 @@ export const MODULES = [
       { path: '/inventory/purchase', perm: 'purchases', write: true, chrome: false, render: renderPurchase },
       { path: '/inventory/purchase-return', perm: 'purchases', write: true, chrome: false, render: renderPurchaseReturn },
       { path: '/inventory/assistant', perm: 'purchases', chrome: false, render: renderAssistant },
+      { path: '/inventory/orders', perm: 'purchases', chrome: false, render: renderSupplies },
+      { path: '/inventory/orders/view', perm: 'purchases', chrome: false, render: renderSupply },
       { path: '/inventory/count', perm: 'purchases', write: true, chrome: false, render: renderCount },
       { path: '/inventory/warehouses', perm: 'purchases', tab: 'settings', chrome: false, render: renderWarehouses },
       { path: '/inventory/warehouse', perm: 'purchases', tab: 'settings', chrome: false, render: renderWarehouse },
@@ -202,6 +208,9 @@ export const MODULES = [
       { path: '/account', perm: 'settings', tab: 'settings', chrome: false, render: renderAccount },
       { path: '/account/required', chrome: false, render: renderAccountRequired },
       { path: '/lock', chrome: false, render: renderLock },
+      { path: '/shared', tab: 'settings', chrome: false, render: renderShared },
+      { path: '/shops', perm: 'owner', tab: 'settings', chrome: false, render: renderShops },
+      { path: '/reps', tab: 'settings', chrome: false, render: renderReps }, // المندوب يرى يومه هو، ومن له التقارير يرى الكل
       { path: '/settings/staff', perm: 'owner', tab: 'settings', chrome: false, render: renderStaff },
       { path: '/settings/sms', perm: 'settings', tab: 'settings', chrome: false, render: renderSmsSettings },
       { path: '/settings/catalog', perm: 'settings', tab: 'settings', chrome: false, render: renderCatalog },

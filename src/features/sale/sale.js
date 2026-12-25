@@ -258,6 +258,8 @@ export function renderSale(el, params = {}) {
       cart.exchange ? h('div', { class: 'cust-chip exchange-chip' }, icon('swap', 16),
         h('span', null, 'تبديل: للزبون ', money(cart.exchange.amount), cart.exchange.number ? [' من المرتجع ', num(cart.exchange.number)] : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
+      // المندوب يبيع من سيارته لا من المحل
+      app.place ? h('div', { class: 'cust-chip place-chip' }, icon('truck', 16), h('span', null, 'من بضاعة ', app.place.name)) : null,
       buyerChip(),
       h('div', { class: 'sale-offers' }, tierChip(), pointsChip(pl), quoteChip(t), memoChip()));
     fill(totalEl,
@@ -555,6 +557,11 @@ export function renderSale(el, params = {}) {
     return r;
   }
 
+  /** المكتوب في المخزون أقل من المبيع: تنبيه لا يمنع البيع. المندوب: ما في سيارته. */
+  function short(p, qty) {
+    toast(app.place ? `تنبيه: ${qty > 0 ? `في ${app.place.name} ${formatQty(qty)} فقط` : `ليس في ${app.place.name}`} من «${p.name}»` : `تنبيه: مخزون «${p.name}» لا يكفي`, { kind: 'info' });
+  }
+
   /** known: جهاز مُسح رقمه نفسه { serial… }، فلا يُسأل عنه. */
   async function addProduct(found, pack0 = null, known = null) {
     // موديل (تيشيرت): أي مقاس ولون؟ ثم يُباع كأي صنف
@@ -566,7 +573,7 @@ export function renderSale(el, params = {}) {
     const conv = inBase(product0, pack0);
     if (!conv) return;
     const { product, pack } = conv;
-    const s = await app.db.stock.get(product.id);
+    const s = await app.inventory.stockHere(product.id);
     const line = await atPrice(makeLine(product, { pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' }));
     if (unitOf(product.unit).measured && !pack) return askQty(line);
     if (known || (serialsOn && product0.track_serial && !pack)) {
@@ -575,13 +582,13 @@ export function renderSale(el, params = {}) {
       if (r.unit) {
         cart.lines = [...cart.lines, serialLine(line, r.unit, { months: product0.warranty_months || 0 })];
         changed();
-        if (s && s.qty < QTY_SCALE) toast(`تنبيه: مخزون «${product.name}» لا يكفي`, { kind: 'info' });
+        if (s && s.qty < QTY_SCALE) short(product, s.qty);
         return;
       }
     }
     cart.lines = addLine(cart.lines, line);
     changed();
-    if (s && s.qty - (pack ? pack.factor : QTY_SCALE) < 0) toast(`تنبيه: مخزون «${product.name}» لا يكفي`, { kind: 'info' });
+    if (s && s.qty - (pack ? pack.factor : QTY_SCALE) < 0) short(product, s.qty);
   }
 
   /** ما على الرف منتهٍ؟ تنبيه واحد لكل صنف (لا يمنع البيع: قد يكون التاريخ كُتب خطأ). */
@@ -695,7 +702,7 @@ export function renderSale(el, params = {}) {
     }
     const conv = inBase(hit.product);
     if (!conv) return;
-    const s = await app.db.stock.get(hit.product.id);
+    const s = await app.inventory.stockHere(hit.product.id);
     const line = makeLine(conv.product, { qty: hit.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, key: `${hit.product.id}:scale:${code}:${Date.now()}` });
     // ملصق الميزان بسعر المفرق دائمًا: وزنه أو سعره مطبوع عليه
     cart.lines = addLine(cart.lines, { ...line, prices: null, discount: hit.discount || 0 });
@@ -866,7 +873,7 @@ export function renderSale(el, params = {}) {
           if (it.product) {
             const conv = productInBase(it.product, { base, rates: app.shop?.settings?.rates });
             if (conv.error) throw new Error(conv.error);
-            const s = await app.db.stock.get(conv.product.id);
+            const s = await app.inventory.stockHere(conv.product.id);
             let line = await atPrice(makeLine(conv.product, { qty: it.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' }));
             if (it.price !== line.unit_price) line = { ...line, unit_price: it.price, key: `${line.key}:custom` };
             lines = addLine(lines, line);
@@ -1227,7 +1234,7 @@ export function renderSale(el, params = {}) {
       const k = p && await pickVariant(p, { title: `${x.name} × ${formatQty(x.qty)} — أي مقاس؟` });
       const conv = k && inBase(k);
       if (!conv) { toast(`«${x.name}» لم يُضف — اسأل الزبون عن مقاسه ثم أضفه`, { kind: 'info', ms: 6000 }); continue; }
-      const s = await app.db.stock.get(k.id);
+      const s = await app.inventory.stockHere(k.id);
       const line = makeLine(conv.product, { qty: x.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null });
       cart.lines = [...cart.lines, { ...line, unit_price: x.price, key: `${k.id}:raffv${i}:custom` }];
       changed();

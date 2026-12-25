@@ -87,6 +87,10 @@ export const TABLES = [
     id: null, shop_id: null, number: '', seq: 0, status: 'new', status_at: null, customer_id: null, customer_name: null,
     phone: null, address: null, channel: null, title: null, details: null, due_date: null, delivery: 'pickup', total: 0,
     deposits: [], invoice_id: null, note: null, device_id: null, created_by: null, ...LWW } },
+  // طلبيات المحل من التجار: ما طُلب (items). ما وصل يُحسب من فواتير الشراء المرتبطة بها (invoices.notes.supply)
+  { name: 'supplier_orders', remote: 'cashier_supplier_orders', mode: 'lww', columns: {
+    id: null, shop_id: null, number: '', seq: 0, status: 'open', status_at: null, supplier_id: null, supplier_name: null,
+    items: [], due_date: null, note: null, sent_at: null, device_id: null, created_by: null, ...LWW } },
   // عروض الأسعار: سلة بأسعارها للزبون قبل أن يقرر؛ تصير فاتورة بيع (invoice_id) أو تنتهي مدتها
   { name: 'quotes', remote: 'cashier_quotes', mode: 'lww', columns: {
     id: null, shop_id: null, number: '', seq: 0, status: 'open', status_at: null, customer_id: null, customer_name: null, phone: null,

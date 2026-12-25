@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0e7a51">
+<title>فاتورة وصلتك</title>
+<!-- فاتورة واحدة في دفترين: من وصلته فاتورة من دفترة كاشير يفتحها هنا بلا تطبيق ويؤكد ما وصله من البضاعة.
+     receive.html?c=<رمز الفاتورة> — البيانات من cashier_share_open، والجواب إلى cashier_share_answer (0031_shared_invoices.sql).
+     المنطق في src/domain/shared.js. ومن عنده دفترة كاشير ينسخ الرمز فتدخل الفاتورة دفتره. -->
+<style>
+:root{--bg:#f3f2f2;--card:#fff;--ink:#201e1d;--muted:#605d5d;--line:rgba(32,30,29,.12);--brand:#0e7a51;--brand-100:#e8f5ee;--brand-700:#085134;
+  --grad:linear-gradient(135deg,#0e7a51 0%,#0b6b63 55%,#0a5577 100%);--warn:#8a4b00;--warn-100:#fff3e0;
+  --font:"Noto Naskh Arabic","Noto Sans Arabic","Geeza Pro",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --num:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color-scheme:only light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px}
+button{font:inherit;cursor:pointer;border:0}
+[hidden]{display:none!important}
+.num{font-family:var(--num);direction:ltr;unicode-bidi:isolate}
+header{background:var(--grad);color:#fff;padding:calc(env(safe-area-inset-top,0px) + 26px) 16px 22px;border-radius:0 0 24px 24px}
+header h1{margin:0 0 4px;font-size:26px}
+header p{margin:2px 0;opacity:.92;font-size:15px}
+main{max-width:640px;margin:0 auto;padding:16px 16px 40px}
+.card{background:var(--card);border-radius:16px;padding:14px;box-shadow:0 1px 2px rgba(45,43,43,.12);margin-bottom:12px}
+.line{padding:12px 0;border-bottom:1px solid var(--line)}
+.line:last-child{border-bottom:0}
+.line b{display:block;font-size:17px;line-height:1.4}
+.line p{margin:2px 0 8px;color:var(--muted);font-size:14px}
+.step{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--brand-100);border-radius:12px;min-height:48px}
+.step button{flex:none;width:52px;height:48px;background:transparent;color:var(--brand-700);font-size:24px;font-weight:700}
+.step input{flex:1;min-width:0;width:100%;border:0;background:transparent;text-align:center;font-family:var(--num);font-size:18px;font-weight:700;color:var(--brand-700);min-height:48px}
+.line.diff .step{background:var(--warn-100)}
+.line.diff .step button,.line.diff .step input,.why{color:var(--warn)}
+.why{font-size:14px;font-weight:700;margin:6px 0 0}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;color:var(--muted);font-size:15px}
+.kv.big{color:var(--ink);font-weight:700;font-size:18px}
+.head{font-weight:700;margin:0 0 4px}
+.hint{color:var(--muted);font-size:14px;line-height:1.6;margin:4px 0}
+label{display:block;margin:10px 0 4px;color:var(--muted);font-size:14px}
+.field{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:12px;border:2px solid var(--line);background:#fff}
+.go{display:block;width:100%;margin-top:12px;background:var(--brand);color:#fff;border-radius:14px;min-height:56px;font-weight:700;font-size:17px;text-align:center}
+.go[disabled]{opacity:.6}
+.ghost{width:100%;margin-top:8px;background:transparent;color:var(--brand-700);min-height:44px;font-weight:700}
+.done{background:var(--brand-100);color:var(--brand-700);font-weight:700;font-size:18px;text-align:center}
+.done.warn{background:var(--warn-100);color:var(--warn)}
+.code{display:block;width:100%;background:var(--bg);border-radius:12px;min-height:52px;font-family:var(--num);font-size:20px;font-weight:700;letter-spacing:1px;color:var(--ink);direction:ltr;margin-top:8px}
+.err{color:var(--warn);font-weight:700;text-align:center;min-height:1.4em;margin:8px 0 0}
+footer{text-align:center;color:var(--muted);font-size:13px;margin-top:24px}
+footer a{color:var(--brand-700)}
+</style>
+</head>
+<body>
+<header id="head"><h1>…</h1></header>
+<main id="main" hidden></main>
+<script src="config.js"></script>
+<script type="module">
+import { formatMoney } from './src/domain/currency.js';
+import { formatQty, parseQty, QTY_SCALE } from './src/domain/units.js';
+import { dateTimeText } from './src/domain/invoice.js';
+import { parseCode, codeText, cleanDoc, cleanAnswer, answerDiffs, diffText, lineQtyText, missingValue, shareProblem } from './src/domain/shared.js';
+
+const $ = (id) => document.getElementById(id);
+const fill = (e, ...kids) => { e.textContent = ''; for (const c of kids.flat()) if (c != null) e.append(c instanceof Node ? c : String(c)); };
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else e.setAttribute(k, v); }
+  fill(e, ...kids);
+  return e;
+};
+const cfg = window.CASHIER_CONFIG || {};
+const code = parseCode(location.search);
+let doc = null;
+const money = (v) => el('span', { class: 'num' }, formatMoney(v, doc.currency));
+
+async function rpc(fn, body) {
+  const r = await fetch(`${cfg.supabaseUrl}/rest/v1/rpc/${fn}`, {
+    method: 'POST', headers: { apikey: cfg.supabaseAnonKey, Authorization: `Bearer ${cfg.supabaseAnonKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+function fail(title, text) { fill($('head'), el('h1', {}, title), el('p', {}, text)); $('main').hidden = true; }
+
+async function load() {
+  if (!code || !cfg.supabaseUrl) return fail('الرابط غير صحيح', 'اطلب من التاجر أن يرسل الرابط من جديد.');
+  let row;
+  try { row = await rpc('cashier_share_open', { p_code: code }); } catch { return fail('تعذّر الاتصال', 'تأكد من الإنترنت ثم أعد فتح الرابط.'); }
+  doc = row && cleanDoc(row.doc);
+  if (!doc) return fail('لم نجد هذه الفاتورة', 'اطلب من التاجر أن يرسل الرابط من جديد.');
+  if (row.status === 'cancelled') return fail('أُلغيت هذه الفاتورة', `ألغاها ${doc.from.name}. تواصل معه مباشرة.`);
+  document.title = `فاتورة ${doc.number} من ${doc.from.name}`;
+  fill($('head'), el('h1', {}, doc.from.name),
+    el('p', {}, 'فاتورة ', el('span', { class: 'num' }, doc.number), ' · ', el('span', { class: 'num' }, dateTimeText(doc.at))),
+    doc.from.phone ? el('p', {}, '📞 ', el('span', { class: 'num' }, doc.from.phone)) : null);
+  $('main').hidden = false;
+  if (row.status === 'answered') done(cleanAnswer(row.answer, doc)); else if (row.taken) taken(); else ask();
+}
+
+const totals = () => el('div', { class: 'card' },
+  doc.discount ? el('div', { class: 'kv' }, el('span', {}, 'خصم'), money(-doc.discount)) : null,
+  el('div', { class: 'kv big' }, el('span', {}, 'المجموع'), money(doc.total)),
+  el('div', { class: 'kv' }, el('span', {}, 'مدفوع'), money(doc.paid)),
+  doc.total > doc.paid ? el('div', { class: 'kv' }, el('span', {}, 'الباقي من هذه الفاتورة'), money(doc.total - doc.paid)) : null);
+const appCard = () => el('div', { class: 'card' }, el('p', { class: 'head' }, 'عندك دفترة كاشير؟'),
+  el('p', { class: 'hint' }, 'افتح التطبيق ← المزيد ← «فواتير التجار»، والصق هذا الرمز: تدخل الفاتورة مخزونك وحسابك مع هذا التاجر بلا كتابة.'),
+  el('button', { class: 'code', type: 'button', onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(codeText(code)); b.textContent = 'نُسخ'; setTimeout(() => { b.textContent = codeText(code); }, 1500); } catch { /* يُكتب باليد */ } } }, codeText(code)));
+const foot = () => el('footer', {}, 'بواسطة ', el('a', { href: 'https://makeflow.tech/apps/cashier/', rel: 'noopener' }, 'دفترة كاشير'));
+
+function ask() {
+  const got = doc.lines.map((l) => l.q);
+  const err = el('p', { class: 'err', role: 'alert' });
+  const go = el('button', { class: 'go', type: 'button' });
+  const by = el('input', { class: 'field', autocomplete: 'name', maxlength: '60', placeholder: 'اختياري' });
+  const note = el('textarea', { class: 'field', rows: '2', maxlength: '300', placeholder: 'مثال: كرتونة مكسورة (اختياري)' });
+  let sure = false;
+  const paintGo = () => { const n = answerDiffs(doc, { lines: got.map((q, i) => ({ i, q })) }).length; sure = false; go.textContent = n ? `أرسل: ${n === 1 ? 'صنف واحد يختلف' : `${n} أصناف تختلف`}` : 'وصلت كاملة'; };
+  const rows = doc.lines.map((l, i) => {
+    const whole = l.q % QTY_SCALE === 0;
+    const box = el('input', { type: 'text', inputmode: whole ? 'numeric' : 'decimal', 'aria-label': `كم وصلك من ${l.n}`, value: formatQty(l.q) });
+    const why = el('p', { class: 'why', hidden: '' });
+    const row = el('div', { class: 'line' }, el('b', {}, l.n), el('p', {}, lineQtyText(l), ' × ', money(l.p), ' = ', money(l.t)),
+      el('div', { class: 'step' }, el('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => set(got[i] - QTY_SCALE) }, '−'), box, el('button', { type: 'button', 'aria-label': 'زيادة', onclick: () => set(got[i] + QTY_SCALE) }, '+')), why);
+    const paint = () => {
+      const d = answerDiffs(doc, { lines: [{ i, q: got[i] }] })[0];
+      row.className = d ? 'line diff' : 'line'; why.hidden = !d; why.textContent = d ? diffText(d) : ''; paintGo();
+    };
+    const set = (q) => { got[i] = Math.max(0, q); box.value = formatQty(got[i]); paint(); };
+    box.addEventListener('focus', () => box.select());
+    box.addEventListener('input', () => { const q = box.value.trim() === '' ? 0 : parseQty(box.value); if (q !== null && q >= 0) { got[i] = q; paint(); } });
+    box.addEventListener('blur', () => { box.value = formatQty(got[i]); });
+    return row;
+  });
+  go.addEventListener('click', async () => {
+    if (got.every((q) => q === 0) && !sure) { sure = true; go.textContent = 'اضغط مرة أخرى: لم يصلك شيء منها'; return; }
+    go.disabled = true; err.textContent = '';
+    const answer = { v: 1, by: by.value.trim() || null, note: note.value.trim() || null, at: new Date().toISOString(), lines: got.map((q, i) => ({ i, q })) };
+    try {
+      const r = await rpc('cashier_share_answer', { p_code: code, p_answer: answer });
+      if (r && r.ok) { done(cleanAnswer(answer, doc), true); return; }
+      if (r && r.reason === 'answered') { load(); return; }
+      err.textContent = r && r.reason === 'taken' ? 'هذه الفاتورة في دفترة كاشير عند صاحب المحل: التأكيد من هناك' : shareProblem(r);
+    } catch { err.textContent = 'تعذّر الإرسال — تأكد من الإنترنت وحاول مرة أخرى'; }
+    go.disabled = false;
+  });
+  fill($('main'),
+    el('div', { class: 'card' }, el('p', { class: 'head' }, 'كم وصلك من كل صنف؟'), el('p', { class: 'hint' }, 'إن نقص شيء فغيّر رقمه. يعرف التاجر اليوم، لا آخر الشهر.'), ...rows),
+    totals(),
+    el('div', { class: 'card' }, el('label', { for: 'by' }, 'من استلم'), by, el('label', { for: 'note' }, 'ملاحظة للتاجر'), note),
+    err, go, el('div', { style: 'height:16px' }), appCard(), foot());
+  by.id = 'by'; note.id = 'note';
+  paintGo();
+}
+function done(answer, now = false) {
+  const diffs = answerDiffs(doc, answer);
+  const miss = missingValue(diffs);
+  fill($('main'),
+    el('div', { class: `card done${diffs.length ? ' warn' : ''}`, role: 'status' }, now ? `شكرًا، وصل جوابك إلى ${doc.from.name}` : 'أُكّد استلام هذه الفاتورة'),
+    el('div', { class: 'card' }, ...(diffs.length ? diffs.map((d) => el('div', { class: 'line' }, el('b', {}, d.name), el('p', {}, diffText(d)))) : [el('p', { class: 'head' }, 'وصلت كاملة'), el('p', { class: 'hint' }, `${doc.lines.length === 1 ? 'صنف واحد' : `${doc.lines.length} أصناف`}`)]),
+      miss ? el('div', { class: 'kv big' }, el('span', {}, 'ثمن الناقص'), money(miss)) : null),
+    totals(), appCard(), foot());
+  scrollTo(0, 0);
+}
+function taken() {
+  fill($('main'), el('div', { class: 'card done' }, 'هذه الفاتورة في دفترة كاشير عند صاحب المحل'),
+    el('div', { class: 'card' }, ...doc.lines.map((l) => el('div', { class: 'line' }, el('b', {}, l.n), el('p', {}, lineQtyText(l), ' × ', money(l.p), ' = ', money(l.t))))), totals(), foot());
+}
+load();
+</script>
+</body>
+</html>

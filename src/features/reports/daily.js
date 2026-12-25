@@ -16,7 +16,7 @@ import { localDay } from '../../domain/offers.js';
 import { staffName } from '../../domain/staff.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
-import { loadData } from './reports.js';
+import { loadData, sliceData } from './reports.js';
 import { sendFile } from '../invoices/share.js';
 import { openLink } from '../customers/customers.js';
 import { notifyCard } from './notify.js';
@@ -60,7 +60,9 @@ const rangeOf = (from, to = from) => periodRange('custom', new Date(), { from, t
 export async function loadDigest(day) {
   const showProfit = app.can('see_profit');
   const r = rangeOf(day);
-  const [todayData, y, lw, wk] = await Promise.all([loadData(r), loadData(rangeOf(shift(day, -1))), loadData(rangeOf(shift(day, -7))), loadData(rangeOf(shift(day, -6), day))]);
+  // اليوم وأمس وقبل أسبوع والأسبوع كله: قراءة واحدة تُقسَّم
+  const all = await loadData(rangeOf(shift(day, -7), day));
+  const [todayData, y, lw, wk] = [r, rangeOf(shift(day, -1)), rangeOf(shift(day, -7)), rangeOf(shift(day, -6), day)].map((x) => sliceData(all, x));
   const today = buildReport(todayData);
   const sales = todayData.invoices.filter((i) => i.type === 'sale' && i.status === 'final' && !i.deleted);
   const saleIds = new Set(sales.map((i) => i.id));

@@ -10,6 +10,7 @@ import { localDay } from '../../domain/offers.js';
 import { matchesInvoiceNumber } from '../../domain/numbering.js';
 import { findByName } from '../../domain/ask.js';
 import { categoryName } from '../../domain/expenses.js';
+import { specialFor } from '../../domain/custprices.js';
 import { resolveOne, toMinor, toMajor, toMilli } from '../../domain/assistant.js';
 import { app } from '../../core/app.js';
 import { loadData } from '../reports/reports.js';
@@ -270,13 +271,18 @@ export function createTools(ctx) {
     },
     async draft_sale({ items, customer, payment, discount, wholesale }) {
       if (!can('sell')) return NO;
+      let cust = null;
+      if (customer) { const r = await person('customers', customer); if (r.error) return r; cust = r.c; }
+      // سعره الخاص: شاشة البيع تطبّقه حين تُفتح المسودة، فيُقال المجموع به
+      const own = cust ? await app.custPrices.mapOf(cust.id) : null;
       const lines = [], warnings = [];
       for (const it of items || []) {
         const r = await product(it.product); if (r.error) return r;
         const q = toMilli(it.qty); if (!q) return { error: `كمية «${r.p.name}»؟` };
         if (q % 1000 && !unitOf(r.p.unit).measured) return { error: `«${r.p.name}» يُباع بالحبة — الكمية ${it.qty}؟` };
         if (r.p.qty < q) warnings.push(`المتوفر من ${r.p.name}: ${qty(r.p.qty)}`);
-        let price = wholesale && r.p.wholesale_price != null ? r.p.wholesale_price : r.p.sell_price, custom = false;
+        const normal = wholesale && r.p.wholesale_price != null ? r.p.wholesale_price : r.p.sell_price;
+        let price = specialFor(own, { product_id: r.p.id }, normal, { base: code, rates: app.shop?.settings?.rates || {} }) ?? normal, custom = false;
         if (it.price !== undefined && it.price !== null) {
           // سعر قاله المستخدم لهذه الفاتورة («3 كيلو بندورة بـ 10»): لمن له صلاحية تغيير السعر
           const v = minor(it.price);
@@ -290,8 +296,6 @@ export function createTools(ctx) {
         lines.push({ productId: r.p.id, name: r.p.name, qty: q, price, ...(custom ? { custom: true } : {}) });
       }
       if (!lines.length) return { error: 'أي أصناف؟' };
-      let cust = null;
-      if (customer) { const r = await person('customers', customer); if (r.error) return r; cust = r.c; }
       if (payment === 'debt' && !cust) return { error: 'البيع على الحساب يحتاج اسم الزبون' };
       if (payment === 'debt' && !can('credit')) return NO;
       const subtotal = lines.reduce((s, l) => s + Math.round((l.price * l.qty) / 1000), 0);

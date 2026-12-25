@@ -10,7 +10,7 @@ import { COACH_NAME } from './coach.js';
 
 export const AI_URL = 'https://makeflow.tech/apps/cashier/ai/';
 /** نسخة أدوات التطبيق: الوسيط يعرض على النموذج ما يعرف هذا التطبيق تنفيذه فقط (site/ai/index.php). */
-export const TOOLS_VERSION = 2;
+export const TOOLS_VERSION = 3;
 /** أقصى عدد جولات مع النموذج للسؤال الواحد. */
 export const MAX_ROUNDS = 8;
 /** جولات «fast» قبل أن نعدّه متعثرًا. */
@@ -221,8 +221,11 @@ export function searchHelp(question, { topics = TOPICS, faq = FAQ, max = 2 } = {
   const ts = topics.map((t) => ({ t, s: score(`${t.title} ${t.keys || ''}`, topicText(t)) })).filter((x) => x.s >= need + 1)
     .sort((a, b) => b.s - a.s).slice(0, max)
     .map(({ t }) => ({ id: t.id, title: t.title, why: t.why, steps: t.steps, tips: (t.tips || []).slice(0, 3), route: (t.routes || [])[0] || null }));
-  const fs = faq.flatMap((g) => g.items).map((it) => ({ it, s: score(it.q, it.a) })).filter((x) => x.s >= need + 1)
-    .sort((a, b) => b.s - a.s).slice(0, max + 1)
+  const hits = faq.flatMap((g) => g.items).map((it) => ({ it, s: score(it.q, it.a) })).filter((x) => x.s >= need + 1).sort((a, b) => b.s - a.s);
+  // «شو الجديد؟»: كل كلمات السؤال في عنوان سؤال قائم بذاته (alone) — جوابه وحده، بلا مواضيع فيها كلمة «جديد»
+  const alone = hits[0] && hits[0].it.alone && hits[0].s >= words.length * 3 ? hits[0].it : null;
+  if (alone) return { topics: [], faq: [{ q: alone.q, a: alone.a, route: alone.go ? alone.go[0] : null }] };
+  const fs = hits.slice(0, max + 1)
     .map(({ it }) => ({ q: it.q, a: it.a, route: it.go ? it.go[0] : null }));
   return { topics: ts, faq: fs };
 }
@@ -245,6 +248,11 @@ export const SCREENS = Object.freeze({
   debt_reminders: { route: '/customers/remind', label: 'تذكير المدينين', perm: 'see_debts' },
   debt_aging: { route: '/customers/aging', label: 'أعمار الديون', perm: 'see_debts' },
   debt_dues: { route: '/customers/dues', label: 'مواعيد السداد', perm: 'see_debts' },
+  supplier_orders: { route: '/inventory/orders', label: 'طلبيات التجار', perm: 'purchases' },
+  shared_invoices: { route: '/shared', label: 'فواتير التجار' },
+  shops: { route: '/shops', label: 'محلاتي وفروعي', perm: 'owner' },
+  reps: { route: '/reps', label: 'المندوبون' },
+  cash_app_balance: { route: '/liquidity', label: 'ميزان الكاش والتطبيق', perm: 'owner' },
   suppliers: { route: '/suppliers', label: 'التجار', perm: 'purchases' },
   inventory: { route: '/inventory', label: 'المخزون', perm: 'purchases' },
   purchase: { route: '/inventory/purchase', label: 'فاتورة شراء', perm: 'purchases' },

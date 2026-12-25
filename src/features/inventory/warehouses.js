@@ -50,6 +50,8 @@ function warehouseSheet(w, onDone) {
     },
   }, field('اسم المخزن', name), button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
     w ? button('حذف المخزن', { kind: 'text', onclick: async () => {
+      const seller = (app.shop?.settings?.staff?.members || []).find((m) => m.active !== false && m.place === w.id);
+      if (seller) { feedback.error(); toast(`${seller.name} يبيع منه — غيّر «من أين يبيع» في بطاقته أولًا`, { kind: 'error', ms: 4500 }); return; }
       try { await app.inventory.removeWarehouse(w.id); close(); toast(`حُذف «${w.name}»`); navigate('/inventory/warehouses', { replace: true }); }
       catch (err) { feedback.error(); toast(err.message, { kind: 'error', ms: 4000 }); }
     } }) : null), { title: w ? 'تعديل المخزن' : 'مخزن جديد' });

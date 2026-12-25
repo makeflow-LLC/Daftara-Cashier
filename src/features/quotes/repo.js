@@ -4,6 +4,7 @@ import { cleanQuote, quoteProblem, quoteState, quoteCart } from '../../domain/qu
 import { addDays } from '../../domain/dues.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { productInBase } from '../../domain/currency.js';
+import { rowsBy } from '../../core/db.js';
 
 export function createQuoteRepo({ db, store, getContext, clock, today, getCurrency = () => 'ILS', getRates = () => ({}) }) {
   function invalid(message, field = 'form') { return Object.assign(new Error(message), { errors: { [field]: message } }); }
@@ -69,7 +70,7 @@ export function createQuoteRepo({ db, store, getContext, clock, today, getCurren
       const q = await live(id);
       if (!q || q.status !== 'open') return null;
       const ids = [...new Set((q.lines || []).map((l) => l.product_id).filter(Boolean))];
-      const [products, packs, stock] = await Promise.all([db.products.bulkGet(ids), db.product_units.where('product_id').anyOf(ids).toArray(), db.stock.bulkGet(ids)]);
+      const [products, packs, stock] = await Promise.all([db.products.bulkGet(ids), rowsBy(db, 'product_units', 'product_id', ids), db.stock.bulkGet(ids)]);
       const pmap = new Map(products.filter((p) => p && !p.deleted).map((p) => [p.id, p]));
       const smap = new Map(stock.filter(Boolean).map((s) => [s.product_id, s]));
       const find = (l) => {

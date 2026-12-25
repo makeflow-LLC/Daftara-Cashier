@@ -6,6 +6,7 @@ import { taxShare, taxOnTop } from '../../domain/tax.js';
 import { costValue, fineCost, lineBaseCost, signedQty, knownCostFields, knownFine } from '../../domain/stock.js';
 import { isModel } from '../../domain/variants.js';
 import { derivedUuid } from '../../core/ids.js';
+import { rowsBy } from '../../core/db.js';
 
 export function createSerialRepo({ db, store, clock }) {
   const later = (last, now) => (last && !(last < now) ? new Date(Date.parse(last) + 1).toISOString() : now);
@@ -36,7 +37,7 @@ export function createSerialRepo({ db, store, clock }) {
     const has = (i) => i.id !== except && i.notes && i.notes.serials && invoiceSerials(i).some((u) => u.n === code || u.n2 === code);
     const invoices = await db.invoices.filter(has).toArray();
     if (!invoices.length) return [];
-    const lines = await db.invoice_lines.where('invoice_id').anyOf(invoices.map((i) => i.id)).toArray();
+    const lines = await rowsBy(db, 'invoice_lines', 'invoice_id', invoices.map((i) => i.id));
     const by = new Map();
     for (const l of lines) { if (!by.has(l.invoice_id)) by.set(l.invoice_id, []); by.get(l.invoice_id).push(l); }
     const mine = entriesFromInvoices(invoices, (id) => by.get(id)).filter((e) => (e.serial === code || e.serial2 === code) && (!productId || e.product_id === productId));

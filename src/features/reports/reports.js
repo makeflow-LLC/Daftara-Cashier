@@ -12,6 +12,7 @@ import { pdfFromJpeg } from '../../domain/invoice.js';
 import { stockCost, stockValue } from '../../domain/stock.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
+import { rowsBy } from '../../core/db.js';
 import { sendFile } from '../invoices/share.js';
 import { staffName } from '../../domain/staff.js';
 import { navigate } from '../../core/router.js';
@@ -25,19 +26,32 @@ const FONT = '"Noto Naskh Arabic","Noto Sans Arabic",system-ui,-apple-system,"Se
 export async function loadData(range) {
   const db = app.db;
   const invoices = await db.invoices.where('created_at').between(range.from, range.to, true, false).toArray();
-  const ids = new Set(invoices.map((i) => i.id));
   const [lines, payments, products, categories, methods, expenses, movements] = await Promise.all([
-    db.invoice_lines.toArray().then((ls) => ls.filter((l) => ids.has(l.invoice_id))),
+    rowsBy(db, 'invoice_lines', 'invoice_id', invoices.map((i) => i.id)),
     // دفعات فواتير الفترة؛ المعدَّلة لاحقًا دفعاتها بتاريخ التعديل فتُقرأ برقم الفاتورة
     Promise.all([
       db.payments.where('created_at').between(range.from, range.to, true, false).toArray(),
-      db.payments.where('invoice_id').anyOf(invoices.filter((i) => i.type === 'sale' && i.original_invoice_id).map((i) => i.id)).toArray(),
+      rowsBy(db, 'payments', 'invoice_id', invoices.filter((i) => i.type === 'sale' && i.original_invoice_id).map((i) => i.id)),
     ]).then(([a, b]) => [...new Map([...a, ...b].map((p) => [p.id, p])).values()]),
     db.products.toArray(), db.categories.toArray(), db.payment_methods.toArray(),
     db.expenses.where('spent_at').between(range.from, range.to, true, false).toArray(),
-    db.movements.where('created_at').between(range.from, range.to, true, false).toArray(),
+    // التالف وحده يدخل التقرير من حركات المخزون
+    rowsBy(db, 'movements', 'type', ['damage']).then((ms) => ms.filter((m) => m.created_at >= range.from && m.created_at < range.to)),
   ]);
   return { invoices, lines, payments, products, categories, methods, expenses, movements, from: range.from, to: range.to };
+}
+
+/** جزء من بيانات حُمّلت لمدة أوسع، بنتيجة loadData(range) نفسها: مقارنة عدة مدد بقراءة واحدة. */
+export function sliceData(data, { from, to }) {
+  const invoices = data.invoices.filter((i) => i.created_at >= from && i.created_at < to);
+  const ids = new Set(invoices.map((i) => i.id));
+  const edited = new Set(invoices.filter((i) => i.type === 'sale' && i.original_invoice_id).map((i) => i.id));
+  const inside = (key) => (r) => r[key] >= from && r[key] < to;
+  return {
+    ...data, invoices, lines: data.lines.filter((l) => ids.has(l.invoice_id)),
+    payments: data.payments.filter((p) => inside('created_at')(p) || edited.has(p.invoice_id)),
+    expenses: data.expenses.filter(inside('spent_at')), movements: data.movements.filter(inside('created_at')), from, to,
+  };
 }
 
 async function snapshot() {

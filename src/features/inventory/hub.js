@@ -1,5 +1,5 @@
 // المخزون: الأفعال الأربعة (شراء، موردون، جرد، تالف) والتنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)
-// مع «اطلب من المورّد»: رسالة واتساب جاهزة بالأصناف والكميات.
+// مع «اطلب من التاجر»: طلبية تُحفظ وتُرسل على واتساب (supply.js).
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, emptyState, button, input, field, money, dataTable } from '../../ui/components.js';
@@ -7,24 +7,22 @@ import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { scanOnce } from '../../ui/scanner.js';
-import { suggestedOrderQty, reorderText, stockWorth } from '../../domain/inventory.js';
+import { suggestedOrderQty, stockWorth } from '../../domain/inventory.js';
 import { searchProducts } from '../../domain/product.js';
 import { isModel, searchFamilies, familyText } from '../../domain/variants.js';
 import { dayText } from '../../domain/lots.js';
 import { EXPIRY_WARNING_DAYS } from '../../domain/features.js';
 import { pickVariant } from '../products/variants.js';
 import { lotRow, lotSheet } from './expiry.js';
-import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
+import { formatQty, parseQty, unit as unitOf } from '../../domain/units.js';
 import { stockCost } from '../../domain/stock.js';
-import { whatsappLink } from '../../domain/ledger.js';
 import { formatMoney } from '../../domain/currency.js';
 import { unitChips } from '../serials/ui.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { productThumb } from '../products/thumb.js';
-import { openLink } from '../customers/customers.js';
-import { pickSupplier } from './suppliers.js';
+import { openReorder } from './supply.js';
 import { shootInvoice } from './read-invoice.js';
 
 const TABS = [
@@ -56,32 +54,6 @@ export function pickProduct({ title = 'اختر الصنف' } = {}) {
   });
 }
 
-// طلبية للمورّد: كل الأصناف محددة والكمية مقترحة؛ عدّل بسرعة ثم اختر المورّد وأرسل على واتساب.
-// items: [{ p, qty }]
-export function openReorder(list) {
-  const items = list.map((x) => ({ p: x.p, on: true, qty: x.qty }));
-  const rows = h('div', { class: 'list picker-list' });
-  const paintRows = () => fill(rows, ...items.map((it) => h('div', { class: `row ${it.on ? '' : 'row-muted'}` },
-    h('button', { class: `check ${it.on ? 'on' : ''}`, type: 'button', 'aria-label': 'تحديد', onclick: () => { it.on = !it.on; paintRows(); } }, it.on ? icon('check', 18) : null),
-    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, it.p.name), h('span', { class: 'row-sub' }, 'عندك ', num(formatQty(it.p.qty)))),
-    h('div', { class: 'stepper' },
-      h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => { it.qty = Math.max(QTY_SCALE, it.qty - QTY_SCALE); paintRows(); } }, icon('minus', 18)),
-      h('span', { class: 'stepper-val num' }, formatQty(it.qty)),
-      h('button', { type: 'button', 'aria-label': 'زيادة', onclick: () => { it.qty += QTY_SCALE; paintRows(); } }, icon('plus', 18))))));
-  paintRows();
-  openSheet((close) => h('div', null, rows, h('div', { class: 'rc-actions' }, button('اختر التاجر وأرسل', {
-    block: true, size: 'lg', icon: 'truck',
-    onclick: async () => {
-      const chosen = items.filter((it) => it.on);
-      if (!chosen.length) { feedback.error(); return; }
-      const s = await pickSupplier({ title: 'أرسل الطلبية إلى…' });
-      if (!s) return;
-      close();
-      openLink(whatsappLink(s.phone, reorderText({ shopName: app.shop.name, supplierName: s.name, items: chosen.map((it) => ({ name: it.p.name, unit: it.p.unit, qty: it.qty })) })));
-    },
-  }))), { title: 'طلبية للتاجر' });
-}
-
 export function renderInventory(el, params) {
   let alerts = { all: [], out: [], low: [], expiring: [], dead: [] };
   // «كل الأصناف» أولًا: من أضاف بضاعة يجدها هنا بكميتها (لا في التنبيهات فقط). ?tab=alerts يفتح أول تنبيه فيه أصناف
@@ -105,7 +77,9 @@ export function renderInventory(el, params) {
     act('truck', 'شراء بضاعة', () => navigate('/inventory/purchase'), 'quick-brand'),
     act('camera', 'صوّر فاتورة', () => shootInvoice()),
     act('users', 'ديون التجار', () => navigate('/suppliers')),
-    app.feature('stockCount') ? act('clipboard', 'جرد', () => navigate('/inventory/count')) : null,
+    act('clipboard', 'طلبيات التجار', () => navigate('/inventory/orders')),
+    act('receipt', 'فواتير التجار', () => navigate('/shared')),
+    app.feature('stockCount') ? act('box', 'جرد', () => navigate('/inventory/count')) : null,
     act('trash', 'تالف', damage),
     act('undo', 'مرتجع للتاجر', () => navigate('/inventory/purchase-return')),
     act('warehouse', 'المخازن والنقل', () => navigate('/inventory/warehouses')));

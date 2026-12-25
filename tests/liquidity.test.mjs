@@ -194,7 +194,7 @@ async function shop({ staff = null } = {}) {
   app.inventory = createInventoryRepo(deps); app.customers = createCustomerRepo(deps);
   app.sales = createSaleRepo(deps); app.expenses = createExpenseRepo(deps); app.cash = createCashRepo({ ...deps, getSettings });
   app.accounting = createAccountingRepo({ ...deps, getSettings, saveSettings: app.updateShopSettings, inventory: app.inventory, customers: app.customers });
-  app.installments = { list: async () => [] }; app.orders = { list: async () => [] };
+  app.installments = { list: async () => [] }; app.orders = { list: async () => [] }; app.supply = { list: async () => [] };
   app.payroll = { allowed: () => true, employees: () => [] };
   app.liquidity = createLiquidity(app, { clock }); app.agenda = createAgenda(app); app.dues = createDues(app);
   const sell = (amount, m) => app.sales.checkout({ lines: [makeCustomLine({ name: 'بضاعة', amount, key: uuid() })], payments: [{ kind: m.kind, method_id: m.id, amount }] });

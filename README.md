@@ -481,6 +481,55 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - The page, its reminder and the reports row are owner-only; nothing reaches receipts or the customer display, and no price changes.
   The vouchers and the commission expense of a conversion are ordinary records, visible to whoever has the cash permission.
 
+## Several shops and sales reps (1.61.0)
+
+- **One database per shop on the device.** The first shop keeps the database name `daftara-cashier`; every other shop gets
+  `daftara-cashier-<suffix>` with its own session, outbox and counters, so two shops can never mix. The list and the open one are in
+  localStorage `cashier-shops` (`core/shop-key.js`), rebuilt from the databases themselves if it is lost. Switching writes the active
+  name and reloads the page. Anything kept in localStorage per shop goes through `shopKey()`.
+- `core/shops.js` opens another shop in the background as a "side" app (no screens): to create it, log in to it, push what is still in
+  its outbox, or read its numbers. A new branch copies goods with ids derived from the new shop id (`copyPlan` in `domain/shops.js`),
+  never quantities, people or money.
+- **Group on the server** (migration `0030`): `cashier_group_*`. The first shop is the root. Only the root's account password opens the
+  group, once per device session; a branch's own password opens that branch alone. Joining and entering use short one-time tokens.
+  `cashier_group_summary` must mean the same as `shopNumbers` in `domain/shops.js`, which is used offline and on servers without `0030`.
+- A branch without its own account is not asked to create one (`meta group:root`), and can be left: it is reached again from the root.
+- Subscriptions are unchanged: each shop has its own.
+- **Sales rep**: staff role `rep`, and `place` on the member is a warehouse (the car). `ctx.place` puts that warehouse in
+  `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
+  invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
+
+## One invoice, two books (1.62.0)
+
+- A sale invoice is sent to the customer's own book: `cashier_share_send` stores a **document** of what the printed invoice shows
+  (`shareDoc` in `domain/shared.js`: never cost or profit) under a 12-character code. Whoever holds the code can read it
+  (`receive.html?c=<code>`, copied into the web build like `shop.html`) and confirm once what arrived. The customer's balance is
+  removed from that public answer; only the shop that took the invoice gets it.
+- A shop with the app takes the code (`/shared`), reviews the goods in the same sheet as a photographed invoice
+  (`reviewInvoice({ shared })`; matched by barcode, then by earlier choices, then by name) and saves an ordinary purchase with
+  `notes.shared = <code>`. That note, not a flag, says that the invoice was entered, so voiding the purchase lets it be entered
+  again. A pack the shop does not have is kept on the line itself (`factor` without `unit_id`).
+- Received quantities go back per line of the document (`receivedLines`, `answerDiffs`) and wait on the device
+  (`meta shared:answers`) until there is internet. The merchant sees the difference and opens a return with it filled in.
+- Taking an invoice links the shop to that customer (`cashier_shop_partners`): the merchant's app then sends new invoices by
+  itself after a sync, and cancels the ones that were voided. Either side can stop it (`cashier_share_stop`).
+- Documents and answers come from another shop: always pass them through `cleanDoc` and `cleanAnswer`.
+- Migration `0031_shared_invoices.sql`. Without it the server answers 404 and the app says that the feature needs a server update.
+
+## Orders to suppliers and faster reports (1.60.0)
+
+- **Supplier order**: table `cashier_supplier_orders` (migration `0029`), numbered `A-B0001`, with its items as JSON. It is not a
+  purchase: no stock and no debt until goods arrive. A purchase invoice points at it with `notes.supply`, and what arrived is
+  always recomputed from the live purchase invoices (`supplyProgress` in `domain/supply.js`), so voiding or editing a purchase
+  corrects the order by itself. Its own status is only `open`, `closed` (the rest will not come) or `cancelled`.
+- `/inventory/purchase?order=<id>` starts with what is still missing (`&scan=1` starts empty). `compareArrival` lists what is
+  missing, short, over or never ordered before the purchase is saved.
+- **Reads on big shops**: `rowsBy(db, table, index, keys)` in `core/db.js` replaces Dexie's `anyOf`, which walks a cursor row by
+  row. Use it whenever rows are wanted for many ids. The daily report and shop health read one period and cut it up with
+  `sliceData`; the books read only opening, count and damage movements (index `movements.type`, local database version 12).
+  Measured with 60,000 invoices on a CPU slowed four times: daily report 10.2 s to 2.4 s, reports 2.9 s to 0.5 s,
+  shop health 6.9 s to 3.3 s, accounting 7.2 s to 4.9 s.
+
 ## Due dates, customer prices and removed cart items (1.59.0)
 
 - **Due date** of a credit invoice lives in `cashier_invoices.notes.due` (`YYYY-MM-DD`), so no server change.

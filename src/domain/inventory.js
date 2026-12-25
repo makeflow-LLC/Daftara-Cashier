@@ -1,6 +1,6 @@
 // منطق المخزون النقي: فاتورة الشراء، التنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)، الجرد، ورسالة طلب البضاعة.
 import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
-import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
+import { lineAmount, packToBase, QTY_SCALE } from './units.js';
 import { signedQty, stockLevel, stockValue, stockCost, fineCost, costFields, knownCostFields, costValue, packCost, lineBaseCost, COST_SCALE, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
 import { returnableLines, lineRefund, buildNotes } from './cart.js';
@@ -14,13 +14,14 @@ const DAY = 86400000;
 
 // ---------- الشراء ----------
 /** مفتاح سطر الشراء: الصنف نفسه بتاريخي انتهاء سطران. */
-export const purchaseKey = (l) => `${l.product_id}:${l.unit_id || ''}${l.expiry ? `:exp:${l.expiry}` : ''}`;
+/** x24000: عبوة من فاتورة التاجر ليست من عبوات الصنف (بلا unit_id) — سطر غير سطر القطعة. */
+export const purchaseKey = (l) => `${l.product_id}:${l.unit_id || (l.factor && l.factor !== QTY_SCALE ? `x${l.factor}` : '')}${l.expiry ? `:exp:${l.expiry}` : ''}`;
 
 /** سطر شراء: الكمية بوحدة الشراء (قطعة أو كرتونة)، unit_cost تكلفة تلك الوحدة. expiry (اختياري): تاريخ انتهاء ما وصل. */
 export function purchaseLine(product, { pack = null, qty = QTY_SCALE, unitCost = null } = {}) {
   const factor = pack ? pack.factor : QTY_SCALE;
   return {
-    key: `${product.id}:${pack ? pack.id : ''}`, product_id: product.id, unit_id: pack ? pack.id : null,
+    key: purchaseKey({ product_id: product.id, unit_id: pack ? pack.id : null, factor }), product_id: product.id, unit_id: pack ? pack.id : null,
     name: pack ? `${product.name} (${pack.name})` : product.name, unit: pack ? pack.name : product.unit,
     factor, qty, unit_cost: Number.isSafeInteger(unitCost) ? unitCost : divRound(packCost(fineCost(product.cost_price, product.cost_milli), factor), COST_SCALE),
   };
@@ -32,10 +33,11 @@ export function purchaseTotal(lines) {
 
 /**
  * ضريبة فاتورة شراء. tax: { rate, mode } — mode: 'inclusive' أسعار فاتورة التاجر شاملة الضريبة، 'exclusive' قبلها، أو null بلا ضريبة.
+ * agreed: مجموع السطور كما في دفتر التاجر (domain/shared.js agreedTotal) بدل ضرب تكلفة الوحدة المقرّبة بالكمية، فلا يفترق الدفتران بقروش.
  * يرجع { lines: السطور بتكلفة الوحدة قبل الضريبة, subtotal: قبل الضريبة, tax, total: ما يُدفع للتاجر }.
  */
-export function purchaseTax(lines, tax = null) {
-  const entered = purchaseTotal(lines);
+export function purchaseTax(lines, tax = null, agreed = null) {
+  const entered = Number.isSafeInteger(agreed) ? agreed : purchaseTotal(lines);
   if (!tax || !tax.rate || (tax.mode !== 'inclusive' && tax.mode !== 'exclusive')) return { lines, subtotal: entered, tax: 0, total: entered };
   if (tax.mode === 'exclusive') { const t = divRound(entered * tax.rate, 10000); return { lines, subtotal: entered, tax: t, total: entered + t }; }
   // الضريبة من إجمالي الفاتورة (لا من تقريب كل وحدة ثم ضربه بالكمية)؛ وتكلفة الوحدة قبل الضريبة لكل سطر
@@ -48,7 +50,7 @@ export function purchaseTax(lines, tax = null) {
  * يحوّل الشراء إلى سجلات: فاتورة شراء، سطورها، حركات دخول بتكلفة الوحدة الأساسية (تدخل في متوسط التكلفة)،
  * قيد على حساب المورّد، ودفعة خارجة إن دُفع نقدًا. paid: 'cash' | 'credit'.
  */
-export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash', note = null, attachmentPath = null, branchId = null, tax = null }, env) {
+export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash', note = null, attachmentPath = null, branchId = null, tax = null, supplyId = null, sharedCode = null, agreed = null }, env) {
   if (!entered.length) throw new Error('أضف صنفًا واحدًا على الأقل');
   if (paid === 'credit' && !supplierId) throw new Error('اختر التاجر للشراء على الحساب');
   for (const l of entered) {
@@ -59,7 +61,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
   const twice = serialLinesProblem(entered);
   if (twice) throw new Error(twice);
   // الضريبة: البضاعة تدخل المخزون بتكلفتها قبل الضريبة، والضريبة تُسترد من ضريبة المبيعات. total = ما يُدفع للتاجر
-  const px = purchaseTax(entered, tax);
+  const px = purchaseTax(entered, tax, agreed);
   const lines = px.lines;
   const subtotal = px.subtotal;
   const total = px.total;
@@ -68,7 +70,8 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'purchase', env.seq), seq: env.seq, type: 'purchase', status: 'final',
     supplier_id: supplierId, branch_id: branchId || null, currency: env.currency || 'ILS', subtotal, discount: 0, total, tax: px.tax, cost_total: subtotal, fee_total: 0,
     paid: paid === 'cash' ? total : 0, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
-    notes: buildNotes(null, entered),
+    // supply: طلبية التاجر التي وصلت بها. shared: رمز فاتورة التاجر نفسها في دفتره (domain/shared.js)
+    notes: supplyId || sharedCode ? { ...buildNotes(null, entered), ...(supplyId ? { supply: supplyId } : {}), ...(sharedCode ? { shared: sharedCode } : {}) } : buildNotes(null, entered),
   };
   // مجموع السطور = صافي الفاتورة تمامًا: في الأسعار الشاملة يُوزَّع الصافي على السطور (تقريب تكلفة الوحدة ثم ضربها
   // بالكمية يبتعد عنه)، فالمرتجع الجزئي يردّ حصته الصحيحة لا أكثر
@@ -336,14 +339,6 @@ export function suggestedOrderQty(p) {
   const t = Math.max(thresholdOf(p), QTY_SCALE);
   const want = t * 2 - Math.max(0, p.qty);
   return Math.max(QTY_SCALE, Math.ceil(want / QTY_SCALE) * QTY_SCALE);
-}
-
-/** رسالة واتساب جاهزة للمورّد. items: [{ name, unit, qty }] */
-export function reorderText({ shopName, supplierName = '', items }) {
-  const lines = [`مرحبًا${supplierName ? ` ${supplierName}` : ''}،`, `طلبية ${shopName}:`];
-  items.forEach((it, i) => lines.push(`${i + 1}. ${it.name} — ${formatQty(it.qty)} ${unitOf(it.unit).short}`));
-  lines.push('شكرًا لك.');
-  return lines.join('\n');
 }
 
 // ---------- الجرد ----------

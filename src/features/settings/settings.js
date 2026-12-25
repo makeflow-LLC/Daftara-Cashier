@@ -297,7 +297,7 @@ export function renderPayments(el) {
 const SYNC_TABLE_NAMES = {
   shops: 'بيانات المحل', branches: 'الفروع', categories: 'التصنيفات', payment_methods: 'طرق الدفع', products: 'الأصناف',
   product_units: 'وحدات الأصناف', product_images: 'صور الأصناف', price_history: 'سجل الأسعار', customers: 'الزبائن', customer_prices: 'أسعار الزبائن الخاصة',
-  suppliers: 'الموردون', invoices: 'الفواتير', invoice_lines: 'أصناف الفواتير', payments: 'الدفعات',
+  suppliers: 'الموردون', supplier_orders: 'طلبيات التجار', invoices: 'الفواتير', invoice_lines: 'أصناف الفواتير', payments: 'الدفعات',
   customer_entries: 'حركات ديون الزبائن', supplier_entries: 'حركات حساب الموردين', movements: 'حركات المخزون',
   stock_counts: 'الجرد', cash_sessions: 'الصندوق', expenses: 'المصاريف', audit_log: 'سجل العمليات', messages: 'الرسائل',
   vouchers: 'السندات', cheques: 'الشيكات', orders: 'الطلبيات', quotes: 'عروض الأسعار', installment_plans: 'خطط التقسيط', loyalty_entries: 'نقاط الولاء',

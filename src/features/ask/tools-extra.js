@@ -15,7 +15,12 @@ import { chequeTotals, chequeLabel } from '../../domain/cheques.js';
 import { findByName } from '../../domain/ask.js';
 import { debtActivity, statementRow, bulkPrice, searchHelp, SCREENS, toMilli } from '../../domain/assistant.js';
 import { app } from '../../core/app.js';
+import { rowsBy } from '../../core/db.js';
 import { loadHealth } from '../reports/health.js';
+import { SUPPLY_STATE } from '../../domain/supply.js';
+import { inboxState, diffText, missingValue } from '../../domain/shared.js';
+import { removedByPerson } from '../../domain/removed.js';
+import { groupTotals, quietDays } from '../../domain/shops.js';
 
 const INVOICE_TYPE = { sale: 'بيع', sale_return: 'مرتجع بيع', purchase: 'شراء', purchase_return: 'مرتجع شراء' };
 
@@ -135,7 +140,7 @@ export function extraTools(env) {
         .filter((i) => !i.deleted && (type ? i.type === type : (i.type === 'sale' || i.type === 'sale_return' || can('purchases'))) && (!cust || i.customer_id === cust.id))
         .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
       const shown = all.slice(0, Math.min(30, Math.max(1, Number(args.limit) || 15)));
-      const pays = await app.db.payments.where('invoice_id').anyOf(shown.map((i) => i.id)).toArray();
+      const pays = await rowsBy(app.db, 'payments', 'invoice_id', shown.map((i) => i.id));
       const { customers, suppliers } = await data();
       const cn = new Map(customers.map((c) => [c.id, c.name])), sn = new Map(suppliers.map((s) => [s.id, s.name]));
       const paid = (id) => { const k = new Set(pays.filter((p) => p.invoice_id === id && p.direction === 'in').map((p) => (p.method_kind === 'credit' ? 'آجل' : p.method_kind === 'cash' ? 'نقدًا' : 'تحويل'))); return [...k].join(' + ') || null; };
@@ -202,6 +207,85 @@ export function extraTools(env) {
         return { currency: code, quotes: list.slice(0, 20).map((q) => ({ number: q.number || null, customer: q.customer_name || null, total: money(q.total), status: QUOTE_STATUS[quoteState(q, today)], valid_until: q.valid_until })), count: list.length };
       }
       return { error: 'kind: cheques | installments | orders | quotes' };
+    },
+
+    // ---------- مواعيد السداد، الأسعار الخاصة، طلبيات التجار، الفواتير المشتركة، المحلات، المندوبون، الميزان ----------
+    async get_more_records({ kind, name, period, from, to }) {
+      const owner = !app.staff || !!app.user?.owner;
+      if (kind === 'credit_dues') {
+        if (!can('see_debts')) return NO;
+        const all = await app.customers.duesList(today);
+        link('/customers/dues', 'مواعيد السداد');
+        const hit = name ? findByName(all, String(name), 20) : all;
+        return { currency: code, overdue_total: money(all.reduce((a, r) => a + r.dues.late, 0)), overdue_customers: all.filter((r) => r.dues.late).length,
+          customers: hit.slice(0, 20).map((r) => ({ name: r.name, debt: money(r.balance), overdue: money(r.dues.late), invoices: r.dues.items.slice(0, 6).map((x) => ({ number: x.number || null, due_date: x.date, left: money(x.left), ...(x.days < 0 ? { days_late: -x.days } : { days_left: x.days }) })) })),
+          ...(all.length ? {} : { note: 'لا فواتير آجلة لها موعد سداد. الموعد يُكتب عند الدفع بالدين، أو مدة ثابتة لكل زبون.' }) };
+      }
+      if (kind === 'special_prices') {
+        if (!can('discount')) return NO;
+        if (!name) return { error: 'أسعار أي زبون؟' };
+        const r = await person('customers', String(name)); if (r.error) return r;
+        const rows = await app.custPrices.list(r.c.id);
+        link(`/customers/prices?id=${r.c.id}`, `أسعار ${r.c.name}`);
+        return { customer: r.c.name, count: rows.length, prices: rows.slice(0, 40).map((x) => ({ product: x.name, special_price: money(x.price), currency: x.currency, normal_price: money(x.unit ? x.unit.sell_price || 0 : x.product.sell_price) })) };
+      }
+      if (kind === 'supplier_orders') {
+        if (!can('purchases')) return NO;
+        const all = await app.supply.list();
+        const list = name ? all.filter((o) => findByName([{ id: o.id, name: o.supplier_name || '' }], String(name), 1).length) : all.filter((o) => o.progress.open);
+        link('/inventory/orders', 'طلبيات التجار');
+        const amount = (v, u) => `${qty(v)} ${UNITS[u] ? unitOf(u).name : u}`; // وحدة الصنف أو اسم العبوة (كرتونة)
+        return { orders: list.slice(0, 12).map((o) => ({ number: o.number || null, supplier: o.supplier_name || null, state: SUPPLY_STATE[o.progress.state], expected_date: o.due_date || null, items: o.progress.ordered, arrived_complete: o.progress.complete,
+          ...(o.progress.missing && o.progress.state !== 'waiting' ? { missing: o.progress.rows.filter((x) => x.left > 0).slice(0, 12).map((x) => ({ product: x.item.name, missing: amount(x.left, x.item.unit), ordered: amount(x.item.qty, x.item.unit) })) } : {}) })), count: list.length };
+      }
+      if (kind === 'shared_invoices') {
+        const [seesIn, seesOut] = [can('purchases'), can('see_debts')];
+        if (!seesIn && !seesOut) return NO;
+        const [inbox, sent] = await Promise.all([seesIn ? app.shared.inbox() : [], seesOut ? app.shared.sentList() : []]);
+        const IN = { new: 'تنتظر أن تُدخل', entered: 'دخلت المشتريات', refused: 'قلت إنها لم تصل', cancelled: 'ألغاها التاجر' };
+        link('/shared', 'فواتير التجار');
+        return { received: inbox.slice(0, 12).map((x) => ({ from: x.doc.from.name, number: x.doc.number || null, total: money(x.doc.total), currency: x.doc.currency, state: IN[inboxState(x)] })),
+          sent: sent.slice(0, 15).map((x) => ({ customer: x.name, invoice: x.invoice.number, total: money(x.invoice.total), state: x.text, ...(x.diffs.length ? { differences: x.diffs.slice(0, 10).map((d) => `${d.name}: ${diffText(d)}`), missing_value: money(missingValue(x.diffs)) } : {}) })) };
+      }
+      if (kind === 'shops') {
+        if (!owner) return NO;
+        const r = rangeOf(from || to || period ? { period, from, to } : { period: 'today' });
+        const state = await app.shops.state();
+        const { rows } = await app.shops.summary(state, { from: r.cur.from, to: r.cur.to, key: `ask:${r.cur.from}:${r.cur.to}` });
+        link('/shops', 'محلاتي وفروعي');
+        const view = (x) => ({ sales: money(x.sales), returns: money(x.returns), profit: money(x.profit), expenses: money(x.expenses), currency: x.currency });
+        const known = rows.filter((x) => x.source !== 'none');
+        return { period: r.label, shops: rows.map((x) => (x.source === 'none' ? { name: x.name, note: 'أرقامه غير معروفة على هذا الجهاز الآن' } : { name: x.name, ...view(x), ...(quietDays(x, now.getTime()) ? { days_without_sale: quietDays(x, now.getTime()) } : {}) })),
+          ...(known.length > 1 ? { total: groupTotals(known).map((x) => ({ shops: x.shops, ...view(x) })) } : {}), ...(rows.length < 2 ? { note: 'محل واحد فقط. إضافة فرع أو محل آخر من «محلاتي وفروعي».' } : {}) };
+      }
+      if (kind === 'reps') {
+        const all = app.reps.list();
+        const mine = !owner && !can('reports') ? all.filter((m) => m.id === app.user?.id) : all;
+        if (!mine.length && all.length) return NO;
+        link('/reps', 'المندوبون');
+        if (!all.length) return { reps: [], note: 'لا مندوبين بعد. المندوب موظف دوره «مندوب مبيعات» وله سيارة.' };
+        const r = rangeOf(from || to || period ? { period, from, to } : { period: 'today' });
+        const days = await app.reps.days(mine, { from: r.cur.from, to: r.cur.to });
+        return { period: r.label, currency: code, reps: mine.map((m) => { const d = days.get(m.id); return { name: m.name, sales: money(d.net), invoices: d.count, debts_collected: money(d.collected), sold_on_debt: money(d.credit), cash_to_hand_over: money(d.handover), by_transfer: money(d.app), products_left_in_car: d.left }; }) };
+      }
+      if (kind === 'cash_app_balance') {
+        if (!owner) return NO;
+        link('/liquidity', 'ميزان الكاش والتطبيق');
+        const plan = await app.liquidity.plan();
+        if (!plan) return { note: 'الميزان غير مشغّل. يفتح الشاشة ويكتب عمولة التحويل وكم معه كاش وكم بالتطبيق مرة واحدة.' };
+        return { currency: code, cash_now: money(plan.have.cash), app_now: money(plan.have.app), convert_cash_to_app: money(plan.totals.app.convert), app_fee: money(plan.totals.app.cost), convert_app_to_cash: money(plan.totals.cash.convert), cash_fee: money(plan.totals.cash.cost),
+          payments: plan.rows.slice(0, 12).map((x) => ({ to: x.name, due_date: x.date, amount: money(x.amount), accepts: x.pay === 'app' ? 'تطبيق فقط' : x.pay === 'cash' ? 'كاش فقط' : 'الاثنان', ...(x.convert ? { convert: money(x.convert) } : {}), ...(x.short ? { still_short: money(x.short) } : {}) })) };
+      }
+      if (kind === 'removed_items') {
+        if (!owner) return NO;
+        const r = rangeOf(from || to || period ? { period, from, to } : { period: 'last_7_days' });
+        const events = (await app.trail.events(r.cur.from)).filter((e) => e.at < r.cur.to);
+        const st = app.shop?.settings?.staff || null;
+        link('/trail?kind=cart', 'سجل الحركات');
+        return { period: r.label, currency: code, note: 'أصناف أُزيلت من السلة قبل حفظ الفاتورة. أغلبها أخطاء مسح: لا تتهم أحدًا.', people: removedByPerson(events).slice(0, 12).map((p) => ({ name: staffName(st, p.by), times: p.times, value: money(p.value) })),
+          latest: events.filter((e) => e.kind === 'cart').slice(0, 10).map((e) => ({ at: `${localDay(new Date(e.at))} ${new Date(e.at).toTimeString().slice(0, 5)}`, by: staffName(st, e.by), items: e.lines.slice(0, 4) })) };
+      }
+      return { error: 'kind: credit_dues | special_prices | supplier_orders | shared_invoices | shops | reps | cash_app_balance | removed_items' };
     },
 
     // ---------- شرح التطبيق وفتح الشاشات ----------

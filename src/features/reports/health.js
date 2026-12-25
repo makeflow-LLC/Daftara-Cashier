@@ -9,7 +9,7 @@ import { hourLabel } from '../../domain/daily.js';
 import { monthToDate, monthCompare, rhythm, lapsedCustomers, margins, healthTips, pctText, HEALTH_WEEKS, LAPSE_LOOKBACK_DAYS } from '../../domain/health.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
-import { loadData } from './reports.js';
+import { loadData, sliceData } from './reports.js';
 
 const DAY = 86400000;
 
@@ -17,7 +17,8 @@ const DAY = 86400000;
 export async function loadHealth(now = new Date()) {
   const showProfit = app.can('see_profit');
   const r = monthToDate(now);
-  const [cur, prev] = await Promise.all([loadData(r.cur), loadData(r.prev)]);
+  const both = await loadData({ from: r.prev.from, to: r.cur.to }); // الشهر الماضي يسبق هذا الشهر: قراءة واحدة تكفيهما
+  const [cur, prev] = [sliceData(both, r.cur), sliceData(both, r.prev)];
   const curR = buildReport(cur), prevR = buildReport(prev);
   const customers = await app.db.customers.toArray();
   const inRange = (c, x) => !c.deleted && c.created_at >= x.from && c.created_at < x.to;

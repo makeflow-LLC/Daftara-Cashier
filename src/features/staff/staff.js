@@ -9,6 +9,7 @@ import { PERMISSIONS, ROLES, PERM_VERSION, permsOf, roleFor, pinProblem, makePin
 import { uuid } from '../../core/ids.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
+import { carName } from '../../domain/reps.js';
 import { logo } from '../setup/setup.js';
 
 const salt = () => uuid().replace(/-/g, '').slice(0, 16);
@@ -131,7 +132,7 @@ export async function lockNow() {
 }
 
 // ---------- إدارة الموظفين ----------
-export function renderStaff(el) {
+export function renderStaff(el, params = {}) {
   const body = h('div');
   el.append(header('الموظفون', { back: true }), h('div', { class: 'page' }, body));
 
@@ -143,7 +144,7 @@ export function renderStaff(el) {
           h('div', null, h('strong', null, 'عندك عامل في المحل؟'),
             h('span', null, 'كل شخص يدخل برمز من 4 أرقام. الكاشير يبيع فقط ولا يرى الأرباح ولا مجموع الديون ولا يحذف — وأنت تعرف من باع ماذا في التقارير وتقرير اليوم.'))),
         h('ul', { class: 'feature-list' },
-          h('li', null, 'أدوار جاهزة بضغطة: كاشير، كاشير موثوق، محاسب، مراقب، مدير'),
+          h('li', null, 'أدوار جاهزة بضغطة: كاشير، كاشير موثوق، مندوب مبيعات، محاسب، مراقب، مدير'),
           h('li', null, 'أو تحدد لكل موظف ما يستطيعه: خصم، آجل، مرتجع، تعديل الفواتير، أصناف، صندوق…'),
           h('li', null, 'كل فاتورة تحمل اسم من باعها'),
           h('li', null, 'زر «قفل» يرجع الجهاز لشاشة الرمز')),
@@ -227,17 +228,31 @@ export function renderStaff(el) {
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: 'صاحب المحل' });
   }
 
-  function editMember(m) {
+  async function editMember(m, preset = 'cashier') {
     const st = app.shop.settings.staff;
+    const cars = (await app.db.branches.toArray()).filter((b) => !b.deleted && !b.is_main).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     const name = input({ value: m ? m.name : '', maxlength: 30, placeholder: 'مثال: أحمد' });
     const pin = input({ type: 'password', inputmode: 'numeric', dir: 'ltr', maxlength: PIN_MAX, autocomplete: 'new-password', placeholder: m ? 'اتركه فارغًا لإبقائه' : '••••' });
     const pin2 = input({ type: 'password', inputmode: 'numeric', dir: 'ltr', maxlength: PIN_MAX, autocomplete: 'new-password' });
     // الصلاحيات الفعلية (الدور الجاهز من تعريفه الحالي)، والدور يُستنتج منها: فلا يختلف المكتوب عن المعمول به
-    let perms = new Set(m ? permsOf(m) : ROLES.cashier.perms);
+    let perms = new Set(m ? permsOf(m) : ROLES[preset].perms);
     let role = roleFor(perms);
     const roles = h('div', { class: 'chips' });
     const roleHint = h('p', { class: 'muted small' });
     const switches = h('div', { class: 'list' });
+    // من أين يبيع: null = المحل، 'new' = سيارة جديدة باسمه، أو معرّف مخزن. ما لم يختر بنفسه: المندوب من سيارته
+    let place = m ? m.place || null : undefined;
+    if (place && !cars.some((c) => c.id === place)) place = null;
+    const placeNow = () => (place === undefined ? (role === 'rep' ? 'new' : null) : place);
+    const placeBox = h('div');
+    function paintPlace() {
+      const cur = placeNow();
+      const chip = (v, label, ic) => h('button', { class: `chip ${cur === v ? 'on' : ''}`, type: 'button', onclick: () => { place = v; paintPlace(); } }, icon(ic, 16), label);
+      const show = role === 'rep' || cur !== null || cars.length > 0;
+      fill(placeBox, show ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'من أين يبيع؟'),
+        h('div', { class: 'chips' }, chip(null, 'المحل', 'store'), ...cars.map((c) => chip(c.id, c.name, 'warehouse')), cur === 'new' || role === 'rep' ? chip('new', 'سيارة جديدة باسمه', 'truck') : null),
+        h('p', { class: 'muted small' }, cur ? 'ما يبيعه ينقص من هناك لا من المحل. حمّلها من «المندوبون».' : 'ما يبيعه ينقص من مخزون المحل.')) : null);
+    }
     function paintPerms() {
       fill(roles, ...Object.entries(ROLES).map(([k, r]) => h('button', {
         class: `chip ${role === k ? 'on' : ''}`, type: 'button',
@@ -252,6 +267,7 @@ export function renderStaff(el) {
           paintPerms();
         },
       })));
+      paintPlace();
     }
     paintPerms();
     openSheet((close) => h('form', {
@@ -265,16 +281,23 @@ export function renderStaff(el) {
           if (bad) { feedback.error(); toast(bad, { kind: 'error' }); return; }
           p = makePin(pin.value, salt());
         }
-        const rec = { id: m ? m.id : uuid(), name: n, role, perms: PERMISSIONS.map((x) => x.key).filter((k) => perms.has(k)), pv: PERM_VERSION, pin: p, active: true };
+        let from = placeNow();
+        if (from === 'new') {
+          const same = cars.find((c) => c.name === carName(n));
+          from = same ? same.id : (await app.inventory.saveWarehouse({ name: carName(n) })).id;
+        }
+        const rec = { id: m ? m.id : uuid(), name: n, role, place: from, perms: PERMISSIONS.map((x) => x.key).filter((k) => perms.has(k)), pv: PERM_VERSION, pin: p, active: true };
         const list = (st.members || []).filter((x) => x.id !== rec.id);
         await saveStaff({ ...st, members: [...list, rec] });
         close(); feedback.ok(); paint();
         toast(m ? 'حُفظ' : `أُضيف ${n} — يدخل برمزه من شاشة القفل`, { kind: 'ok', ms: 3500 });
+        if (!m && rec.place && params.new === 'rep') navigate(`/reps?id=${rec.id}`, { replace: true });
       },
     },
       field('الاسم', name),
       h('div', { class: 'grid-2' }, field(m ? 'رمز جديد' : 'رمزه (4–6 أرقام)', pin), field('أعد كتابته', pin2)),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'الدور'), roles, roleHint),
+      placeBox,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'ما يستطيعه (غيّر أي شيء فيصير الدور «خاصًا»)'), switches),
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       m ? button(m.active === false ? 'أعد تفعيله' : 'أوقف هذا الموظف', {
@@ -309,6 +332,7 @@ export function renderStaff(el) {
   }
 
   paint();
+  if (params.new === 'rep' && app.shop?.settings?.staff?.enabled) editMember(null, 'rep');
 }
 
 /** شارة صغيرة باسم من دخل + زر القفل (للرئيسية). */

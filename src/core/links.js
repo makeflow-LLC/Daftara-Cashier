@@ -1,5 +1,6 @@
 // قراءة عمليات «ربط الحبة بالكرتونة» من قاعدة الجهاز، وضبط سطور الفواتير الأقدم منها عليها (الحساب في domain/link.js).
 import { linkEvents, rescaleLines } from '../domain/link.js';
+import { rowsBy } from './db.js';
 
 /**
  * سطور فاتورة محفوظة بوحدة المخزون الحالية. تُستعمل حيث تُبنى منها حركات مخزون (مرتجع، إلغاء، تعديل) لا للعرض.
@@ -12,9 +13,9 @@ export async function currentLines(db, lines, { branchId = null, enteredAt = nul
   // الصنف المدموج قد يكون رُبط بعد دمجه أيضًا: نقرأ حركات الصنف الذي دُمج فيه كذلك
   for (const a of audit) if (a.data?.piece && ids.includes(a.data.piece) && !ids.includes(a.entity_id)) ids.push(a.entity_id);
   const [movements, prices, packs] = await Promise.all([
-    db.movements.where('product_id').anyOf(ids).toArray(),
-    db.price_history.where('product_id').anyOf(ids).toArray(),
-    db.product_units.where('product_id').anyOf(ids).toArray(),
+    rowsBy(db, 'movements', 'product_id', ids),
+    rowsBy(db, 'price_history', 'product_id', ids),
+    rowsBy(db, 'product_units', 'product_id', ids),
   ]);
   return rescaleLines(lines, linkEvents({ audit, movements, prices, packs }), { branchId, enteredAt });
 }

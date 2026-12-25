@@ -246,6 +246,78 @@ const duesOn = async () => {
   for (const [k, inv] of credit.entries()) if (days[k] !== undefined) await app.db.invoices.update(inv.id, { created_at: new Date(Date.now() - 20 * 86400000).toISOString() }).then(() => app.customers.setDue(inv.id, addDays(localDay(), days[k])));
   return list.length;
 };
+// مندوب حُمّلت سيارته وباع منها. ids.rep: معرّفه
+const repsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makePin } = await import('/src/domain/staff.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  const car = await app.inventory.saveWarehouse({ name: 'سيارة خالد' });
+  const rep = { id: 'rep-1', name: 'خالد', role: 'rep', active: true, place: car.id, pin: makePin('2468', 'r') };
+  const old = app.shop.settings.staff || {};
+  await app.updateShopSettings({ staff: { ...old, enabled: true, owner: old.owner || { name: 'أبو علي', pin: makePin('1234', 'a') }, members: [...(old.members || []).filter((m) => m.id !== rep.id), rep] } });
+  await app.setUser('owner');
+  const goods = (await app.inventory.stockAt(null)).filter((p) => p.qty > 13000 && p.sell_price > 0 && !p.track_serial).slice(0, 5);
+  await app.inventory.transfer({ from: null, to: car.id, lines: goods.map((p) => ({ product_id: p.id, name: p.name, qty: 12000 })) });
+  await app.setUser(rep.id);
+  const cash = (await app.db.payment_methods.toArray()).find((m) => m.kind === 'cash').id, who = (await app.customers.list())[0];
+  const sell = async (list, credit) => {
+    const lines = list.map(([p, q]) => makeLine(p, { qty: q * 1000, avgCost: p.cost_price })), total = lines.reduce((a, l) => a + Math.round((l.unit_price * l.qty) / 1000), 0);
+    await app.sales.checkout({ lines, customerId: credit ? who.id : null, payments: [credit ? { kind: 'credit', method_id: null, amount: total } : { kind: 'cash', method_id: cash, amount: total }] });
+  };
+  await sell([[goods[0], 6], [goods[1], 4]]); await sell([[goods[2], 5]]); await sell([[goods[3], 3]], true);
+  await app.setUser('owner');
+  return { ids: { rep: rep.id } };
+};
+// محل ثانٍ على الجهاز، ثم مجموعة من ثلاثة محلات كما تظهر مع الخادم
+const shopsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { mergeShops } = await import('/src/domain/shops.js');
+  const me = app.ctx.shopId, now = new Date().toISOString();
+  const row = (o) => ({ sales: 0, returns: 0, count: 0, profit: 0, credit: 0, cash: 0, app: 0, expenses: 0, owed: 0, owing: 0, last_sale: now, ...o });
+  const nums = { [me]: row({ sales: 324500, count: 86, profit: 61200, cash: 214500, app: 72000, credit: 38000 }), b: row({ sales: 187000, count: 51, profit: 33900, cash: 151000, app: 36000 }), c: row({ sales: 96000, count: 17, profit: 28800, cash: 80000, app: 16000 }) };
+  const remote = [[me, app.shop.name, true], ['b', 'فرع البلد', false], ['c', 'محل الملابس', false]].map(([id, name, root]) => ({ id, name, type: 'grocery', currency: 'ILS', root, phone: null, active: true }));
+  app.shops.state = async () => ({ open: true, account: true, branch: false, size: 3, shops: mergeShops(app.shops.registry, remote) });
+  app.shops.summary = async (st) => ({ at: now, rows: st.shops.map((s) => ({ ...s, ...nums[s.id], source: 'server' })) });
+};
+// فواتير وصلت من تاجرين، وفاتورة أكّدها زبون ونقص منها صنف. ids.short: رقمها
+const sharedOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  const all = await app.products.list();
+  const by = (n) => all.find((p) => p.name.includes(n));
+  const now = Date.now(), at = (h) => new Date(now - h * 3600e3).toISOString();
+  const line = (n, name, q, u, f, p) => { const x = by(n); return { n: name, q: q * 1000, u, f: f * 1000, bu: x ? x.unit : 'piece', b: null, pb: x ? x.barcode : null, p, t: p * q }; };
+  const doc = (name, number, h, lines, balance) => { const total = lines.reduce((a, l) => a + l.t, 0); return { v: 1, from: { name, phone: '0599123456' }, to: app.shop.name, number, at: at(h), currency: 'ILS', subtotal: total, discount: 0, tax: 0, total, paid: 0, balance, lines }; };
+  const one = doc('شركة الأمل للتوزيع', 'A-2041', 3, [line('شاي', 'شاي العروسة 250غ', 12, 'piece', 1, 850), line('تونة', 'تونة علبة ×48', 2, 'كرتونة', 48, 19200), line('سائل جلي', 'سائل جلي ليمون', 10, 'piece', 1, 600), { ...line('zz', 'بسكويت شوكولاتة ×24', 1, 'كرتونة', 24, 3600) }], 214500);
+  const two = doc('ألبان الريف', 'B-318', 27, [line('حليب', 'حليب طازج 1 لتر', 24, 'piece', 1, 480)], 11520);
+  const people = await app.customers.list();
+  const goods = [by('شاي'), by('تونة'), by('حليب')].map((p, i) => makeLine(p, { qty: [6, 12, 10][i] * 1000 }));
+  const total = goods.reduce((a, l) => a + Math.round((l.unit_price * l.qty) / 1000), 0);
+  const sale = await app.sales.checkout({ lines: goods, payments: [{ kind: 'credit', amount: total }], customerId: people[0].id });
+  const id = sale.id || sale.invoice.id;
+  const news = {
+    now: at(0), partners: [],
+    inbox: [{ code: 'ABCD23EFGHJK', from: 'm1', doc: one, status: 'sent', answer: null, at: at(3) }, { code: 'WXYZ23EFGHJK', from: 'm2', doc: two, status: 'sent', answer: null, at: at(27) }],
+    sent: [{ invoice_id: id, code: 'K7MWP3QRTV5X', status: 'answered', linked: false, at: at(1), answer: { by: 'أبو أحمد', note: 'كرتونة التونة كانت مفتوحة', lines: [{ i: 0, q: 6000 }, { i: 1, q: 9000 }, { i: 2, q: 10000 }] } }],
+  };
+  app.api = { rest: { rpc: async (fn) => (fn === 'cashier_share_news' ? news : { ok: true }) } };
+  await app.shared.refresh({ force: true });
+  return { ids: { short: id } };
+};
+// طلبية لتاجر وصل بعضها. ids.supply: رقمها
+const supplyOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { supplyItem } = await import('/src/domain/supply.js');
+  const { purchaseLine } = await import('/src/domain/inventory.js');
+  const { addDays } = await import('/src/domain/dues.js');
+  const { localDay } = await import('/src/domain/offers.js');
+  const all = await app.products.list(), s = (await app.inventory.suppliers())[0], by = (n) => all.find((x) => x.name.startsWith(n));
+  const items = [['حليب', 24], ['شاي', 12], ['سائل جلي', 10], ['تونة', 48]].map(([n, q]) => supplyItem(by(n), { qty: q * 1000 }));
+  const o = await app.supply.save({ supplier: s, items, due_date: addDays(localDay(), 1) }, { sent: true });
+  await app.inventory.savePurchase({ lines: [purchaseLine(by('حليب'), { qty: 24000 }), purchaseLine(by('شاي'), { qty: 5000 })], supplierId: s.id, paid: 'credit', supplyId: o.id });
+  await app.inventory.saveDraft({ lines: [purchaseLine(by('سائل جلي'), { qty: 8000 }), purchaseLine(by('تونة'), { qty: 48000 })], supplier: { id: s.id, name: s.name }, supply: { id: o.id, number: o.number } });
+  return { ids: { supply: o.id } };
+};
 // سعر خاص لكل زبون: ثلاثة أصناف لزبون واحد
 const custPricesOn = async () => {
   const { app } = await import('/src/core/app.js');
@@ -271,6 +343,8 @@ const SHOTS = [
   { name: 'dues', path: '/customers/dues', before: duesOn }, { name: 'custprices', path: '/customers/prices?id={customer}', before: custPricesOn },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
+  { name: 'supply', path: '/inventory/orders/view?id={supply}', before: supplyOn }, { name: 'supply-arrive', path: '/inventory/purchase', steps: [{ click: '.paybtn' }] },
+  { name: 'shared', path: '/shared', before: sharedOn }, { name: 'shared-review', path: '/inventory/purchase?shared=ABCD23EFGHJK', wait: 900 }, { name: 'shared-short', path: '/shared?sent={short}', wait: 900 },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },
   { name: 'transfer', path: '/inventory/transfer?from={warehouse}' },
   { name: 'liquidity', path: '/liquidity', before: liquidityOn, wait: 1200 },
@@ -309,6 +383,8 @@ const SHOTS = [
   { name: 'closing', path: '/accounting/closing', before: closingOn },
   // نظام الموظفين يبقى مفعّلًا بعد هاتين
   { name: 'drawers', path: '/cash', before: teamOn }, { name: 'trail', path: '/trail', before: teamOn },
+  { name: 'reps', path: '/reps', before: repsOn, wait: 900 }, { name: 'rep-day', path: '/reps?id={rep}', wait: 900 },
+  { name: 'shops', path: '/shops', before: shopsOn, wait: 900 }, { name: 'shop-new', path: '/shops', before: shopsOn, wait: 900, steps: [{ text: 'محل أو فرع جديد' }] },
   // أجهزة الكاشير: آخر الصور، لأن posDesk يحوّل الصفحة إلى برنامج ويندوز بأجهزة وهمية
   { name: 'devices', path: '/settings/devices', before: posDesk }, { name: 'printer', path: '/settings/printer', before: posDesk },
   { name: 'scanner', path: '/settings/scanner', before: posDesk, steps: [{ type: '6291003000010' }, { press: 'Enter' }] },

@@ -22,11 +22,13 @@ import { searchPill } from '../search/search.js';
 import { actionCtx, runAction } from '../actions.js';
 import { readPrefs } from '../settings/settings.js';
 import { editPins } from './pins.js';
+import { canSwitch, switchSheet } from '../account/shops.js';
 import { updateBanner } from '../settings/update.js';
 import { raffBanner } from '../raff/raff.js';
 import { localDay, AR_DATE } from '../../domain/offers.js';
 import { agendaFor } from '../../domain/agenda.js';
 import { rateText } from '../../domain/commission.js';
+import { periodRange } from '../../domain/reports.js';
 import { pinnedActions } from '../../domain/actions.js';
 import { pulseLine } from '../../domain/pulse.js';
 import { formatMoney } from '../../domain/currency.js';
@@ -38,6 +40,7 @@ export function renderHome(el) {
   const alerts = h('div');
   const stats = h('div', { class: 'stats' });
   const goalBox = h('div');
+  const repBox = h('div');
   const today = new Date();
   // ca-gregory: بعض الأجهزة تعرض التاريخ العربي هجريًا إن لم يُطلب الميلادي صراحة
   const dateText = today.toLocaleDateString(AR_DATE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -65,7 +68,7 @@ export function renderHome(el) {
   el.append(
     h('div', { class: 'home-top' }, h('div', { class: 'home-waves', 'aria-hidden': 'true' }, h('i'), h('i')),
       h('div', { class: 'home-head' },
-        h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, greet), h('h1', null, app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
+        h('div', { class: 'topbar-title' }, h('div', { class: 'home-greet' }, greet), h('h1', null, canSwitch() ? h('button', { class: 'home-switch', type: 'button', 'aria-label': 'انتقل إلى محل آخر', onclick: switchSheet }, h('span', null, app.shop?.name || 'محلي'), icon('swap', 18)) : app.shop?.name || 'محلي'), h('div', { class: 'home-date' }, dateText)),
         h('div', { class: 'home-badges' }, userChip(), syncBadge(), helpButton({ dark: true, compact: true }))),
       kpis),
     h('div', { class: 'page home-page' },
@@ -83,6 +86,7 @@ export function renderHome(el) {
       h('div', { class: 'home-cols' },
         h('div', { class: 'home-col' },
           stats,
+          repBox,
           goalBox,
           h('div', { class: 'home-news' },
             installBanner(),
@@ -109,6 +113,18 @@ export function renderHome(el) {
       h('div', { class: 'rc-kv' }, h('span', null, `بعت (${g.count} فاتورة)`), money(g.net)),
       g.target ? h('div', { class: 'rc-kv' }, h('span', null, g.reached ? (g.bonus ? 'بلغت الهدف ✓ — مكافأتك' : 'بلغت الهدف ✓') : 'باقٍ لتبلغ الهدف'), g.reached ? (g.bonus ? money(g.bonus) : null) : money(g.toTarget)) : null,
       g.rate ? h('div', { class: 'rc-kv' }, h('span', null, `عمولتك حتى الآن (${rateText(g.rate)})`), money(g.commission)) : null) : null);
+  }
+
+  // المندوب: كم نقدًا معه من بيع اليوم، وما بقي في سيارته
+  async function paintRep() {
+    const m = app.user && !app.user.owner && (app.place || app.user.role === 'rep') ? app.user : null;
+    if (!m) { fill(repBox); return; }
+    const { from, to } = periodRange('today');
+    const d = (await app.reps.days([m], { from, to })).get(m.id);
+    fill(repBox, h('button', { class: 'guide goal-card rep-card', type: 'button', onclick: () => navigate('/reps') },
+      h('div', { class: 'guide-head' }, icon('truck', 24), h('strong', null, 'يومي وسيارتي'), icon('chevron', 20)),
+      h('div', { class: 'rc-kv' }, h('span', null, 'نقدًا معك من بيع اليوم'), money(d.handover)),
+      app.place ? h('div', { class: 'rc-kv' }, h('span', null, `في ${app.place.name}`), h('span', null, `${d.left} صنف`)) : null));
   }
 
   // «ابدأ من هنا»: ثلاث خطوات للمحل الجديد، تختفي حين تكتمل أو يخفيها صاحب المحل
@@ -205,10 +221,12 @@ export function renderHome(el) {
 
   paint();
   paintGoal();
+  paintRep();
   paintChat();
   const offChat = bus.on('chat', paintChat);
   const off = bus.on('data', (e) => {
     if (e.tables.includes('invoices') || e.tables.includes('expenses')) paintGoal();
+    if (['invoices', 'payments', 'movements', 'branches'].some((t) => e.tables.includes(t))) paintRep();
     if (e.tables.some((t) => ['invoices', 'payments', 'cash_sessions', 'movements', 'products', 'customer_entries', 'customers', 'supplier_entries', 'suppliers', 'expenses'].includes(t))) paint();
     if (e.tables.includes('messages')) paintChat();
   });

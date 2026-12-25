@@ -1,5 +1,6 @@
 // رواتب الموظفين: القائمة في إعدادات المحل settings.payroll (تتزامن بين الأجهزة)، ودفع الراتب مصروف ببند «رواتب».
 // تذكير مرة في اليوم بما حان موعده أو تأخر (والرئيسية تعرضه في التنبيهات). المنطق في domain/expenses.js.
+import { shopKey } from './shop-key.js';
 import { payrollEmployees, payrollDue, payrollSummary, employeeProblem, salaryStatus, periodOf, SALARY, ADVANCE, looseAdvances, periodBounds } from '../domain/expenses.js';
 import { localDay } from '../domain/offers.js';
 import { formatMoney } from '../domain/currency.js';
@@ -98,9 +99,9 @@ export function createPayroll(app, { toast = () => {}, storage = globalThis.loca
       const s = payrollSummary(await p.due(day));
       if (!s) return null;
       let told = null;
-      try { told = storage.getItem(TOLD_KEY); } catch { /* */ }
+      try { told = storage.getItem(shopKey(TOLD_KEY)); } catch { /* */ }
       if (told === day) return s;
-      try { storage.setItem(TOLD_KEY, day); } catch { /* */ }
+      try { storage.setItem(shopKey(TOLD_KEY), day); } catch { /* */ }
       toast(`${s.title} — ${formatMoney(s.total, app.shop?.base_currency || 'ILS')}`, { kind: s.overdue ? 'error' : 'info', ms: 6000 });
       return s;
     },

@@ -73,7 +73,7 @@ test('permissions: owner everything, cashier only selling, aliases', () => {
 
 test('roles: accountant and viewer do not sell; the cashier does not see the debts total', () => {
   const as = (role) => ({ id: role, role, perms: ROLES[role].perms, pv: PERM_VERSION });
-  assert.deepEqual(Object.keys(ROLES), ['cashier', 'senior', 'accountant', 'viewer', 'manager']);
+  assert.deepEqual(Object.keys(ROLES), ['cashier', 'senior', 'rep', 'accountant', 'viewer', 'manager']);
   assert.equal(allowed(as('cashier'), 'see_debts'), false);
   assert.equal(allowed(as('cashier'), 'invoices'), false);
   assert.equal(allowed(as('accountant'), 'sell'), false);

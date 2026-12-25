@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql + 0029_supplier_orders.sql + 0030_shop_groups.sql + 0031_shared_invoices.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -2700,5 +2700,462 @@ begin
                     using (public.cashier_is_member(shop_id)) with check (public.cashier_can_write(shop_id))', t.tbl);
   end loop;
 end $$;
+
+-- ===== 0029_supplier_orders.sql =====
+-- طلبيات المحل من التجار: ما طلبه، وما وصل منه يُحسب من فواتير الشراء المرتبطة بها (cashier_invoices.notes.supply).
+-- ليست شراءً: لا مخزون ولا دين حتى تصل البضاعة. آمن لإعادة التشغيل.
+
+create table if not exists public.cashier_supplier_orders (
+  id uuid primary key, shop_id uuid not null references public.cashier_shops(id) on delete cascade,
+  number text not null,                           -- A-B0003
+  seq integer not null,
+  status text not null default 'open' check (status in ('open', 'closed', 'cancelled')),   -- closed: الباقي لن يصل
+  status_at timestamptz,
+  supplier_id uuid not null,
+  supplier_name text check (supplier_name is null or length(supplier_name) <= 200),
+  items jsonb not null default '[]'::jsonb,       -- [{"product_id":"…","unit_id":null,"name":"…","unit":"piece","factor":1000,"qty":5000}]
+  due_date date,                                  -- موعد الوصول المتفق عليه
+  note text check (note is null or length(note) <= 500),
+  sent_at timestamptz,                            -- آخر مرة أُرسلت للتاجر
+  device_id uuid, created_by uuid,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  deleted boolean not null default false, server_seq bigint, server_at timestamptz
+);
+
+do $$
+declare
+  t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_supplier_orders', 'lww')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop trigger if exists sync_stamp on public.%I', t.tbl);
+    execute format('create trigger sync_stamp before insert or update on public.%I
+                    for each row execute function public.cashier_sync_stamp(%L)', t.tbl, t.mode);
+    execute format('drop trigger if exists sync_head on public.%I', t.tbl);
+    execute format('create trigger sync_head after insert or update on public.%I
+                    for each row execute function public.cashier_sync_head()', t.tbl);
+    execute format('create index if not exists %I on public.%I (shop_id, server_seq)', t.tbl || '_pull', t.tbl);
+    execute format('alter table public.%I enable row level security', t.tbl);
+    execute format('revoke all on public.%I from anon', t.tbl);
+    execute format('grant select, insert, update on public.%I to authenticated', t.tbl);
+    execute format('drop policy if exists member_select on public.%I', t.tbl);
+    execute format('create policy member_select on public.%I for select to authenticated
+                    using (public.cashier_is_member(shop_id))', t.tbl);
+  end loop;
+end $$;
+
+-- الكتابة تشترط الترخيص كباقي جداول المحل (0003)
+do $$
+declare t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_supplier_orders', 'lww')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop policy if exists member_insert on public.%I', t.tbl);
+    execute format('create policy member_insert on public.%I for insert to authenticated
+                    with check (public.cashier_can_write(shop_id))', t.tbl);
+    execute format('drop policy if exists member_update on public.%I', t.tbl);
+    execute format('create policy member_update on public.%I for update to authenticated
+                    using (public.cashier_is_member(shop_id)) with check (public.cashier_can_write(shop_id))', t.tbl);
+  end loop;
+end $$;
+
+-- ===== 0030_shop_groups.sql =====
+-- ================= عدة محلات لصاحب واحد (1.61.0) =================
+-- آمن لإعادة التشغيل.
+--  * المجموعة: محل رئيسي (root) ومعه محلات صاحبه. الرئيسي له حساب (رقم وكلمة سر)، والفرع قد لا يكون له:
+--    يُدخل من المجموعة، أو يُعطى حسابًا خاصًا به لمن يديره (فلا يرى غيره).
+--  * من يرى المجموعة: جهاز عضو في أحد محلاتها كتب كلمة سر المحل الرئيسي مرة (cashier_group_unlock).
+--    كلمة سر الفرع وحدها لا تفتح المجموعة: مدير الفرع لا يرى مبيعات باقي المحلات.
+--  * كل محل على الجهاز له جلسة مستقلة (auth.uid مختلف)، فالانتقال بينها برمز يُستعمل مرة خلال 10 دقائق.
+
+create table if not exists public.cashier_group_shops (
+  shop_id  uuid primary key references public.cashier_shops(id) on delete cascade,
+  root_id  uuid not null references public.cashier_shops(id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+create index if not exists cashier_group_shops_root on public.cashier_group_shops (root_id);
+
+create table if not exists public.cashier_group_access (
+  user_id    uuid not null,
+  root_id    uuid not null references public.cashier_shops(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, root_id)
+);
+
+create table if not exists public.cashier_group_tokens (
+  hash       text primary key,
+  root_id    uuid not null references public.cashier_shops(id) on delete cascade,
+  target     uuid references public.cashier_shops(id) on delete cascade,  -- المحل الذي يُدخل، أو null = ضمّ محل إلى المجموعة
+  expires_at timestamptz not null
+);
+
+alter table public.cashier_group_shops enable row level security;
+alter table public.cashier_group_access enable row level security;
+alter table public.cashier_group_tokens enable row level security;
+revoke all on public.cashier_group_shops, public.cashier_group_access, public.cashier_group_tokens from anon, authenticated;
+
+create or replace function public.cashier_group_root(p_shop uuid) returns uuid
+language sql stable security definer set search_path = public as $$
+  select coalesce((select root_id from cashier_group_shops where shop_id = p_shop), p_shop);
+$$;
+
+create or replace function public.cashier_group_ok(p_shop uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select cashier_is_member(p_shop)
+     and exists (select 1 from cashier_group_access where user_id = auth.uid() and root_id = cashier_group_root(p_shop));
+$$;
+
+-- كلمة سر المحل الرئيسي، مرة لكل جهاز. نفس قفل المحاولات الخاطئة في تسجيل الدخول.
+create or replace function public.cashier_group_unlock(p_shop uuid, p_password text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare root uuid; a cashier_accounts%rowtype;
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  root := cashier_group_root(p_shop);
+  select * into a from cashier_accounts where shop_id = root for update;
+  if not found then return jsonb_build_object('ok', false, 'reason', 'no_account'); end if;
+  if a.locked_until is not null and a.locked_until > now() then
+    return jsonb_build_object('ok', false, 'reason', 'locked', 'wait', ceil(extract(epoch from a.locked_until - now())));
+  end if;
+  if crypt(coalesce(p_password, ''), a.pass_hash) <> a.pass_hash then
+    update cashier_accounts set fails = fails + 1,
+      locked_until = case when fails + 1 >= 5 then now() + make_interval(secs => 30 * power(2, least(fails + 1 - 5, 6))) end
+    where shop_id = root;
+    return jsonb_build_object('ok', false, 'reason', 'bad');
+  end if;
+  update cashier_accounts set fails = 0, locked_until = null where shop_id = root;
+  insert into cashier_group_access (user_id, root_id) values (auth.uid(), root) on conflict do nothing;
+  return jsonb_build_object('ok', true, 'root', root);
+end $$;
+
+-- محلات المجموعة: open = هل فُتحت على هذا الجهاز. بلا فتح يُعرف فقط أن هذا المحل فرع واسم الرئيسي.
+create or replace function public.cashier_group_list(p_shop uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare root uuid;
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  root := cashier_group_root(p_shop);
+  if not cashier_group_ok(p_shop) then
+    return jsonb_build_object('open', false, 'root', root, 'branch', root <> p_shop,
+      'account', exists (select 1 from cashier_accounts where shop_id = root),
+      -- في المحل الرئيسي فقط: مدير الفرع لا يُقال له كم محلًا عند صاحبه
+      'size', case when root = p_shop then (select count(*) from cashier_group_shops where root_id = root) else 0 end);
+  end if;
+  return jsonb_build_object('open', true, 'root', root, 'branch', root <> p_shop, 'account', true, 'shops', (
+    select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'type', s.shop_type, 'currency', s.base_currency,
+        'root', s.id = root, 'phone', (select phone from cashier_accounts a where a.shop_id = s.id),
+        'active', (select is_active from cashier_licenses l where l.shop_id = s.id)) order by (s.id = root) desc, s.name), '[]'::jsonb)
+    from cashier_shops s where s.id = root or s.id in (select shop_id from cashier_group_shops where root_id = root)));
+end $$;
+
+-- أرقام كل محل في فترة: من السجلات المرفوعة فقط (ما لم يرفعه جهاز بلا إنترنت يظهر حين يُرفع).
+create or replace function public.cashier_group_summary(p_shop uuid, p_from timestamptz, p_to timestamptz) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare root uuid;
+begin
+  if not cashier_group_ok(p_shop) then raise exception 'group is locked' using errcode = '42501'; end if;
+  root := cashier_group_root(p_shop);
+  return (select coalesce(jsonb_agg(jsonb_build_object(
+      'id', s.id, 'name', s.name, 'currency', s.base_currency, 'root', s.id = root,
+      'sales', i.sales, 'returns', i.returns, 'count', i.n, 'profit', i.profit, 'credit', i.credit,
+      'cash', p.cash, 'app', p.app, 'expenses', e.total, 'owed', c.total, 'owing', d.total, 'last_sale', i2.at)
+      order by (s.id = root) desc, s.name), '[]'::jsonb)
+    from cashier_shops s
+    cross join lateral (
+      select coalesce(sum(total) filter (where type = 'sale'), 0) sales,
+             coalesce(sum(total) filter (where type = 'sale_return'), 0) returns,
+             count(*) filter (where type = 'sale') n,
+             coalesce(sum(case when type = 'sale' then total - tax - cost_total - fee_total else -(total - tax - cost_total) end), 0) profit,
+             coalesce(sum(case when type = 'sale' then total - paid else -(total - paid) end), 0) credit
+      from cashier_invoices x where x.shop_id = s.id and x.type in ('sale', 'sale_return') and x.status = 'final' and not x.deleted
+        and x.created_at >= p_from and x.created_at < p_to) i
+    cross join lateral (select max(created_at) at from cashier_invoices x where x.shop_id = s.id and x.type = 'sale' and not x.deleted) i2
+    cross join lateral (
+      select coalesce(sum(case when direction = 'in' then amount else -amount end) filter (where method_kind = 'cash'), 0) cash,
+             coalesce(sum(case when direction = 'in' then amount else -amount end) filter (where method_kind = 'transfer'), 0) app
+      from cashier_payments x where x.shop_id = s.id and x.supplier_id is null and x.created_at >= p_from and x.created_at < p_to) p
+    cross join lateral (select coalesce(sum(amount), 0) total from cashier_expenses x
+      where x.shop_id = s.id and not x.deleted and x.spent_at >= p_from and x.spent_at < p_to) e
+    cross join lateral (select coalesce(sum(greatest(b, 0)), 0) total from (select sum(n.amount) b from cashier_customer_entries n
+      join cashier_customers k on k.id = n.customer_id and k.shop_id = s.id and not k.deleted where n.shop_id = s.id group by n.customer_id) q) c
+    cross join lateral (select coalesce(sum(greatest(b, 0)), 0) total from (select sum(n.amount) b from cashier_supplier_entries n
+      join cashier_suppliers k on k.id = n.supplier_id and k.shop_id = s.id and not k.deleted where n.shop_id = s.id group by n.supplier_id) q) d
+    where s.id = root or s.id in (select shop_id from cashier_group_shops where root_id = root));
+end $$;
+
+-- رمز يُستعمل مرة: p_target = محل في المجموعة ندخله، أو null = لضمّ محل آخر إليها.
+create or replace function public.cashier_group_token(p_shop uuid, p_target uuid default null) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare root uuid; t text;
+begin
+  if not cashier_group_ok(p_shop) then raise exception 'group is locked' using errcode = '42501'; end if;
+  root := cashier_group_root(p_shop);
+  if p_target is not null and p_target <> root
+     and not exists (select 1 from cashier_group_shops where shop_id = p_target and root_id = root) then
+    raise exception 'not in the group' using errcode = '42501';
+  end if;
+  delete from cashier_group_tokens where expires_at < now();
+  t := encode(gen_random_bytes(24), 'hex');
+  insert into cashier_group_tokens (hash, root_id, target, expires_at)
+  values (encode(digest(t, 'sha256'), 'hex'), root, p_target, now() + interval '10 minutes');
+  return t;
+end $$;
+
+-- يضمّ محلي إلى المجموعة التي أُخذ منها الرمز.
+create or replace function public.cashier_group_join(p_shop uuid, p_token text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare g uuid; mine uuid;
+begin
+  if coalesce(cashier_role(p_shop), '') <> 'owner' then raise exception 'not the owner' using errcode = '42501'; end if;
+  delete from cashier_group_tokens where hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex')
+    and target is null and expires_at > now() returning root_id into g;
+  if g is null then return jsonb_build_object('ok', false, 'reason', 'expired'); end if;
+  select root_id into mine from cashier_group_shops where shop_id = p_shop;
+  if (mine is not null and mine <> g) or (g <> p_shop and exists (select 1 from cashier_group_shops where root_id = p_shop and shop_id <> p_shop)) then
+    return jsonb_build_object('ok', false, 'reason', 'other_group');
+  end if;
+  if (select count(*) from cashier_group_shops where root_id = g) >= 40 then return jsonb_build_object('ok', false, 'reason', 'full'); end if;
+  insert into cashier_group_shops (shop_id, root_id) values (g, g) on conflict (shop_id) do nothing;
+  insert into cashier_group_shops (shop_id, root_id) values (p_shop, g) on conflict (shop_id) do update set root_id = excluded.root_id;
+  insert into cashier_group_access (user_id, root_id) values (auth.uid(), g) on conflict do nothing;
+  return jsonb_build_object('ok', true, 'root', g);
+end $$;
+
+-- يدخل هذا الجهاز محلًا من المجموعة (بلا كلمة سره): الجواب كجواب cashier_account_login.
+create or replace function public.cashier_group_enter(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare t cashier_group_tokens%rowtype;
+begin
+  if auth.uid() is null then raise exception 'not signed in' using errcode = '42501'; end if;
+  delete from cashier_group_tokens where hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex')
+    and target is not null and expires_at > now() returning * into t;
+  if t.hash is null then return jsonb_build_object('ok', false, 'reason', 'expired'); end if;
+  if exists (select 1 from cashier_licenses where shop_id = t.target and is_active = false) then
+    return jsonb_build_object('ok', false, 'reason', 'frozen');
+  end if;
+  insert into cashier_shop_members (shop_id, user_id, role) values (t.target, auth.uid(), 'owner') on conflict (shop_id, user_id) do nothing;
+  insert into cashier_group_access (user_id, root_id) values (auth.uid(), t.root_id) on conflict do nothing;
+  return (select jsonb_build_object('ok', true, 'shop_id', s.id, 'name', s.name, 'shop_type', s.shop_type, 'root', t.root_id,
+      'phone', (select phone from cashier_accounts a where a.shop_id = s.id))
+    from cashier_shops s where s.id = t.target);
+end $$;
+
+-- يفصل محلًا عن المجموعة (باعه صاحبه مثلًا). بلا حساب له لا يُفصل: لا يبقى طريق للرجوع إليه.
+create or replace function public.cashier_group_leave(p_shop uuid, p_target uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare root uuid;
+begin
+  if not cashier_group_ok(p_shop) then raise exception 'group is locked' using errcode = '42501'; end if;
+  root := cashier_group_root(p_shop);
+  if p_target = root then return jsonb_build_object('ok', false, 'reason', 'root'); end if;
+  if not exists (select 1 from cashier_group_shops where shop_id = p_target and root_id = root) then return jsonb_build_object('ok', true); end if;
+  if not exists (select 1 from cashier_accounts where shop_id = p_target) then return jsonb_build_object('ok', false, 'reason', 'no_account'); end if;
+  delete from cashier_group_shops where shop_id = p_target;
+  delete from cashier_group_shops where shop_id = root and not exists (select 1 from cashier_group_shops where root_id = root and shop_id <> root);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- الخروج من محل: فرع بلا حساب يُرجع إليه من المجموعة، فيُسمح بالخروج منه.
+create or replace function public.cashier_account_logout(p_shop uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare root uuid;
+begin
+  if not cashier_is_member(p_shop) then return false; end if;
+  root := cashier_group_root(p_shop);
+  if not exists (select 1 from cashier_accounts where shop_id in (p_shop, root)) then
+    raise exception 'no account' using errcode = '22023';
+  end if;
+  delete from cashier_shop_members where shop_id = p_shop and user_id = auth.uid();
+  delete from cashier_group_access where user_id = auth.uid() and root_id = root;
+  return true;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['cashier_group_root(uuid)', 'cashier_group_ok(uuid)', 'cashier_group_unlock(uuid,text)', 'cashier_group_list(uuid)',
+    'cashier_group_summary(uuid,timestamptz,timestamptz)', 'cashier_group_token(uuid,uuid)', 'cashier_group_join(uuid,text)',
+    'cashier_group_enter(text)', 'cashier_group_leave(uuid,uuid)', 'cashier_account_logout(uuid)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+revoke execute on function public.cashier_group_root(uuid) from authenticated;
+revoke execute on function public.cashier_group_ok(uuid) from authenticated;
+
+-- ===== 0031_shared_invoices.sql =====
+-- ================= فاتورة واحدة في دفترين (1.62.0) =================
+-- آمن لإعادة التشغيل.
+--  * التاجر يرسل فاتورة بيع إلى زبونه برابط فيه رمز (12 حرفًا). من معه الرمز يراها ويؤكد ما وصله منها، ولو بلا تطبيق.
+--  * زبون عنده التطبيق يُدخلها دفتره (take): تصير له وحده، ويُربط محله بهذا الزبون عند التاجر (cashier_shop_partners)،
+--    ففواتيره التالية من هذا التاجر تصله في التطبيق بلا رابط.
+--  * لا يُقرأ الجدول مباشرة: كل شيء من الدوال. doc فيها ما على الفاتورة المطبوعة فقط (بلا تكلفة ولا ربح).
+
+create table if not exists public.cashier_shared_invoices (
+  id          uuid primary key default gen_random_uuid(),
+  code        text not null unique,
+  from_shop   uuid not null references public.cashier_shops(id) on delete cascade,
+  invoice_id  uuid not null,
+  customer_id uuid,
+  to_shop     uuid references public.cashier_shops(id) on delete set null,
+  doc         jsonb not null,
+  status      text not null default 'sent' check (status in ('sent', 'answered', 'cancelled')),
+  answer      jsonb,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (from_shop, invoice_id)
+);
+create index if not exists cashier_shared_to on public.cashier_shared_invoices (to_shop, created_at desc) where to_shop is not null;
+create index if not exists cashier_shared_from on public.cashier_shared_invoices (from_shop, updated_at desc);
+
+create table if not exists public.cashier_shop_partners (
+  from_shop   uuid not null references public.cashier_shops(id) on delete cascade,
+  customer_id uuid not null,
+  to_shop     uuid not null references public.cashier_shops(id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (from_shop, customer_id)
+);
+
+alter table public.cashier_shared_invoices enable row level security;
+alter table public.cashier_shop_partners enable row level security;
+revoke all on public.cashier_shared_invoices, public.cashier_shop_partners from anon, authenticated;
+
+-- رمز بلا حروف تلتبس (0 O 1 I L U): 30 حرفًا في 12 خانة
+create or replace function public.cashier_share_code() returns text
+language plpgsql volatile security definer set search_path = public, extensions as $$
+declare b bytea; a constant text := '23456789ABCDEFGHJKMNPQRSTVWXYZ'; c text := '';
+begin
+  while length(c) < 12 loop
+    b := gen_random_bytes(16);
+    for i in 0..15 loop
+      if get_byte(b, i) < 240 and length(c) < 12 then c := c || substr(a, get_byte(b, i) % 30 + 1, 1); end if; -- 240 = 8×30: بلا انحياز
+    end loop;
+  end loop;
+  return c;
+end $$;
+
+-- التاجر: يرسل فاتورة (أو يعيد إرسالها فيبقى رمزها). الزبون المربوط بمحل تصله في التطبيق.
+create or replace function public.cashier_share_send(p_shop uuid, p_invoice uuid, p_customer uuid, p_doc jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s cashier_shared_invoices%rowtype; dest uuid;
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  if p_doc is null or jsonb_typeof(p_doc->'lines') is distinct from 'array' or jsonb_array_length(p_doc->'lines') not between 1 and 300
+     or pg_column_size(p_doc) > 100000 then
+    raise exception 'bad document' using errcode = '22023';
+  end if;
+  select * into s from cashier_shared_invoices where from_shop = p_shop and invoice_id = p_invoice;
+  if found then
+    if s.status = 'cancelled' then update cashier_shared_invoices set status = 'sent', answer = null, updated_at = now() where id = s.id; s.status := 'sent'; end if;
+    return jsonb_build_object('ok', true, 'code', s.code, 'status', s.status, 'linked', s.to_shop is not null);
+  end if;
+  if (select count(*) from cashier_shared_invoices where from_shop = p_shop and created_at > now() - interval '1 day') >= 1000 then
+    return jsonb_build_object('ok', false, 'reason', 'many');
+  end if;
+  select to_shop into dest from cashier_shop_partners where from_shop = p_shop and customer_id = p_customer;
+  insert into cashier_shared_invoices (code, from_shop, invoice_id, customer_id, to_shop, doc)
+    values (cashier_share_code(), p_shop, p_invoice, p_customer, dest, p_doc)
+    on conflict (from_shop, invoice_id) do update set updated_at = now()
+    returning * into s;
+  return jsonb_build_object('ok', true, 'code', s.code, 'status', s.status, 'linked', s.to_shop is not null);
+end $$;
+
+-- أُلغيت الفاتورة عند التاجر: لا يُدخلها أحد بعد ذلك، ومن أدخلها يرى أنها أُلغيت.
+create or replace function public.cashier_share_cancel(p_shop uuid, p_invoice uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  update cashier_shared_invoices set status = 'cancelled', updated_at = now() where from_shop = p_shop and invoice_id = p_invoice and status <> 'cancelled';
+  return found;
+end $$;
+
+-- صفحة الرابط (بلا حساب). رصيد الزبون (balance) لا يظهر هنا: يراه المحل المربوط في تطبيقه فقط.
+create or replace function public.cashier_share_open(p_code text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('doc', doc - 'balance', 'status', status, 'answer', answer, 'taken', to_shop is not null, 'at', created_at)
+  from cashier_shared_invoices where code = upper(p_code) and created_at > now() - interval '180 days';
+$$;
+
+-- المحل الذي وصلته: يأخذها إلى دفتره، ويُربط بالتاجر.
+create or replace function public.cashier_share_take(p_shop uuid, p_code text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s cashier_shared_invoices%rowtype;
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  select * into s from cashier_shared_invoices where code = upper(p_code) and created_at > now() - interval '180 days' for update;
+  if not found then return jsonb_build_object('ok', false, 'reason', 'none'); end if;
+  if s.from_shop = p_shop then return jsonb_build_object('ok', false, 'reason', 'own'); end if;
+  if s.to_shop is not null and s.to_shop <> p_shop then return jsonb_build_object('ok', false, 'reason', 'taken'); end if;
+  if s.status = 'cancelled' then return jsonb_build_object('ok', false, 'reason', 'cancelled'); end if;
+  if s.to_shop is null then
+    update cashier_shared_invoices set to_shop = p_shop, updated_at = now() where id = s.id;
+    if s.customer_id is not null then
+      insert into cashier_shop_partners (from_shop, customer_id, to_shop) values (s.from_shop, s.customer_id, p_shop)
+        on conflict (from_shop, customer_id) do nothing; -- زبون مربوط بمحل لا يحوّله رابط أُعيد إرساله
+    end if;
+  end if;
+  return jsonb_build_object('ok', true, 'code', s.code, 'from', s.from_shop, 'doc', s.doc, 'status', s.status, 'answer', s.answer, 'at', s.created_at);
+end $$;
+
+-- ما وصل فعلًا. من التطبيق: المحل الذي أخذها، ويصحّح جوابه. من الرابط بلا تطبيق: مرة واحدة.
+create or replace function public.cashier_share_answer(p_code text, p_answer jsonb, p_shop uuid default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s cashier_shared_invoices%rowtype;
+begin
+  if p_answer is null or jsonb_typeof(p_answer) <> 'object' or pg_column_size(p_answer) > 30000 then raise exception 'bad answer' using errcode = '22023'; end if;
+  select * into s from cashier_shared_invoices where code = upper(p_code) and created_at > now() - interval '180 days' for update;
+  if not found then return jsonb_build_object('ok', false, 'reason', 'none'); end if;
+  if s.status = 'cancelled' then return jsonb_build_object('ok', false, 'reason', 'cancelled'); end if;
+  if s.to_shop is not null then
+    if p_shop is distinct from s.to_shop or not cashier_is_member(p_shop) then return jsonb_build_object('ok', false, 'reason', 'taken'); end if;
+  elsif s.status = 'answered' then return jsonb_build_object('ok', false, 'reason', 'answered');
+  end if;
+  update cashier_shared_invoices set status = 'answered', answer = p_answer, updated_at = now() where id = s.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- الجديد للمحل: ما وصله وما أرسله وحاله (90 يومًا)، وزبائنه المربوطون بمحلاتهم. p_since: ما تغيّر بعد آخر سؤال فقط.
+create or replace function public.cashier_share_news(p_shop uuid, p_since timestamptz default null) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare since timestamptz := greatest(coalesce(p_since, '-infinity'), now() - interval '90 days');
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  return jsonb_build_object('now', now() - interval '10 seconds',
+    'inbox', coalesce((select jsonb_agg(jsonb_build_object('code', x.code, 'from', x.from_shop, 'doc', x.doc, 'status', x.status, 'answer', x.answer, 'at', x.created_at) order by x.created_at desc)
+      from (select * from cashier_shared_invoices where to_shop = p_shop and updated_at > since order by created_at desc limit 60) x), '[]'::jsonb),
+    'sent', coalesce((select jsonb_agg(jsonb_build_object('invoice_id', x.invoice_id, 'code', x.code, 'status', x.status, 'answer', x.answer, 'linked', x.to_shop is not null,
+        'to', (select left(name, 80) from cashier_shops where id = x.to_shop), 'at', x.updated_at) order by x.updated_at desc)
+      from (select * from cashier_shared_invoices where from_shop = p_shop and updated_at > since order by updated_at desc limit 200) x), '[]'::jsonb),
+    'partners', coalesce((select jsonb_agg(jsonb_build_object('customer_id', customer_id, 'at', created_at)) from cashier_shop_partners where from_shop = p_shop), '[]'::jsonb));
+end $$;
+
+-- يوقف وصول فواتير تاجر (من جهة المحل)، أو إرسالها إلى زبون (من جهة التاجر).
+create or replace function public.cashier_share_stop(p_shop uuid, p_from uuid default null, p_customer uuid default null) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if not cashier_is_member(p_shop) then raise exception 'not a member' using errcode = '42501'; end if;
+  if p_from is not null then delete from cashier_shop_partners where from_shop = p_from and to_shop = p_shop;
+  else delete from cashier_shop_partners where from_shop = p_shop and customer_id = p_customer; end if;
+  return found;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['cashier_share_code()', 'cashier_share_send(uuid,uuid,uuid,jsonb)', 'cashier_share_cancel(uuid,uuid)', 'cashier_share_open(text)',
+    'cashier_share_take(uuid,text)', 'cashier_share_answer(text,jsonb,uuid)', 'cashier_share_news(uuid,timestamptz)', 'cashier_share_stop(uuid,uuid,uuid)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+revoke execute on function public.cashier_share_code() from authenticated;
+grant execute on function public.cashier_share_open(text) to anon;
+grant execute on function public.cashier_share_answer(text, jsonb, uuid) to anon;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

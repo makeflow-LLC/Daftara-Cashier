@@ -70,12 +70,21 @@ export function renderReturns(el, params = {}) {
     paint();
   });
 
-  async function openInvoice(id, serial = null) {
+  async function openInvoice(id, serial = null, short = false) {
     const { invoice, lines, rows, creditLeft, prior } = await app.sales.returnable(id);
     const cust = invoice.customer_id ? customers.get(invoice.customer_id) : null;
     const cur = invoice.currency;
     const nets = netLineTotals(invoice, lines);
     const picks = new Map(rows.map((r) => [r.line.id, 0]));
+    // ما قال الزبون إنه لم يصله (فاتورة في دفترين): كمياته جاهزة، والمال ينزل من حسابه
+    if (short && app.shared) {
+      const s = await app.shared.sentOf(id);
+      const sorted = [...lines].sort((a, b) => a.position - b.position);
+      for (const d of s ? s.diffs : []) {
+        const r = d.kind !== 'more' && rows.find((x) => x.line.id === sorted[d.i]?.id);
+        if (r) picks.set(r.line.id, Math.min(r.returnable, d.want - d.got));
+      }
+    }
     const totalEl = h('div', { class: 'ret-total' });
     const body = h('div');
     // فاتورة عليها أرقام أجهزة: امسح ما أعاده الزبون — المطابق يُختار وحده، وغيره ليس من هذه الفاتورة
@@ -186,5 +195,5 @@ export function renderReturns(el, params = {}) {
   }
 
   el.append(header('مرتجع وتبديل', { back: true }), h('div', { class: 'page' }, h('div', { class: 'search-row' }, icon('search', 20), q), list));
-  load().then(() => { if (params.invoice) { history.replaceState(null, '', '#/sale/returns'); openInvoice(params.invoice, params.serial || null); } });
+  load().then(() => { if (params.invoice) { history.replaceState(null, '', '#/sale/returns'); openInvoice(params.invoice, params.serial || null, params.short === '1'); } });
 }

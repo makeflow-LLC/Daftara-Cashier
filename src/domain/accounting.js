@@ -158,6 +158,30 @@ function paymentAccount(chart, p) {
 }
 
 const costOf = (m) => costValue(Math.abs(m.qty), fineCost(m.unit_cost, m.cost_milli));
+/** قيد يُبنى سطرًا سطرًا (dr مدين، cr دائن) ثم يُضاف إلى القائمة موزونًا (done). السجل نفسه بلا دوال: عشرات الآلاف منه تبقى خفيفة. */
+class Draft {
+  constructor(record, list) { this.e = record; this.list = list; }
+  dr(account, v) {
+    if (!v) return this;
+    const { lines } = this.e, debit = v > 0;
+    for (const l of lines) {
+      if (l.account !== account || (debit ? l.debit <= 0 : l.credit <= 0)) continue;
+      if (debit) l.debit += v; else l.credit -= v;
+      return this;
+    }
+    lines.push(debit ? { account, debit: v, credit: 0 } : { account, debit: 0, credit: -v });
+    return this;
+  }
+  cr(account, v) { return this.dr(account, -v); }
+  done() {
+    let diff = 0;
+    for (const l of this.e.lines) diff += l.debit - l.credit;
+    if (diff !== 0) this.cr('suspense', diff);
+    if (this.e.lines.length) this.list.push(this.e);
+  }
+}
+/** أصناف غُيّرت تكلفتها بحركة لا تحمل القديمة: حسابها يحتاج كل حركات الصنف (انظر revaluations). */
+export const needsFullHistory = (movements) => [...new Set(movements.filter((m) => m.type === 'adjustment' && !m.ref_type && m.note === REVALUE_NOTE && m.qty < 0 && !Number.isSafeInteger(m.unit_cost)).map((m) => m.product_id))];
 /**
  * حركات إعادة تقييم التكلفة: Map(id → { type: 'revalue' | 'opening', m: الحركة بتكلفتها }).
  * حركة الخروج المكتوبة قبل 1.43 لا تحمل التكلفة القديمة: تُحسب من حركات الصنف التي قبلها.
@@ -311,24 +335,7 @@ export function buildJournal(data, chart) {
   const cn = (id) => customerNames.get(id) || 'زبون';
   const sn = (id) => supplierNames.get(id) || 'تاجر';
   const entries = [];
-  function entry(id, date, kind, memo, { number = null, ref = null } = {}) {
-    const e = { id, date, kind, memo, number, ref, lines: [] };
-    const add = (account, debit, credit) => {
-      if (!debit && !credit) return;
-      const same = e.lines.find((l) => l.account === account && (debit ? l.debit > 0 : l.credit > 0));
-      if (same) { same.debit += debit; same.credit += credit; } else e.lines.push({ account, debit, credit });
-    };
-    e.dr = (account, v) => { if (v > 0) add(account, v, 0); else if (v < 0) add(account, 0, -v); return e; };
-    e.cr = (account, v) => e.dr(account, -v);
-    e.done = () => {
-      let diff = 0;
-      for (const l of e.lines) diff += l.debit - l.credit;
-      if (diff !== 0) e.cr('suspense', diff);
-      delete e.dr; delete e.cr; delete e.done;
-      if (e.lines.length) entries.push(e);
-    };
-    return e;
-  }
+  const entry = (id, date, kind, memo, { number = null, ref = null } = {}) => new Draft({ id, date, kind, memo, number, ref, lines: [] }, entries);
 
   const invById = new Map(invoices.filter((i) => !i.deleted).map((i) => [i.id, i]));
   const chequeById = new Map(cheques.filter((c) => !c.deleted).map((c) => [c.id, c]));

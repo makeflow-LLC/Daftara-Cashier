@@ -57,7 +57,7 @@ if (!preg_match('/^[0-9A-Z]{5}-[0-9A-Z]{5}$/', $device)) out(['ok' => false, 'er
 $input = $reading ? [read_message($req)] : ($req['input'] ?? null);
 if (!is_array($input) || !$input || count($input) > 80) out(['ok' => false, 'error' => 'bad input'], 400);
 // نسخة أدوات التطبيق: التطبيق القديم (بلا v) يعرف أدوات النسخة 1 فقط، فلا نعرض عليه غيرها
-$v = max(1, min(2, (int)($req['v'] ?? 1)));
+$v = max(1, min(3, (int)($req['v'] ?? 1)));
 $context = mb_substr(trim((string)($req['context'] ?? '')), 0, $v >= 2 ? 1400 : 800);
 
 // ---------- من يحق له ----------
@@ -189,6 +189,19 @@ if ($v >= 2) $instructions = <<<TXT
 >> اقتراح أول | اقتراح ثانٍ
 لا تضف هذا السطر حين تسأل المستخدم سؤالًا أو حين جهّزت مسودة تنتظر تأكيده.
 TXT;
+// تطبيق 1.62 فما بعد (نسخة الأدوات 3): ميزات 1.58–1.62
+if ($v >= 3) $instructions .= <<<TXT
+
+
+ميزات أحدث في التطبيق، وأرقامها كلها من get_more_records:
+- من فات موعد سداده، ومتى يستحق دين فلان ← credit_dues. بكم يأخذ فلان، وأسعاره الخاصة ← special_prices مع name.
+- ماذا ينتظر من التجار، وماذا نقص من طلبية ← supplier_orders. (طلبيات الزبائن نفسها ← get_records بنوع orders.)
+- فاتورة وصلت من تاجر برابط أو رمز، ومن أكّد الاستلام من الزبائن وماذا نقص ← shared_invoices.
+- «كم باعت محلاتي» و«كيف الفرع اليوم» ← shops. «كم باع المندوب» و«كم يسلّمني» ← reps.
+- «كم معي كاش وكم بالتطبيق» و«كم أحوّل قبل موعد التاجر» ← cash_app_balance. «مين يحذف من السلة» ← removed_items.
+هذه لا تُسجَّل من هنا: لتحديد موعد سداد أو سعر خاص أو طلبية تاجر أو إرسال فاتورة إلى دفتر المحل أو إضافة فرع، اشرح الخطوات بـ how_to وأظهر الشاشة.
+«شو الجديد؟» أو «شو الميزات الجديدة؟» ← how_to بسؤال «الجديد في التطبيق».
+TXT;
 if ($tier === 'fast') $instructions .= "\n- إن كان الطلب طويلًا أو معقدًا أو لم تفهمه جيدًا أو لم تجد ما يطابقه، فاستدعِ escalate بدل التخمين.";
 if ($context !== '') $instructions .= "\n\n" . $context;
 
@@ -226,6 +239,7 @@ $tools = [
 if ($v >= 2) {
   $range = ['period' => $period, 'from' => ['type' => 'string', 'description' => 'YYYY-MM-DD بدل period لفترة مخصصة'], 'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD (داخل في الفترة)']];
   $str = ['type' => 'string']; $num = ['type' => 'number'];
+  $newScreens = $v >= 3 ? 'supplier_orders, shared_invoices, shops, reps, cash_app_balance, ' : '';
   $saleItems = $items;
   $saleItems['items']['properties']['price'] = ['type' => 'number', 'description' => 'للبيع فقط وحين يذكر المستخدم سعرًا خاصًا لهذه الفاتورة: سعر الوحدة'];
   $tools = [
@@ -252,7 +266,7 @@ if ($v >= 2) {
     tool('get_shop_health', 'صحة المحل: نصائح، أقوى وأضعف يوم، ساعات الذروة، زبائن معتادون انقطعوا، الأصناف الأربح وضعيفة الهامش'),
     tool('get_records', 'سجلات ميزة اختيارية: الشيكات، خطط التقسيط، الطلبيات المفتوحة، عروض الأسعار', ['kind' => ['type' => 'string', 'enum' => ['cheques', 'installments', 'orders', 'quotes']]], ['kind']),
     tool('how_to', 'يبحث في دليل استعمال التطبيق والأسئلة الشائعة: كيف يعمل المستخدم شيئًا، أين يجد شاشة، ماذا تفعل ميزة', ['question' => $str], ['question']),
-    tool('open_screen', 'يُظهر للمستخدم زرًا يفتح شاشة. screen واحدة من: home, sale, returns, invoices, products, new_product, quick_add, offers, price_update, labels, import_excel, customers, debt_reminders, debt_aging, debt_dues, suppliers, inventory, purchase, stock_count, reorder, reports, daily_report, health, cash, expenses, payroll, orders, quotes, installments, loyalty, cheques, accounting, settings, staff, change_log, printer, features, backup, subscribe, help, support — أو customer / supplier / product مع name لصفحة واحد بعينه', ['screen' => $str, 'name' => $str], ['screen']),
+    tool('open_screen', 'يُظهر للمستخدم زرًا يفتح شاشة. screen واحدة من: ' . $newScreens . 'home, sale, returns, invoices, products, new_product, quick_add, offers, price_update, labels, import_excel, customers, debt_reminders, debt_aging, debt_dues, suppliers, inventory, purchase, stock_count, reorder, reports, daily_report, health, cash, expenses, payroll, orders, quotes, installments, loyalty, cheques, accounting, settings, staff, change_log, printer, features, backup, subscribe, help, support — أو customer / supplier / product مع name لصفحة واحد بعينه', ['screen' => $str, 'name' => $str], ['screen']),
     // ----- مسودات يؤكدها المستخدم -----
     tool('draft_expense', 'مسودة مصروف نقدي من الصندوق', ['amount' => $num, 'category' => ['type' => 'string', 'description' => 'البند: كهرباء، إيجار، نقل…'], 'note' => $str], ['amount', 'category']),
     tool('draft_sale', 'مسودة فاتورة بيع تُفتح في شاشة البيع ليكملها المستخدم', ['items' => $saleItems, 'customer' => $str, 'payment' => ['type' => 'string', 'enum' => ['cash', 'debt']], 'discount' => ['type' => 'number', 'description' => 'خصم بالمبلغ على الفاتورة'], 'wholesale' => ['type' => 'boolean', 'description' => 'بسعر الجملة']], ['items', 'payment']),
@@ -274,6 +288,8 @@ if ($v >= 2) {
     tool('draft_whatsapp', 'مسودة رسالة واتساب لزبون يرسلها المستخدم بنفسه: reminder تذكير بدينه، statement كشف حسابه، custom نص تكتبه أنت في text', ['customer' => $str, 'kind' => ['type' => 'string', 'enum' => ['reminder', 'statement', 'custom']], 'text' => $str], ['customer', 'kind']),
   ];
 }
+if ($v >= 3) $tools[] = tool('get_more_records', 'credit_dues: مواعيد سداد فواتير الزبائن الآجلة ومن تأخر؛ special_prices: الأسعار الخاصة لزبون (name)؛ supplier_orders: طلبيات المحل من التجار وما نقص؛ shared_invoices: فواتير وصلت من التجار أو أُرسلت إلى دفاتر الزبائن وحالها؛ shops: مبيعات وربح كل محل وفرع؛ reps: المندوبون وما يسلّمونه؛ cash_app_balance: كم معه كاش وكم بالتطبيق وما يلزم تحويله؛ removed_items: ما أُزيل من السلة قبل الدفع ومن أزاله. الفترة لـ shops و reps و removed_items فقط',
+  ['kind' => ['type' => 'string', 'enum' => ['credit_dues', 'special_prices', 'supplier_orders', 'shared_invoices', 'shops', 'reps', 'cash_app_balance', 'removed_items']], 'name' => ['type' => 'string', 'description' => 'اسم الزبون أو التاجر']] + $range, ['kind']);
 if ($tier === 'fast') $tools[] = tool('escalate', 'حوّل الطلب لمساعد أقوى إن كان معقدًا أو غير واضح لك', ['reason' => ['type' => 'string']]);
 
 $body = [

@@ -3,6 +3,7 @@ import { cleanPlan, planProblem, plansPaid, planProgress, sortPlans } from '../.
 import { balanceOf } from '../../domain/ledger.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { currency as currencyDef } from '../../domain/currency.js';
+import { rowsBy } from '../../core/db.js';
 
 export function createInstallmentRepo({ db, store, getContext, clock, today, customers, getCurrency = () => 'ILS' }) {
   function invalid(message, field = 'form') { return Object.assign(new Error(message), { errors: { [field]: message } }); }
@@ -20,8 +21,8 @@ export function createInstallmentRepo({ db, store, getContext, clock, today, cus
     const ids = [...new Set(plans.map((p) => p.customer_id))];
     const [cs, entries, siblings] = await Promise.all([
       db.customers.bulkGet(ids),
-      ids.length ? db.customer_entries.where('customer_id').anyOf(ids).toArray() : [],
-      ids.length ? db.installment_plans.where('customer_id').anyOf(ids).toArray() : [],
+      rowsBy(db, 'customer_entries', 'customer_id', ids),
+      rowsBy(db, 'installment_plans', 'customer_id', ids),
     ]);
     const byC = new Map();
     for (const e of entries) { if (!byC.has(e.customer_id)) byC.set(e.customer_id, []); byC.get(e.customer_id).push(e); }

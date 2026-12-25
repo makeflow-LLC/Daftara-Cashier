@@ -11,6 +11,7 @@ import { formatQty } from '../../domain/units.js';
 import { STATEMENT_PERIODS, periodStart, statementModel, statementDetailText, oldestUnpaidAt, whatsappLink } from '../../domain/ledger.js';
 import { pdfFromJpegs } from '../../domain/invoice.js';
 import { app } from '../../core/app.js';
+import { rowsBy } from '../../core/db.js';
 import { sendFile } from '../invoices/share.js';
 
 const AR = '"Tajawal","Noto Naskh Arabic","Noto Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif';
@@ -30,7 +31,7 @@ async function loadDocs(entries) {
   const payIds = [...new Set(entries.map((e) => e.payment_id).filter(Boolean))];
   const [invoices, lines, payments, methods] = await Promise.all([
     invIds.length ? app.db.invoices.bulkGet(invIds) : [],
-    invIds.length ? app.db.invoice_lines.where('invoice_id').anyOf(invIds).toArray() : [],
+    rowsBy(app.db, 'invoice_lines', 'invoice_id', invIds),
     payIds.length ? app.db.payments.bulkGet(payIds) : [],
     app.db.payment_methods.toArray(),
   ]);

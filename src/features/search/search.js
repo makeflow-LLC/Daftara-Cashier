@@ -1,5 +1,6 @@
 // البحث الشامل: خانة واحدة من الرئيسية و«المزيد» والقائمة الجانبية (Ctrl+K) تجد الزبون والتاجر والصنف والفاتورة
 // والشاشة، ومن السطر نفسه «دفعة» أو «بِعه» بضغطة. المطابقة والترتيب في domain/find.js.
+import { shopKey } from '../../core/shop-key.js';
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { input, money } from '../../ui/components.js';
@@ -24,8 +25,8 @@ import { actionCtx, runAction, openCustomer } from '../actions.js';
 
 const RECENT = 'cashier-found'; // آخر ما فُتح من البحث على هذا الجهاز [{ kind, id }]
 const TITLES = { action: 'شاشات وأعمال', customer: 'الزبائن', supplier: 'التجار', product: 'الأصناف', serial: 'أجهزة برقمها', invoice: 'الفواتير' };
-const readRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]') || []; } catch { return []; } };
-const remember = (kind, id) => { try { localStorage.setItem(RECENT, JSON.stringify(pushRecent(readRecent(), { kind, id }))); } catch { /* وضع خاص */ } };
+const readRecent = () => { try { return JSON.parse(localStorage.getItem(shopKey(RECENT)) || '[]') || []; } catch { return []; } };
+const remember = (kind, id) => { try { localStorage.setItem(shopKey(RECENT), JSON.stringify(pushRecent(readRecent(), { kind, id }))); } catch { /* وضع خاص */ } };
 
 let open = null;
 
