@@ -1,6 +1,6 @@
 // ورقة الدفع: ضغطة واحدة على طريقة الدفع = تم الدفع. لا مبلغ مستلم ولا خيارات (المحلات تعتمد على السرعة).
 // آجل: على زبون. وتقسيم الدفع بين عدة طرق إن فُعّلت ميزته.
-import { h, fill } from '../../ui/dom.js';
+import { h, fill, num } from '../../ui/dom.js';
 import { lockOf } from '../../domain/closing.js';
 import { kbd } from '../../ui/shortcuts.js';
 import { icon } from '../../ui/icons.js';
@@ -14,6 +14,9 @@ import { formatDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
 import { pickCustomer } from '../customers/picker.js';
 import { limitLine } from '../customers/limit.js';
+import { TERM_CHOICES, afterText, defaultDue, duesLine } from '../../domain/terms.js';
+import { addDays } from '../../domain/dues.js';
+import { dayText } from '../../domain/lots.js';
 import { noticeBar, noticeRequired, openNotice } from '../transfers/notice.js';
 
 const KIND_ICON = { cash: 'cash', transfer: 'wallet', credit: 'user' };
@@ -47,12 +50,21 @@ let lastDay = '';
  * backdate: يُسمح بفاتورة قديمة (لمن يعدّل الفواتير، بيع جديد بلا تبديل). «تاريخ الفاتورة» يصل onConfirm في at
  * (ISO) أو null لفاتورة اليوم.
  */
-export function openPay({ total, customer, credit = 0, prior = null, order = false, name = '', contact = null, memo = '', backdate = false, onConfirm, onClose = null }) {
+/**
+ * payBy: موعد سداد ما يبقى على الحساب — undefined = حسب مدة الزبون (من بطاقته أو مدة المحل)، null = بلا موعد، أو يوم.
+ * يظهر حين يُختار زبون له حساب، ويصل onConfirm في due.
+ */
+/**
+ * onPick(customer): الزبون اختير من هنا (بيع بالآجل بلا زبون). يرجع true إن تغيّر المجموع وستُفتح النافذة من جديد.
+ */
+export function openPay({ total, customer, credit = 0, prior = null, order = false, name = '', contact = null, memo = '', payBy = undefined, backdate = false, onPick = null, onConfirm, onClose = null }) {
   if (prior) credit = prior.reduce((a, p) => a + p.amount, 0);
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
   let cust = customer;
   let custInfo = null;    // حد دين الزبون المختار ومتاحه (يظهر تحت اسمه لمن يبيع بالآجل)
+  let late = null;        // ما فات موعده من فواتيره (domain/terms.js)
+  let termOpen = false;
   let split = false;
   let rows = [];          // للتقسيم: [{name, p}]
   let busy = false;
@@ -106,7 +118,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       if (when.error) { feedback.error(); toast(when.error, { kind: 'error' }); return; }
       const err = validatePayment(total, payments, cust?.id);
       if (err) {
-        if (err.startsWith('اختر الزبون')) { const c = await pickCustomer({ title: 'البيع بالآجل على…' }); if (!c) return; cust = c; return confirm(payments); }
+        if (err.startsWith('اختر الزبون')) { const c = await pickCustomer({ title: 'البيع بالآجل على…' }); if (!c) return; cust = c; if (onPick && await onPick(c)) { close(); return; } return confirm(payments); }
         feedback.error(); toast(err, { kind: 'error' }); return;
       }
       // إشعار التحويل يُحفظ مع أول تحويل جديد. ومحل يطلبه لكل تحويل: يُسأل عنه هنا قبل الحفظ (لا لفاتورة قديمة، ولا لما دُفع قبل التعديل)
@@ -122,7 +134,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       busy = true;
       const change = paymentSummary(total, payments).change;
       try {
-        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), memo: memoInput.value, at: when.at });
+        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), memo: memoInput.value, at: when.at, due: payments.some((p) => p.kind === 'credit') ? payByNow() : null });
         close();
         // دُفع بعملة أخرى أكثر من المطلوب: الباقي بالعملة الأساسية واضحًا أمام البائع
         if (change > 0 && !when.at && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
@@ -190,6 +202,29 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         h('button', { class: 'link-btn', type: 'button', onclick: () => { contactOpen = false; repaint(); } }, 'بلا جوال ولا عنوان'));
     }
 
+    // موعد سداد ما يُسجَّل على حسابه: من مدة الزبون وحده، ويُغيَّر لهذه الفاتورة بضغطة
+    const saleDay = () => day || localDay();
+    const payByNow = () => (!cust ? null : payBy === undefined ? defaultDue(app.shop?.settings, cust.id, saleDay()) : payBy);
+    function termRow(repaint) {
+      if (!cust || !app.can('credit')) return null;
+      const now = payByNow();
+      if (!termOpen) {
+        return h('button', { class: `link-btn pay-date-link ${now ? 'on' : ''}`, type: 'button', onclick: () => { termOpen = true; repaint(); } }, icon('calendar', 16),
+          now ? [' إن بقي عليه شيء يسدّده حتى ', num(dayText(now)), ' — غيّر'] : ' بالدين؟ حدّد موعد السداد');
+      }
+      const inp = input({ type: 'date', dir: 'ltr', value: now || '', min: saleDay() });
+      inp.addEventListener('change', () => { payBy = inp.value || null; repaint(); });
+      const pick = (v) => { payBy = v; feedback.tap(); repaint(); };
+      return h('div', { class: `pay-date ${now ? 'on' : ''}` },
+        h('span', { class: 'field-label' }, 'متى يسدّد ما يُسجَّل على حسابه؟'),
+        h('div', { class: 'chips' }, ...TERM_CHOICES.map((n) => h('button', { class: `chip ${now === addDays(saleDay(), n) ? 'on' : ''}`, type: 'button', onclick: () => pick(addDays(saleDay(), n)) }, afterText(n))),
+          h('button', { class: `chip ${now ? '' : 'on'}`, type: 'button', onclick: () => pick(null) }, 'بلا موعد')),
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'أو اختر التاريخ'), inp),
+        h('p', { class: 'small muted' }, 'يُكتب على الفاتورة، ونذكّرك حين يحلّ. لا أثر له إن دُفعت كلها الآن.'));
+    }
+    /** زبون عليه فواتير فات موعدها: يُقال للبائع قبل أن يبيعه دينًا جديدًا. */
+    const lateLine = () => (cust && late && late.id === cust.id && late.late ? h('div', { class: 'limit-line bad' }, icon('alert', 15), h('span', null, duesLine(late, base).text)) : null);
+
     // ملاحظة على الفاتورة: رابط صغير يفتح الخانة
     function memoRow(repaint) {
       if (memoOpen) return h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'ملاحظة على الفاتورة (اختياري)'), memoInput);
@@ -211,6 +246,8 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
           h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; paintMain(); } }, 'إزالة')) : nameField,
         cust && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
+        lateLine(),
+        termRow(paintMain),
         contactRow(paintMain),
         memoRow(paintMain),
         dateRow(paintMain),
@@ -304,6 +341,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       );
     }
 
+    if (cust && app.can('credit')) app.customers.duesOf(cust.id).then((d) => { late = { ...d, id: cust?.id }; if (!split && d.late) paintMain(); }).catch(() => {});
     if (cust && app.can('credit')) app.customers.creditInfo(cust.id).then((i) => { custInfo = { ...i, id: cust.id }; if (!split && i.limited) paintMain(); });
     // البيع بالآجل لمن يملك صلاحيته فقط
     app.sales.paymentMethods().then((m) => { methods = m.filter((x) => x.kind !== 'credit' || app.can('credit')); if (!split) paintMain(); });

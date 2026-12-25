@@ -85,6 +85,19 @@ select pg_temp.check((select count(*) from cashier_serial_entries) = 0, 'serials
 select pg_temp.expect_error($q$insert into cashier_serial_entries (id, shop_id, product_id, serial, type) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', gen_random_uuid(), '490154203237518', 'sale')$q$, 'serials into another shop');
 select set_config('request.jwt.claim.sub', :A, false);
 
+-- أسعار الزبائن الخاصة (0028): آخر تعديل يفوز، ومحل آخر لا يراها ولا يكتب فيها
+insert into cashier_customer_prices (id, shop_id, customer_id, product_id, price, updated_at)
+values ('00000000-0000-0000-0000-0000000006c1', :S1, gen_random_uuid(), '00000000-0000-0000-0000-0000000000a1', 2400, '2026-02-01T00:00:00Z');
+update cashier_customer_prices set price = 2300, updated_at = '2026-02-02T00:00:00Z';
+update cashier_customer_prices set price = 9900, updated_at = '2026-01-01T00:00:00Z';
+select pg_temp.check((select price from cashier_customer_prices) = 2300, 'customer price: the latest edit wins');
+select pg_temp.check((select (heads->>'cashier_customer_prices')::bigint from cashier_shop_heads) > 0, 'shop heads track customer prices');
+select pg_temp.expect_error($q$delete from cashier_customer_prices$q$, 'hard delete of a customer price');
+select set_config('request.jwt.claim.sub', :B, false);
+select pg_temp.check((select count(*) from cashier_customer_prices) = 0, 'customer prices of another shop are hidden');
+select pg_temp.expect_error($q$insert into cashier_customer_prices (id, shop_id, customer_id, product_id, price) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', gen_random_uuid(), gen_random_uuid(), 1)$q$, 'customer price into another shop');
+select set_config('request.jwt.claim.sub', :A, false);
+
 -- المحادثة والتعميمات (0007): إضافة فقط، ونوع معروف، ونص لا يتجاوز 2000 حرف
 insert into cashier_messages (id, shop_id, kind, from_id, from_name, body)
 values ('00000000-0000-0000-0000-0000000000e1', :S1, 'announce', 'owner', 'أبو أحمد', 'الدوام من 9')

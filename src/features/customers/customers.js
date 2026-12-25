@@ -23,6 +23,9 @@ import { readPrefs } from '../settings/settings.js';
 import { noticeBar, noticeRequired, openNotice } from '../transfers/notice.js';
 import { creditGate, limitLine } from './limit.js';
 import { isWholesaleCustomer, setWholesaleCustomer } from '../../domain/wholesale.js';
+import { duesLine, dueReminderText, setTerm } from '../../domain/terms.js';
+import { dayText } from '../../domain/lots.js';
+import { termPicker } from './dues.js';
 import { planForm, openPlan } from '../installments/installments.js';
 import { planLine } from '../../domain/installments.js';
 import { pointsSheet } from '../loyalty/loyalty.js';
@@ -76,6 +79,7 @@ export function renderCustomers(el) {
     const see = app.can('see_debts') ? [
       { label: 'ذكّر الزبائن', tone: 'teal', sub: 'واتساب لكل من عليه دين', icon: 'chat', onclick: () => navigate('/customers/remind') },
       { label: 'أعمار الديون', tone: 'amber', sub: 'من تأخر ومنذ متى', icon: 'chart', onclick: () => navigate('/customers/aging') },
+      { label: 'مواعيد السداد', sub: 'فواتير آجلة حلّ موعدها أو اقترب', icon: 'calendar', onclick: () => navigate('/customers/dues') },
       app.feature('installments') ? { label: 'التقسيط', icon: 'calendar', onclick: () => navigate('/installments') } : null,
     ] : [];
     // محل بلا زبائن: النقل والاستيراد ظاهران. بعدها: الإضافة والتذكير، والباقي في «المزيد»
@@ -155,6 +159,10 @@ export async function renderCustomer(el, params) {
   let points = loyaltyOn ? await app.loyalty.balance(c.id) : 0;
   // هو تاجر عندك أيضًا؟ (تشتري منه كما تبيعه) — حساب التاجر المرتبط به
   let sup = await app.inventory.supplierOfCustomer(c.id);
+  // مواعيد سداد فواتيره الآجلة (domain/terms.js)
+  let dues = await app.customers.duesOf(c.id);
+  // كم سعرًا خاصًا له (domain/custprices.js)
+  let prices = await app.custPrices.count(c.id);
   const top = h('div');
   const list = h('div');
   const titleEl = h('h1', null, c.name);
@@ -176,6 +184,10 @@ export async function renderCustomer(el, params) {
     titleEl.textContent = c.name;
     const owes = c.balance > 0;
     const phone = normalizePhone(c.phone);
+    const line = duesLine(dues, cur());
+    const dueAt = new Map(dues.items.map((x) => [x.invoice_id, x]));
+    // سطر فاتورة لم تُسدَّد بعد: موعدها بجانب تاريخها
+    const dueOn = (e) => { const x = e.type === 'sale_credit' && !e.cancelled ? dueAt.get(e.invoice_id) : null; return x ? [' · ', h('span', { class: x.state === 'overdue' ? 'owed' : '' }, 'موعدها ', num(dayText(x.date)))] : null; };
     const days = c.oldestUnpaidAt ? Math.floor((Date.now() - Date.parse(c.oldestUnpaidAt)) / 86400000) : 0;
     fill(top,
       h('div', { class: `balance-card ${owes ? 'owed' : 'clear'}` },
@@ -186,6 +198,7 @@ export async function renderCustomer(el, params) {
       // حد الدين (من بطاقته) ومتاحه، وعلامة زبون الجملة
       h('div', { class: 'cust-tags' },
         c.credit_limit !== null && c.credit_limit !== undefined ? limitLine({ limited: true, limit: c.credit_limit, balance: c.balance, available: Math.max(0, c.credit_limit - c.balance) }) : null,
+        line ? h('div', { class: `limit-line ${line.tone}` }, icon('calendar', 15), h('span', null, line.text)) : null,
         app.feature('wholesale') && isWholesaleCustomer(app.shop?.settings, c.id) ? h('div', { class: 'limit-line tier' }, icon('box', 15), h('span', null, 'زبون جملة: فواتيره بسعر الجملة')) : null),
       sup ? partyCard({ side: 'customer', owes: c.balance, owed: sup.balance, onOpen: () => navigate(`/suppliers/view?id=${sup.id}`),
         onOffset: canWrite() ? () => offsetSheet({ customerId: c.id, name: c.name, owes: c.balance, owed: sup.balance, plans, onDone: load }) : null }) : null,
@@ -195,10 +208,11 @@ export async function renderCustomer(el, params) {
       // له رصيد عندك (دفع أكثر من دينه أو رجّع بضاعة): يأخذه نقدًا فيخرج من الصندوق
       canWrite() && c.balance < 0 && app.can('cash') ? button('صرفت له من رصيده', { kind: 'outline', block: true, icon: 'cash', onclick: () => payoutSheet() }) : null,
       h('div', { class: 'mini-actions' },
-        miniBtn('alert', 'تذكير واتساب', () => send(reminderText({ shopName: app.shop.name, customerName: c.name, balance: c.balance, currency: cur() })), !owes),
+        miniBtn('alert', 'تذكير واتساب', () => send(dues.items.some((x) => x.days <= 0) ? dueReminderText({ shopName: app.shop.name, customerName: c.name, dues, balance: c.balance, currency: cur() }) : reminderText({ shopName: app.shop.name, customerName: c.name, balance: c.balance, currency: cur() })), !owes),
         miniBtn('receipt', 'كشف حساب', () => statementSheet(c, { openLink }), !c.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
         miniBtn('chat', 'رسالة SMS', async () => openLink(smsLink(phone, await app.sms.text('reminder', c))), !phone),
+        app.can('discount') ? miniBtn('tag', prices ? `أسعاره الخاصة (${prices})` : 'أسعار خاصة', () => navigate(`/customers/prices?id=${c.id}`)) : null,
         // تشتري منه (جهاز مستعمل، بضاعة…): فاتورة شراء على حسابه كتاجر — يُنشأ الحساب مرتبطًا به أول مرة
         app.can('purchases') ? miniBtn('truck', 'شراء منه', async () => { const x = await app.inventory.supplierOfCustomer(c.id, { create: true }); navigate(`/inventory/purchase?supplier=${x.id}`); }) : null),
       pointsRow(),
@@ -221,7 +235,7 @@ export async function renderCustomer(el, params) {
         onRow: (e) => { const t = tapOf(e); if (t) t(); },
         rowClass: (e) => (e.cancelled ? 'dt-cancelled' : ''),
         columns: [
-          { key: 'date', label: 'التاريخ', by: (e) => e.created_at, cell: (e) => num(dateText(e.created_at)) },
+          { key: 'date', label: 'التاريخ', by: (e) => e.created_at, cell: (e) => [num(dateText(e.created_at)), dueOn(e)] },
           { key: 'what', label: 'البيان', grow: true, cell: (e) => [entryLabel(e), e.cancelled ? [' ', h('span', { class: 'tag-cancelled' }, 'ملغاة')] : null, noteEl(entryNote(e))] },
           { key: 'debit', label: 'عليه', num: true, by: (e) => Math.max(0, e.amount), cell: (e) => (e.amount > 0 ? h('span', { class: e.cancelled ? '' : 'owed' }, amt(e.amount)) : '') },
           { key: 'credit', label: 'دفع', num: true, by: (e) => Math.max(0, -e.amount), cell: (e) => (e.amount < 0 ? h('span', { class: e.cancelled ? '' : 'credit' }, amt(-e.amount)) : '') },
@@ -245,7 +259,7 @@ export async function renderCustomer(el, params) {
           h('span', { class: `row-ic ${e.amount > 0 ? 'ic-debt' : ''}` }, icon(e.amount > 0 ? 'plus' : isDiscountEntry(e) ? 'tag' : 'check', 20)),
           h('span', { class: 'row-main' },
             h('span', { class: 'row-title' }, entryLabel(e), noteEl(entryNote(e))),
-            h('span', { class: 'row-sub' }, num(dateText(e.created_at)), ' · الرصيد ', num(formatMoney(e.balance, cur())))),
+            h('span', { class: 'row-sub' }, num(dateText(e.created_at)), ' · الرصيد ', num(formatMoney(e.balance, cur())), dueOn(e))),
           h('span', { class: `row-end ${e.amount > 0 ? 'owed' : 'credit'}` }, num(`${e.amount > 0 ? '+' : '−'}${formatMoney(Math.abs(e.amount), cur(), { symbol: false })}`)));
       })))
       : emptyState('receipt', 'لا حركات بعد', 'سجّل دينًا أو دفعة، أو بِع له بالآجل من شاشة البيع.'));
@@ -480,6 +494,8 @@ export async function renderCustomer(el, params) {
     if (plansOn) plans = await app.installments.forCustomer(params.id);
     if (loyaltyOn) points = await app.loyalty.balance(params.id);
     sup = await app.inventory.supplierOfCustomer(params.id);
+    dues = await app.customers.duesOf(params.id);
+    prices = await app.custPrices.count(params.id);
     if (next) { c = next; paint(); }
   }
   paint();
@@ -505,6 +521,10 @@ export function editCustomer(c, onSaved, onDelete = null) {
   // زبون جملة: فواتيره بسعر الجملة وحدها (settings.wholesaleCustomers). لمن يعطي خصمًا
   const canTier = app.feature('wholesale') && app.can('discount');
   let wholesale = !!c && isWholesaleCustomer(app.shop?.settings, c.id);
+  // مدة سداد فواتيره الآجلة: null = كما للكل، 0 = بلا موعد (settings.customerTerms)
+  const terms = app.shop?.settings?.customerTerms || {};
+  const termWas = c && c.id in terms ? terms[c.id] : null;
+  let term = termWas;
   openSheet((close) => h('form', {
     onsubmit: async (e) => {
       e.preventDefault();
@@ -521,6 +541,7 @@ export function editCustomer(c, onSaved, onDelete = null) {
         if (canTier && wholesale !== isWholesaleCustomer(app.shop?.settings, saved.id)) {
           await app.updateShopSettings({ wholesaleCustomers: setWholesaleCustomer(app.shop?.settings?.wholesaleCustomers, saved.id, wholesale) });
         }
+        if (canLimit && term !== termWas) await app.updateShopSettings({ customerTerms: setTerm(app.shop?.settings?.customerTerms, saved.id, term) });
         if (app.can('discount') && (bp || 0) !== (discs[saved.id] || 0)) {
           const next = { ...(app.shop?.settings?.customerDiscounts || {}) };
           if (bp) next[saved.id] = bp; else delete next[saved.id];
@@ -534,6 +555,7 @@ export function editCustomer(c, onSaved, onDelete = null) {
   },
     field('الاسم', name), field('رقم الجوال (للتذكير وإرسال الفواتير على واتساب)', phone), field('ملاحظة', note),
     canLimit ? field('حد الدين (اختياري)', limit, 'أقصى ما يكون عليه. فوقه يحتاج البيع بالآجل موافقتك. فارغ = بلا حد، 0 = لا يُباع له بالآجل') : null,
+    canLimit ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'يسدّد فواتيره الآجلة خلال'), termPicker({ value: term, shared: terms.all || null, onChange: (v) => { term = v; } })) : null,
     canTier ? h('div', { class: 'list' }, switchRow({ title: 'زبون جملة', sub: 'فواتيره بسعر الجملة تلقائيًا حين يُختار في البيع', checked: wholesale, onchange: (v) => { wholesale = v; } })) : null,
     app.can('discount') ? field('خصم دائم لهذا الزبون %', disc, 'يُطبَّق على فواتيره تلقائيًا') : null,
     button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),

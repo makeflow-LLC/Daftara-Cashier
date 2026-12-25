@@ -12,6 +12,8 @@ import { renderCategories } from './products/categories.js';
 import { renderCustomers, renderCustomer } from './customers/customers.js';
 import { renderRemind } from './customers/remind.js';
 import { renderAging } from './customers/aging.js';
+import { renderDues } from './customers/dues.js';
+import { renderCustomerPrices } from './customers/prices.js';
 import { renderInvoices } from './invoices/history.js';
 import { renderCash } from './cash/cash.js';
 import { renderReports } from './reports/reports.js';
@@ -96,6 +98,8 @@ export const MODULES = [
       { path: '/customers/import', perm: 'credit', write: true, tab: 'customers', chrome: false, render: renderCustomersImport },
       { path: '/customers/remind', perm: 'see_debts', tab: 'customers', chrome: false, render: renderRemind },
       { path: '/customers/aging', perm: 'see_debts', tab: 'customers', chrome: false, render: renderAging },
+      { path: '/customers/prices', perm: 'discount', tab: 'customers', chrome: false, render: renderCustomerPrices },
+      { path: '/customers/dues', perm: 'see_debts', tab: 'customers', chrome: false, render: renderDues },
     ],
   },
   {

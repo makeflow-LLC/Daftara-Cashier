@@ -19,6 +19,7 @@ export const MOVE_GROUPS = Object.freeze([
   ['purchase', 'المشتريات', ['purchase']],
   ['add', 'إضافات', ['add']],
   ['change', 'تعديل وحذف', ['delete', 'price', 'invoice', 'edit', 'settings', 'transfer']],
+  ['cart', 'حُذف قبل الدفع', ['cart']],
   ['stock', 'المخزون', ['stock']],
   ['cash', 'الصندوق', ['cash']],
 ]);

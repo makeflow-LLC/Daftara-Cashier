@@ -2,6 +2,9 @@
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { keepHistory, oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
+import { unpaidEntries } from '../../domain/ledger.js';
+import { customerDues, dueOf, withDue, dueProblem } from '../../domain/terms.js';
+import { localDay } from '../../domain/offers.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { openSessionId as sessionIdFor } from '../cash/session.js';
@@ -82,6 +85,15 @@ export function createCustomerRepo({ db, store, getContext = () => ({}), transfe
     const gone = cancelledIds(all);
     return all.find((x) => isDiscountEntry(x) && !gone.has(x.id) && x.created_at === discountAt(pay.created_at)) || null;
   };
+
+  /** مواعيد سداد هذه الديون: Map(invoice_id → يوم). فاتورة قُسّطت: مواعيدها أقساطها لا موعدها الأول. */
+  async function dueMap(unpaid) {
+    const ids = [...new Set(unpaid.map((u) => u.entry.invoice_id).filter(Boolean))];
+    if (!ids.length) return new Map();
+    const [invoices, plans] = await Promise.all([db.invoices.bulkGet(ids), db.installment_plans.toArray()]);
+    const planned = new Set(plans.filter((p) => !p.deleted && p.status !== 'cancelled' && p.invoice_id).map((p) => p.invoice_id));
+    return new Map(invoices.filter((i) => i && dueOf(i) && !planned.has(i.id)).map((i) => [i.id, dueOf(i)]));
+  }
 
   function limitOf(v) {
     if (v === undefined) return {};
@@ -165,6 +177,38 @@ export function createCustomerRepo({ db, store, getContext = () => ({}), transfe
       for (const e of entries) { if (!by.has(e.customer_id)) by.set(e.customer_id, []); by.get(e.customer_id).push(e); }
       return agingReport(cs.filter((c) => !c.deleted).map((c) => ({ ...c, entries: by.get(c.id) || [] })), now);
     },
+    // ---------- مواعيد السداد (domain/terms.js) ----------
+    /** ما بقي من فواتير هذا الزبون الآجلة التي لها موعد: { items, late, lateCount, lateDays }. */
+    async duesOf(id, today = localDay()) {
+      const entries = await db.customer_entries.where('customer_id').equals(id).toArray();
+      return customerDues(entries, await dueMap(unpaidEntries(entries)), today);
+    },
+    /** كل من عليه فاتورة لها موعد، الأقدم تأخيرًا أولًا: [{ id, name, phone, balance, dues }]. */
+    async duesList(today = localDay()) {
+      const [cs, entries] = await Promise.all([db.customers.toArray(), db.customer_entries.toArray()]);
+      const by = new Map();
+      for (const e of entries) { if (!by.has(e.customer_id)) by.set(e.customer_id, []); by.get(e.customer_id).push(e); }
+      const owing = cs.filter((c) => !c.deleted).map((c) => ({ c, all: by.get(c.id) || [] })).map((x) => ({ ...x, balance: balanceOf(x.all) })).filter((x) => x.balance > 0);
+      const map = await dueMap(owing.flatMap((x) => unpaidEntries(x.all)));
+      if (!map.size) return [];
+      return owing.map(({ c, all, balance }) => ({ id: c.id, name: c.name, phone: c.phone || null, balance, dues: customerDues(all, map, today) }))
+        .filter((r) => r.dues.items.length)
+        .sort((a, b) => a.dues.items[0].days - b.dues.items[0].days || b.dues.late - a.dues.late || a.name.localeCompare(b.name, 'ar'));
+    },
+    /** يغيّر موعد سداد فاتورة محفوظة أو يزيله (day = null). يُكتب في سجل التعديلات من غيّره ومن أي موعد. */
+    async setDue(invoiceId, day) {
+      const inv = await db.invoices.get(invoiceId);
+      if (!inv || inv.type !== 'sale' || inv.status === 'void') throw new Error('هذه الفاتورة غير قائمة');
+      if (day) { const err = dueProblem(day, localDay(new Date(inv.created_at))); if (err) throw new Error(err); }
+      const from = dueOf(inv);
+      if (from === (day || null)) return inv;
+      return store.write(async (w) => {
+        const saved = await w.patch('invoices', invoiceId, { notes: withDue(inv.notes, day || null) });
+        await w.append('audit_log', { user_id: w.ctx.userId ?? null, action: 'invoice_due', entity: 'invoice', entity_id: invoiceId, data: { number: inv.number, from, to: day || null, customer: inv.customer_id } });
+        return saved;
+      });
+    },
+
     remove(id) { return store.remove('customers', id); },
     restore(id) { return store.patch('customers', id, { deleted: false }); },
 

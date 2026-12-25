@@ -32,6 +32,9 @@ export const TABLES = [
     reason: null, batch_id: null, device_id: null, created_by: null, ...APPEND } },
   { name: 'customers', remote: 'cashier_customers', mode: 'lww', columns: {
     id: null, shop_id: null, name: '', phone: null, note: null, credit_limit: null, source: null, external_ref: null, ...LWW } },
+  // سعر خاص لكل زبون (domain/custprices.js)
+  { name: 'customer_prices', remote: 'cashier_customer_prices', mode: 'lww', columns: {
+    id: null, shop_id: null, customer_id: null, product_id: null, unit_id: null, price: 0, currency: 'ILS', ...LWW } },
   { name: 'suppliers', remote: 'cashier_suppliers', mode: 'lww', columns: {
     id: null, shop_id: null, name: '', phone: null, note: null, customer_id: null, ...LWW } },
   { name: 'invoices', remote: 'cashier_invoices', mode: 'lww', columns: {

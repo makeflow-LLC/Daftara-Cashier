@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -2643,5 +2643,62 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.cashier_shop_catalog(uuid) from public;
 grant execute on function public.cashier_shop_catalog(uuid) to anon, authenticated;
+
+-- ===== 0028_customer_prices.sql =====
+-- سعر خاص لكل زبون. آمن لإعادة التشغيل.
+-- سجل واحد لكل زبون وصنف ووحدة (معرّفه مشتق منها على الجهاز، فجهازان يكتبان السعر نفسه يكتبان السجل نفسه).
+
+create table if not exists public.cashier_customer_prices (
+  id uuid primary key, shop_id uuid not null references public.cashier_shops(id) on delete cascade,
+  customer_id uuid not null, product_id uuid not null,
+  unit_id uuid,                                   -- العبوة؛ null = وحدة الصنف نفسها
+  price bigint not null check (price >= 0),
+  currency text not null default 'ILS',           -- عملة السعر (عملة الصنف وقت حفظه)
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), deleted boolean not null default false,
+  server_seq bigint, server_at timestamptz
+);
+
+do $$
+declare
+  t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_customer_prices', 'lww')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop trigger if exists sync_stamp on public.%I', t.tbl);
+    execute format('create trigger sync_stamp before insert or update on public.%I
+                    for each row execute function public.cashier_sync_stamp(%L)', t.tbl, t.mode);
+    execute format('drop trigger if exists sync_head on public.%I', t.tbl);
+    execute format('create trigger sync_head after insert or update on public.%I
+                    for each row execute function public.cashier_sync_head()', t.tbl);
+    execute format('create index if not exists %I on public.%I (shop_id, server_seq)', t.tbl || '_pull', t.tbl);
+    execute format('alter table public.%I enable row level security', t.tbl);
+    execute format('revoke all on public.%I from anon', t.tbl);
+    execute format('grant select, insert, update on public.%I to authenticated', t.tbl);
+    execute format('drop policy if exists member_select on public.%I', t.tbl);
+    execute format('create policy member_select on public.%I for select to authenticated
+                    using (public.cashier_is_member(shop_id))', t.tbl);
+  end loop;
+end $$;
+
+-- الكتابة تشترط الترخيص كباقي جداول المحل (0003)
+do $$
+declare t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_customer_prices', 'lww')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop policy if exists member_insert on public.%I', t.tbl);
+    execute format('create policy member_insert on public.%I for insert to authenticated
+                    with check (public.cashier_can_write(shop_id))', t.tbl);
+    execute format('drop policy if exists member_update on public.%I', t.tbl);
+    execute format('create policy member_update on public.%I for update to authenticated
+                    using (public.cashier_is_member(shop_id)) with check (public.cashier_can_write(shop_id))', t.tbl);
+  end loop;
+end $$;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

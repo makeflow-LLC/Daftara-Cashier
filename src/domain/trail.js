@@ -10,6 +10,7 @@ import { drawerOf, OWNER_DRAWER } from './cash.js';
 import { REVALUE_NOTE } from './stock.js';
 import { categoryName } from './expenses.js';
 import { countOf } from './ask.js';
+import { removedLines } from './removed.js';
 
 export const EDIT = 'edit', DELETE = 'delete', RESTORE = 'restore', BULK = 'bulk_edit', CREATE = 'create', BACKDATED = 'entry_backdated';
 export const TRAIL_ACTIONS = [EDIT, DELETE, RESTORE, BULK, CREATE, BACKDATED];
@@ -35,7 +36,7 @@ export const WATCHED = Object.freeze({
 // إعدادات المحل: ما قيمته بسيطة تُكتب قيمته، والباقي يُكتب أنه تغيّر
 const SETTINGS = Object.freeze({
   tax: 'الضريبة', features: 'الميزات', offers: 'العروض', loyalty: 'نقاط الولاء', wallets: 'محافظ الاستلام', closings: 'إقفال السنة المالية',
-  boxes: 'الصناديق', payroll: 'رواتب الموظفين', customerDiscounts: 'خصومات الزبائن', wholesaleCustomers: 'زبائن الجملة', transferAccounts: 'أرقام حسابات المحل',
+  boxes: 'الصناديق', payroll: 'رواتب الموظفين', customerDiscounts: 'خصومات الزبائن', wholesaleCustomers: 'زبائن الجملة', customerTerms: 'مدة سداد الزبائن', transferAccounts: 'أرقام حسابات المحل',
   requireNotice: 'طلب فحص إشعار التحويل', cashierDrawers: 'صندوق لكل موظف', liquidity: 'ميزان الكاش والتطبيق',
 });
 const STATUS = Object.freeze({ final: 'قائم', void: 'ملغى', pending: 'بانتظار الصرف', cleared: 'صُرف', bounced: 'رجع', cancelled: 'ملغى', endorsed: 'مجيَّر' });
@@ -134,7 +135,7 @@ export function foldRows(rows, limit = BULK_LIMIT) {
 
 // ---------- العرض ----------
 export const KINDS = Object.freeze([
-  ['all', 'الكل'], ['delete', 'حذف وإلغاء'], ['price', 'الأسعار'], ['invoice', 'الفواتير'], ['edit', 'تعديلات'], ['stock', 'المخزون'], ['cash', 'الصندوق والدرج'], ['transfer', 'التحويلات'], ['settings', 'الإعدادات والموظفون'],
+  ['all', 'الكل'], ['delete', 'حذف وإلغاء'], ['cart', 'حُذف قبل الدفع'], ['price', 'الأسعار'], ['invoice', 'الفواتير'], ['edit', 'تعديلات'], ['stock', 'المخزون'], ['cash', 'الصندوق والدرج'], ['transfer', 'التحويلات'], ['settings', 'الإعدادات والموظفون'],
 ]);
 const byEntity = Object.fromEntries(Object.values(WATCHED).map((w) => [w.entity, w]));
 const NOUN = Object.freeze({ product: 'صنف', customer: 'زبون', supplier: 'تاجر' });
@@ -181,6 +182,13 @@ export function trailEvents(data, ctx) {
       case 'invoice_edit': add({ ...base, kind: 'invoice', tone: 'warn', icon: 'edit', title: `عُدّلت ${inv}`, lines: [`كان إجماليها ${m(d.total)}`], invoice: a.entity_id }); break;
       case 'invoice_duplicate': add({ ...base, kind: 'invoice', icon: 'edit', title: `${inv} عُدّلت على جهازين`, lines: ['بقي آخر تعديل'], invoice: a.entity_id }); break;
       case 'invoice_backdated': add({ ...base, kind: 'invoice', tone: 'warn', icon: 'calendar', title: `${inv} أُدخلت بتاريخ قديم`, lines: [m(d.total), d.at ? `تاريخها ${day(new Date(d.at).toLocaleDateString('en-CA'))}` : null], invoice: a.entity_id }); break;
+      // حُذف من السلة قبل الدفع: خطأ مسح في الغالب، لكنه لا يترك أثرًا في الفواتير
+      case 'cart_removed': add({ ...base, kind: 'cart', tone: 'warn', icon: 'cart', amount: d.value, dir: '', title: d.number ? `حُذف من السلة قبل ${inv}` : 'سلة أُفرغت بلا بيع', lines: removedLines(d, cur), invoice: a.entity === 'invoice' ? a.entity_id : null }); break;
+      // سعر خاص لزبون: كُتب أو تغيّر أو حُذف (features/customers/prices-repo.js)
+      case 'customer_price': add({ ...base, kind: 'price', icon: 'tag', to: `/customers/prices?id=${d.customer}`,
+        title: d.source ? `أسعار خاصة منسوخة (${d.count}) لـ ${nameIn(ctx.customers, d.customer) || 'زبون'}` : `${d.to === null ? 'حُذف السعر الخاص' : 'سعر خاص'} لـ ${nameIn(ctx.customers, d.customer) || 'زبون'}`,
+        lines: d.source ? [`نُسخت من ${nameIn(ctx.customers, d.source) || 'زبون آخر'}`] : [d.name, d.from ? `${formatMoney(d.from, d.currency || cur)} ← ${d.to === null ? 'بلا سعر خاص' : formatMoney(d.to, d.currency || cur)}` : formatMoney(d.to, d.currency || cur)] }); break;
+      case 'invoice_due': add({ ...base, kind: 'invoice', tone: d.from && (!d.to || d.to > d.from) ? 'warn' : '', icon: 'calendar', title: `موعد سداد ${inv}`, lines: [nameIn(ctx.customers, d.customer), `${d.from ? day(d.from) : 'بلا موعد'} ← ${d.to ? day(d.to) : 'بلا موعد'}`], invoice: a.entity_id }); break;
       case 'credit_over_limit': add({ ...base, kind: 'edit', tone: 'warn', icon: 'alert', title: `دين فوق الحد: ${nameIn(ctx.customers, a.entity_id) || 'زبون'}`, lines: [`${m(d.amount)} — حدّه ${m(d.limit)}`, d.approved_by ? `وافق ${d.approved_by}` : null], to: `/customers/view?id=${a.entity_id}` }); break;
       case 'drawer_open': add({ ...base, kind: 'cash', tone: 'warn', icon: 'cash', title: 'فُتح الدرج بلا بيع' }); break;
       case 'link_piece': add({ ...base, kind: 'edit', icon: 'box', title: `رُبطت الحبة بالكرتونة: ${nameIn(ctx.products, a.entity_id) || 'صنف'}`, to: `/products/edit?id=${a.entity_id}` }); break;

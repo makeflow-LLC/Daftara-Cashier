@@ -24,6 +24,7 @@ export const ACTIONS = [
   { id: 'reorder', label: 'ماذا أطلب؟', icon: 'sparkles', tone: 'violet', path: '/inventory/assistant', perm: ['purchases'], pin: true, keys: 'طلب بضاعه يخلص قريبا راكد' },
   { id: 'remind', label: 'ذكّر الزبائن', long: 'ذكّر الزبائن بديونهم', icon: 'chat', tone: 'green', path: '/customers/remind', perm: ['see_debts'], pin: true, keys: 'واتساب رسائل تذكير ديون' },
   { id: 'aging', label: 'أعمار الديون', icon: 'chart', tone: 'violet', path: '/customers/aging', perm: ['see_debts'], pin: true, keys: 'قديم متاخر ديون' },
+  { id: 'dues', label: 'مواعيد السداد', icon: 'calendar', tone: 'amber', path: '/customers/dues', perm: ['see_debts'], pin: true, keys: 'موعد استحقاق فاتورة اجلة متاخر' },
   { id: 'customers', label: 'الزبائن', long: 'الزبائن وديونهم', icon: 'users', tone: 'pink', path: '/customers', keys: 'ديون لك عندهم' },
   { id: 'suppliers', label: 'التجار', long: 'ديون التجار', icon: 'truck', tone: 'teal', path: '/suppliers', perm: ['purchases'], pin: true, keys: 'مورد موردين عليك لهم' },
   { id: 'products', label: 'الأصناف', icon: 'box', tone: 'blue', path: '/products', keys: 'منتجات اسعار' },

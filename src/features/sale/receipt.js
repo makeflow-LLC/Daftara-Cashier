@@ -14,6 +14,8 @@ import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { billsFor } from '../../domain/pulse.js';
+import { dueOf } from '../../domain/terms.js';
+import { localDay } from '../../domain/offers.js';
 import { dateTimeText } from '../../domain/invoice.js';
 import { needsDrawer } from '../../domain/printer.js';
 import { staffName } from '../../domain/staff.js';
@@ -204,6 +206,13 @@ export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع �
     ]);
     if (!plans.some((p) => !p.deleted && p.invoice_id === invoiceId)) creditLeft = entries.filter((e) => e.invoice_id === invoiceId).reduce((a, e) => a + e.amount, 0);
   }
+  // فاتورة آجلة لم تُسدَّد كلها: موعد سدادها يُحدَّد أو يُغيَّر من هنا
+  const openDue = manage && invoice.type === 'sale' && invoice.status !== 'void' && invoice.customer_id && app.can('credit') && invoice.paid < invoice.total;
+  const dueBtn = (close) => (openDue ? button(dueOf(invoice) ? 'غيّر موعد السداد' : 'حدّد موعد السداد', { kind: 'outline', block: true, icon: 'calendar', onclick: async () => {
+    close();
+    const { dueSheet } = await import('../customers/dues.js');
+    dueSheet({ invoiceId, number: invoice.number, from: localDay(new Date(invoice.created_at)), value: dueOf(invoice) }, onChanged);
+  } }) : null);
   const planBtn = (close) => (creditLeft > 0 ? button(`قسّط المبلغ الآجل (${formatMoney(creditLeft, invoice.currency || app.shop?.base_currency || 'ILS')})`, { kind: 'outline', block: true, icon: 'calendar', onclick: async () => {
     close();
     const { planForm } = await import('../installments/installments.js');
@@ -221,6 +230,7 @@ export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع �
         printBtn,
         h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'خيارات الإرسال', onclick: () => moreShareOptions(invoiceId) }, icon('more', 22))),
       done(close),
+      dueBtn(close),
       planBtn(close),
       invoice.type === 'purchase' && invoice.status !== 'void' && app.can('purchases') ? h('div', { class: 'rc-manage' },
         button('مرتجع للتاجر', { kind: 'outline', icon: 'undo', onclick: () => { close(); navigate(`/inventory/purchase-return?id=${invoiceId}`); } }),

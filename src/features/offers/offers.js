@@ -8,6 +8,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { OFFER_TYPES, offerTitle, offerState, offerProblem, localDay } from '../../domain/offers.js';
 import { searchProducts } from '../../domain/product.js';
+import { unit as unitOf } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { parseDecimal, formatDecimal, normalizeDigits } from '../../domain/money.js';
 import { uuid } from '../../core/ids.js';
@@ -28,7 +29,9 @@ export async function renderOffers(el, params = {}) {
 
   let products = [];
   let cats = [];
+  let packs = new Map(); // معرّف العبوة → اسمها
   const names = (o) => ({
+    unit: o.unit ? packs.get(o.unit) || 'عبوة' : null,
     product: o.target?.kind === 'product' ? products.find((p) => p.id === o.target.id)?.name : null,
     category: o.target?.kind === 'category' ? cats.find((c) => c.id === o.target.id)?.name : null,
   });
@@ -70,7 +73,7 @@ export async function renderOffers(el, params = {}) {
   }
 
   function editOffer(o, preset = null) {
-    const d = o ? JSON.parse(JSON.stringify(o)) : { type: 'bxgy', target: { kind: 'product', id: preset?.product || null }, buy: 2, get: 1, qty: 3, price: null, percent: 1000, from: localDay(), to: null, active: true };
+    const d = o ? JSON.parse(JSON.stringify(o)) : { type: preset?.type || 'bxgy', target: { kind: 'product', id: preset?.product || null }, buy: 2, get: 1, qty: 3, price: null, percent: 1000, from: localDay(), to: null, active: true };
     const minor = CURRENCIES[cur()].minor;
     const typeChips = h('div', { class: 'chips' });
     const targetBox = h('div');
@@ -84,6 +87,14 @@ export async function renderOffers(el, params = {}) {
     const percent = input({ dir: 'ltr', inputmode: 'decimal', value: d.percent ? formatDecimal(d.percent, 2, { trim: true, group: false }) : '', placeholder: '10' });
     const search = input({ type: 'search', placeholder: 'ابحث عن الصنف بالاسم' });
     const hits = h('div', { class: 'list picker-list' });
+    const unitBox = h('div'); // سعر الكمية: للقطعة أم للكرتونة؟
+    async function paintUnits() {
+      const units = d.type === 'volume' && d.target.id ? (await app.db.product_units.where('product_id').equals(d.target.id).toArray()).filter((u) => !u.deleted) : [];
+      if (d.unit && !units.some((u) => u.id === d.unit)) d.unit = null;
+      const p = products.find((x) => x.id === d.target.id);
+      fill(unitBox, units.length ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'الكمية والسعر لـ'), h('div', { class: 'chips' },
+        ...[null, ...units].map((u) => h('button', { class: `chip ${(u ? u.id : null) === (d.unit || null) ? 'on' : ''}`, type: 'button', onclick: () => { d.unit = u ? u.id : null; paintUnits(); paintPreview(); } }, u ? u.name : unitOf(p?.unit).name)))) : null);
+    }
 
     function read() {
       const int = (el) => { const v = parseInt(normalizeDigits(el.value), 10); return Number.isFinite(v) ? v : null; };
@@ -123,7 +134,10 @@ export async function renderOffers(el, params = {}) {
       fill(valuesBox,
         d.type === 'bxgy' ? h('div', { class: 'grid-2' }, field('يشتري (قطع)', buy), field('ويأخذ مجانًا', get)) : null,
         d.type === 'bundle' ? h('div', { class: 'grid-2' }, field('العدد', qty), field(`بسعر (${CURRENCIES[cur()].symbol})`, price)) : null,
+        d.type === 'volume' ? h('div', null, unitBox, h('div', { class: 'grid-2' }, field('من كم فأكثر', qty), field(`سعر الواحدة (${CURRENCIES[cur()].symbol})`, price)),
+          h('p', { class: 'muted small' }, 'يسري على سعر المفرق وسعر الجملة والسعر الخاص حين يكون أقل منها. لأكثر من درجة (10 ثم 50) أضف عرضًا لكل درجة.')) : null,
         d.type === 'percent' ? field('نسبة الخصم %', percent) : null);
+      paintUnits();
     }
     function paintAll() { paintType(); paintTarget(); paintValues(); paintPreview(); }
     for (const x of [buy, get, qty, price, percent, from, to]) x.addEventListener('input', paintPreview);
@@ -137,6 +151,7 @@ export async function renderOffers(el, params = {}) {
         if (d.type === 'percent') rec.percent = d.percent;
         if (d.type === 'bxgy') { rec.buy = d.buy; rec.get = d.get; }
         if (d.type === 'bundle') { rec.qty = d.qty; rec.price = d.price; }
+        if (d.type === 'volume') { rec.qty = d.qty; rec.price = d.price; rec.unit = d.unit || null; }
         const bad = offerProblem(rec);
         if (bad) { feedback.error(); toast(bad, { kind: 'error' }); return; }
         await saveOffers([...offersOf().filter((x) => x.id !== rec.id), rec]);
@@ -163,7 +178,9 @@ export async function renderOffers(el, params = {}) {
     paintAll();
   }
 
-  [products, cats] = await Promise.all([app.products.list({ models: true }), app.products.categories()]);
+  let units;
+  [products, cats, units] = await Promise.all([app.products.list({ models: true }), app.products.categories(), app.db.product_units.toArray()]);
+  packs = new Map(units.map((u) => [u.id, u.name]));
   paint();
   if (params.product) editOffer(null, { product: params.product });
 }

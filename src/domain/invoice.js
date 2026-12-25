@@ -7,6 +7,7 @@ import { matchesInvoiceNumber } from './numbering.js';
 import { normalizeArabic } from './product.js';
 import { invoiceMemo, lineNote } from './cart.js';
 import { lineExpiry, dayText } from './lots.js';
+import { dueOf } from './terms.js';
 import { lineSerials, serialsLine, invoiceSerials, normalizeSerial } from './serials.js';
 
 /**
@@ -65,6 +66,8 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
     totals.push({ label, value: m(p.amount) });
   }
   const voided = invoice.status === 'void';
+  // بيع آجل اتُّفق على موعد سداده: يُكتب على الورقة نفسها، فلا يختلف عليه أحد
+  if (invoice.type === 'sale' && !voided && dueOf(invoice)) totals.push({ label: 'موعد السداد', value: dayText(dueOf(invoice)), due: true });
   // نقاط الولاء لزبون له حساب: ما صُرف وما كُسب في هذه الفاتورة ورصيده الآن (loyalty من features/loyalty/repo.js forInvoice)
   if (invoice.type === 'sale' && !voided) totals.push(...loyaltyLines(loyalty));
   // فاتورة فيها ضريبة تحمل رقم المشتغل المرخّص تحت اسم المحل
