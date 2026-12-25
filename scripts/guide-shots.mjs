@@ -224,6 +224,18 @@ const serialsOn = async () => {
   const line = serialLine(makeLine(product, { avgCost: 53000 }), (await app.serials.find('490154203237518'))[0], { months: 12 });
   await app.sales.checkout({ lines: [line], payments: [{ kind: 'cash', method_id: null, amount: line.unit_price }], note: 'سامي عوض', contact: { phone: '0599111222' } });
 };
+// ميزان الكاش والتطبيق: السعر والعدّ، وتاجران بموعدين (أحدهما لا يقبل إلا التطبيق)
+const liquidityOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { addDays } = await import('/src/domain/dues.js');
+  const { localDay } = await import('/src/domain/offers.js');
+  const list = await app.inventory.suppliers();
+  const named = async (name, balance) => list.find((s) => s.name === name) || app.inventory.saveSupplier({ name, opening: balance });
+  const a = await named('أبو خالد للمواد الغذائية', 600000), b = await named('مخبز الحي', 45000);
+  await app.liquidity.setup({ side: 'cash', bp: 500, app: 210000, cash: 540000 });
+  await app.dues.set(b.id, addDays(localDay(), 1)); await app.dues.set(a.id, addDays(localDay(), 4));
+  await app.liquidity.setAccepts(a.id, 'app');
+};
 const SHOTS = [
   { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
@@ -244,6 +256,7 @@ const SHOTS = [
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },
   { name: 'transfer', path: '/inventory/transfer?from={warehouse}' },
+  { name: 'liquidity', path: '/liquidity', before: liquidityOn, wait: 1200 },
   { name: 'cash', path: '/cash' }, { name: 'transfers', path: '/transfers', before: transfersOn },
   { name: 'match', path: '/more', before: statementRead, wait: 2200 }, { name: 'read-invoice', path: '/more', before: invoiceRead, wait: 2500 },
   { name: 'notice', path: '/sale', before: noticeDup, steps: [{ click: '.paybar .btn-primary' }, { click: '.notice-bar .link-btn' }, { click: '.notice-sheet .input-xl' }, { type: '100234567', wait: 900 }] }, { name: 'expenses', path: '/expenses' }, { name: 'payroll', path: '/payroll' },

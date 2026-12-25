@@ -36,7 +36,7 @@ export const WATCHED = Object.freeze({
 const SETTINGS = Object.freeze({
   tax: 'الضريبة', features: 'الميزات', offers: 'العروض', loyalty: 'نقاط الولاء', wallets: 'محافظ الاستلام', closings: 'إقفال السنة المالية',
   boxes: 'الصناديق', payroll: 'رواتب الموظفين', customerDiscounts: 'خصومات الزبائن', wholesaleCustomers: 'زبائن الجملة', transferAccounts: 'أرقام حسابات المحل',
-  requireNotice: 'طلب فحص إشعار التحويل', cashierDrawers: 'صندوق لكل موظف',
+  requireNotice: 'طلب فحص إشعار التحويل', cashierDrawers: 'صندوق لكل موظف', liquidity: 'ميزان الكاش والتطبيق',
 });
 const STATUS = Object.freeze({ final: 'قائم', void: 'ملغى', pending: 'بانتظار الصرف', cleared: 'صُرف', bounced: 'رجع', cancelled: 'ملغى', endorsed: 'مجيَّر' });
 

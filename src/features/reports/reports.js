@@ -141,6 +141,7 @@ export function renderReports(el) {
     customRow.hidden = kind !== 'custom';
     const rg = range();
     const [r, snap] = await Promise.all([loadData(rg).then(buildReport), snapshot()]);
+    const lq = showProfit ? await app.liquidity.profit(rg, r.netProfit) : null; // ميزان الكاش والتطبيق: لصاحب المحل إن شغّله
     const st = app.shop?.settings?.staff;
     const sections = reportSections(r, snap, { currency: cur, showProfit, staffName: st && st.members?.length ? (id) => staffName(st, id) : null });
     current = { r, sections, label: rg.label };
@@ -188,6 +189,8 @@ export function renderReports(el) {
         h('div', { class: 'hero-mini-label' }, 'ربح البضاعة ', num(formatMoney(r.profit, cur)), ' − المصاريف ', num(formatMoney(r.expensesTotal, cur)),
           r.damageTotal ? [' − تالف ', num(formatMoney(r.damageTotal, cur))] : null),
         r.expensesTotal ? null : h('div', { class: 'hero-mini-label' }, 'لم تسجّل مصاريف في هذه المدة — اضغط لتسجيل الكهرباء والإيجار والرواتب')) : null),
+      lq && lq.cost ? h('button', { class: 'notice-row warn', type: 'button', onclick: () => navigate('/liquidity') }, icon('swap', 22),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'بعد عمولة التحويل يبقى ', num(formatMoney(lq.real, cur))), h('span', { class: 'row-sub' }, lq.side === 'app' ? 'لو سحبت ما بقي في التطبيق كاشًا بسعر اليوم' : 'لو حوّلت ما بقي معك كاشًا بسعر اليوم')), icon('chevron', 18)) : null,
       h('button', { class: 'beta-banner daily-banner', type: 'button', onclick: () => navigate('/reports/daily') },
         icon('chart', 26), h('span', { class: 'row-main' }, h('strong', null, 'تقرير اليوم بالرسوم البيانية'), h('span', null, 'ملف PDF ملوّن: مقارنة بأمس والأسبوع الماضي، الساعات، الأكثر مبيعًا')), icon('chevron', 20)),
       healthBanner(),

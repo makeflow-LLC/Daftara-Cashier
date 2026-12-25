@@ -7,6 +7,7 @@ import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { formatQty } from '../../domain/units.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
+import { pocketLines } from '../../domain/liquidity.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
 import { isModel, modelCost } from '../../domain/variants.js';
@@ -35,9 +36,29 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
     const prefix = getContext().prefix;
     return formatInvoiceNumber(/^[A-Z]{1,3}$/.test(prefix || '') ? prefix : 'A', 'payment', seq);
   }
+  /**
+   * دفعة من كاش عند صاحب المحل لا من الدرج: الدفعة نقد كغيرها، ومعها سند يُدخل مبلغها الدرج من صاحب المحل،
+   * فيبقى الدرج كما عُدّ. معرّفه مشتق من الدفعة: إلغاؤها يجده ويعكسه. back: الدفعة ملغاة، فيخرج المبلغ من الدرج إليه.
+   */
+  const coverId = (paymentId) => derivedUuid(`cover:${paymentId}`);
+  async function writeCover(w, { paymentId, amount, back = false }) {
+    const type = back ? 'payment' : 'receipt';
+    const seq = await nextSeq(type);
+    const prefix = getContext().prefix;
+    return w.put('vouchers', {
+      id: coverId(paymentId), type, seq, number: formatInvoiceNumber(/^[A-Z]{1,3}$/.test(prefix || '') ? prefix : 'A', type, seq),
+      status: 'final', voucher_at: clock(), amount, account: 'drawer', to_account: null, contra: 'owner', party_name: null, lines: pocketLines(back ? amount : -amount),
+      note: back ? 'إلغاء دفعة لتاجر من كاش عندي' : 'كاش عندي لدفعة تاجر', cost_center: null, device_id: getContext().deviceId ?? null,
+    });
+  }
+  async function coverOf(paymentId) {
+    const v = paymentId ? await db.vouchers.get(coverId(paymentId)) : null;
+    return v && !v.deleted && v.status !== 'void' ? v : null;
+  }
   async function writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId, entryAt = null, number = null }) {
     const transfer = !!method && method.kind === 'transfer';
     const pid = uuid();
+    if (method && method.pocket) await writeCover(w, { paymentId: pid, amount });
     await w.append('payments', {
       id: pid, supplier_id: supplierId, direction: 'out', method_id: transfer ? method.id : cashId, method_kind: transfer ? 'transfer' : 'cash',
       amount, cash_session_id: transfer ? null : cashSessionId, note: 'دفعة لتاجر',
@@ -65,6 +86,8 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
           method_id: orig.method_id, method_kind: orig.method_kind, amount: orig.amount,
           cash_session_id: orig.method_kind === 'cash' ? cashSessionId : null, note: 'تصحيح دفعة لتاجر',
         });
+        const cover = await coverOf(orig.id);
+        if (cover) await writeCover(w, { paymentId, amount: orig.amount, back: cover.type === 'receipt' });
       }
     }
     return w.append('supplier_entries', { id: voidId, supplier_id: entry.supplier_id, type: entry.type, amount: -entry.amount, payment_id: paymentId, note: `${VOID_PREFIX}${entry.id}` });
@@ -377,10 +400,11 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       const [cashSessionId, cashId] = await Promise.all([openSessionId(), cashMethodId()]);
       const cleanNote = note === null ? entry.note : (keepHistory(entry, String(note).trim()) || null);
       return store.write(async (w) => {
+        const covered = !!(await coverOf(entry.payment_id));
         await writeSupplierVoid(w, entry, cashSessionId);
         if (entry.type === 'payment') {
           const orig = entry.payment_id ? await db.payments.get(entry.payment_id) : null;
-          const method = orig && orig.method_kind === 'transfer' ? { id: orig.method_id, kind: 'transfer' } : null;
+          const method = orig && orig.method_kind === 'transfer' ? { id: orig.method_id, kind: 'transfer' } : covered ? { kind: 'cash', pocket: true } : null;
           // السند المعدَّل يحتفظ برقمه
           return writeSupplierPayment(w, { supplierId: entry.supplier_id, amount, method, note: cleanNote, cashSessionId, cashId, entryAt, number: orig ? orig.number : null });
         }

@@ -464,6 +464,23 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - Screens: `/quotes` (`src/features/quotes/quotes.js`), `/installments` (`src/features/installments/installments.js`),
   the receipt's «قسّط المبلغ الآجل», the customer page's plans section and the payment sheet's plan chips.
 
+## Cash and app balance (1.58.0)
+
+- `/liquidity` (`src/features/liquidity/liquidity.js`), owner only. Cash and banking-app money are not worth the same: converting
+  one into the other costs a commission. The owner writes the rate and counts both once; settings live in
+  `shops.settings.liquidity` (`{ on, side, bp, at, app: { amount, at }, cash: { amount, at }, accepts: { [supplierId]: 'app' | 'cash' } }`),
+  so no migration is needed. `side` is the money that loses value when converted, so both directions work.
+- All maths is pure in `src/domain/liquidity.js`: `moneyFlows` (what moved after the count; the fuzz test keeps it equal to the
+  books' cash and app accounts), `coverage` (dated suppliers, own cheques and salaries against what is in hand; whoever takes
+  either is paid with the cheaper money first), `realProfit` (net profit minus the commission on what is left of the period's
+  cheaper money) and `thinMargins`. `src/core/liquidity.js` reads and saves; the agenda shows a shortage a week ahead.
+- A conversion is saved by `accounting.saveConversion`: a transfer voucher plus an expense «عمولة تحويل».
+- Cash the owner keeps outside the drawer («كاش عندي») is the owner's account in the books. Vouchers that touch it carry a
+  marker line `{ account: 'pocket', debit, credit }` that only `moneyFlows` reads. A supplier payment from it is a normal cash
+  payment plus a receipt voucher with an id derived from the payment, so the drawer stays as counted and a void reverses both.
+- The page, its reminder and the reports row are owner-only; nothing reaches receipts or the customer display, and no price changes.
+  The vouchers and the commission expense of a conversion are ordinary records, visible to whoever has the cash permission.
+
 ## Loyalty points, staff commission and sales targets (1.28.0)
 
 - **Sizes and colours** — feature flag `variants` (on by default for clothing). `src/domain/variants.js`: a *model* is a product row

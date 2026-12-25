@@ -4,10 +4,10 @@ import { agendaFor } from '../domain/agenda.js';
 export function createAgenda(app) {
   const a = {
     /** المصادر الخام: ما لا يحق للمستخدم رؤيته يبقى فارغًا. */
-    async sources({ stock = true } = {}) {
+    async sources({ stock = true, liquidity = true } = {}) {
       if (!app.shop) return {};
       const purchases = app.can('purchases');
-      const [plans, orders, cheques, payroll, suppliers, assistant, alerts] = await Promise.all([
+      const [plans, orders, cheques, payroll, suppliers, assistant, alerts, balance] = await Promise.all([
         app.feature('installments') && app.can('see_debts') ? app.installments.list() : [],
         app.feature('orders') ? app.orders.list() : [],
         app.feature('accounting') && app.can('cash') ? app.accounting.cheques() : [],
@@ -15,11 +15,12 @@ export function createAgenda(app) {
         purchases ? app.inventory.suppliers() : [],
         stock && purchases ? app.inventory.assistant() : null,
         stock ? app.inventory.alerts({ expiry: app.feature('expiry') }) : null,
+        liquidity && app.liquidity ? app.liquidity.source() : null, // ميزان الكاش والتطبيق: لصاحب المحل إن شغّله
       ]);
       return {
         plans: plans.filter((r) => r.progress.status === 'active').map((r) => ({ plan: r.plan, customer: r.customer, paid: r.progress.paid })),
         orders, cheques, payroll, suppliers, supplierDues: app.shop?.settings?.supplierDues,
-        soon: assistant ? assistant.soon : [], alerts,
+        soon: assistant ? assistant.soon : [], alerts, liquidity: balance,
       };
     },
     /** قائمة يوم واحد. */

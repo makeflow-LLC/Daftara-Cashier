@@ -55,7 +55,8 @@ export function renderAccounting(el) {
         canWrite ? tile('swap', 'تحويل بين الصناديق', 'blue', () => transferSheet({ onSaved: load })) : null,
         tile('cheque', 'الشيكات', 'amber', go('/accounting/cheques'), due.length || null),
         tile('safe', 'الصناديق', 'teal', go('/accounting/boxes')),
-        tile('receipt', 'كل السندات', 'violet', go('/accounting/vouchers'))),
+        tile('receipt', 'كل السندات', 'violet', go('/accounting/vouchers')),
+        app.liquidity.allowed() ? tile('scale', 'ميزان الكاش والتطبيق', 'blue', go('/liquidity')) : null),
     );
   }
 

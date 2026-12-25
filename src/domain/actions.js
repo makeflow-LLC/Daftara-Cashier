@@ -35,6 +35,7 @@ export const ACTIONS = [
   { id: 'transfers', label: 'التحويلات', long: 'التحويلات والمطابقة', icon: 'swap', tone: 'teal', path: '/transfers', perm: ['cash'], pin: true, keys: 'بنك حواله اشعار كشف مطابقه' },
   { id: 'expenses', label: 'المصاريف', icon: 'coins', tone: 'pink', path: '/expenses', perm: ['cash'], keys: 'مصروف' },
   { id: 'payroll', label: 'الرواتب', icon: 'users', tone: 'violet', path: '/payroll', owner: true, pin: true, keys: 'راتب موظف سلفه' },
+  { id: 'liquidity', label: 'الكاش والتطبيق', long: 'ميزان الكاش والتطبيق', icon: 'swap', tone: 'teal', path: '/liquidity', owner: true, pin: true, keys: 'عموله تحويل سيوله تكييش رصيد بنك محفظه سعر الكاش' },
   { id: 'accounting', label: 'المحاسبة', long: 'المحاسبة والشيكات', icon: 'scale', tone: 'green', path: '/accounting', perm: ['cash'], feature: 'accounting', keys: 'شيك سند صناديق قائمه دخل' },
   { id: 'warehouses', label: 'المخازن', long: 'المخازن والنقل', icon: 'warehouse', tone: 'blue', path: '/inventory/warehouses', perm: ['purchases'], keys: 'مستودع نقل' },
   { id: 'offers', label: 'العروض', long: 'العروض والخصومات', icon: 'tag', tone: 'green', path: '/offers', perm: ['products'], pin: true, keys: 'خصم تخفيض' },

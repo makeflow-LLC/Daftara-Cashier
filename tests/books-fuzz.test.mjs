@@ -21,6 +21,7 @@ import { stockCost } from '../src/domain/stock.js';
 import { trialBalance, balanceSheet, balances, incomeStatement, taxReport, DRAWER } from '../src/domain/accounting.js';
 import { buildReport } from '../src/domain/reports.js';
 import { uuid } from '../src/core/ids.js';
+import { POCKET } from '../src/domain/liquidity.js';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -120,7 +121,7 @@ async function run(seed, steps, taxMode, staff = null) {
     },
     async debt() { await customers.addDebt(pick(C), int(1, 50) * 100); },
     async customerPay() { await customers.recordPayment(pick(C), int(1, 30) * 100, pick([cashM, bank, { id: safe.id, kind: 'transfer' }])); },
-    async supplierPay() { await inventory.paySupplier(pick(S), int(1, 40) * 100, { method: pick([null, bank, { id: safe.id, kind: 'transfer' }]) }); },
+    async supplierPay() { await inventory.paySupplier(pick(S), int(1, 40) * 100, { method: pick([null, bank, { id: safe.id, kind: 'transfer' }, POCKET]) }); },
     async voidCustomerEntry() {
       const c = await customers.get(pick(C));
       const e = c.entries.find((x) => !x.cancelled && !x.invoice_id && !(x.payment_id && cheques.includes(x.payment_id)) && (x.type === 'payment' || x.type === 'adjustment'));
@@ -191,6 +192,13 @@ async function run(seed, steps, taxMode, staff = null) {
     assert.equal(g('ar'), (await customers.list()).reduce((a, c) => a + c.balance, 0), `receivables — ${where}`);
     assert.equal(z(-g('ap')), (await inventory.suppliers()).reduce((a, s) => a + s.balance, 0), `payables — ${where}`);
     assert.equal(g(DRAWER), (await cash.overview()).total, `drawer — ${where}`);
+    // ميزان الكاش والتطبيق يقرأ الحركات مباشرة: مجموعها = حركة حسابات المال في الدفاتر (بلا تسليم الدرج وأرصدة أول المدة، وبلا كاش صاحب المحل: حسابه «جاري صاحب المحل»)
+    const flows = await acc.flows('');
+    const side = (k) => (k === DRAWER ? 'cash' : k === 'bank_other' ? 'app' : b.chart.info(k).money === 'cash' ? 'cash' : b.chart.info(k).money ? 'app' : null);
+    const moved = { cash: 0, app: 0 };
+    for (const e of b.entries) if (e.kind !== 'drawer' && e.kind !== 'opening') for (const l of e.lines) { const k = side(l.account); if (k) moved[k] += l.debit - l.credit; }
+    for (const x of await db.expenses.toArray()) if (!x.deleted && !x.method_id) moved.cash -= x.amount; // «من خارج الصندوق»: كاش صاحب المحل
+    for (const k of ['cash', 'app']) assert.equal(flows.filter((f) => f.side === k && f.source !== 'pocket').reduce((a, f) => a + f.delta, 0), moved[k], `money moves (${k}) — ${where}`);
     const stock = (await inventory.productsWithStock()).reduce((a, p) => a + stockCost(p), 0);
     assert.equal(g('inventory'), stock, `inventory — ${where}`);
     const live = (await acc.cheques()).filter((c) => c.status === 'pending');

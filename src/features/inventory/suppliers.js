@@ -24,6 +24,7 @@ import { dueStatus, supplierDues } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
 import { shootInvoice } from './read-invoice.js';
 import { duePicker, dueSheet, dueStrip, dueBadge, setSupplierDue } from './due.js';
+import { POCKET } from '../../domain/liquidity.js';
 
 export { dueSheet, dueBadge, setSupplierDue };
 
@@ -304,12 +305,15 @@ export async function renderSupplier(el, params) {
     const note = input({ maxlength: 80, placeholder: 'مثال: سند 55 (اختياري)' });
     // طرق الدفع، ومعها صناديق المحل الإضافية (خزنة، حساب بنك) إن وُجدت: الدفعة تخرج من حيث دُفعت
     const methods = [...(await app.sales.paymentMethods()).filter((m) => m.kind !== 'credit'), ...(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => m.box) : [])];
-    let method = methods.find((m) => m.kind === 'cash') || methods[0] || null;
+    // ميزان الكاش والتطبيق مشغّل: «كاش عندي» خيار، ومن لا يقبل إلا التطبيق نبدأ معه بالتحويل
+    const balanced = !!app.liquidity.config();
+    if (balanced) methods.splice(methods.findIndex((m) => m.kind === 'cash') + 1, 0, POCKET);
+    let method = (balanced && app.liquidity.accepts(s.id) === 'app' ? methods.find((m) => m.kind === 'transfer') : null) || methods.find((m) => m.kind === 'cash') || methods[0] || null;
     const chips = h('div', { class: 'chips' });
     const hint = h('p', { class: 'muted small' });
     const paintChips = () => {
       fill(chips, ...methods.map((m) => h('button', { class: `chip ${method === m ? 'on' : ''}`, type: 'button', onclick: () => { method = m; paintChips(); } }, m.name)));
-      hint.textContent = !method || method.kind === 'cash' ? 'نقدًا: تخرج من نقد الدرج. إن دفعت من خارج الدرج اختر «تحويل».' : 'لا تخرج من نقد الدرج.';
+      hint.textContent = method && method.pocket ? 'من كاش عندك أخذته من الدرج قبل ذلك. نقد الدرج لا يتغير.' : !method || method.kind === 'cash' ? `نقدًا: تخرج من نقد الدرج. إن دفعت من خارج الدرج اختر «${balanced ? POCKET.name : 'تحويل'}».` : 'لا تخرج من نقد الدرج.';
     };
     paintChips();
     const date = dateInput();

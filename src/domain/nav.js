@@ -16,7 +16,7 @@ export const SIDE = [
   { path: '/cash', icon: 'cash', label: 'الصندوق', match: ['/cash'], perm: 'drawer' },
   { path: '/transfers', icon: 'swap', label: 'التحويلات', match: ['/transfers'], perm: 'cash' },
   { path: '/expenses', icon: 'coins', label: 'المصاريف', match: ['/expenses', '/payroll'], perm: 'cash' },
-  { path: '/accounting', icon: 'scale', label: 'المحاسبة', match: ['/accounting'], perm: 'cash', feature: 'accounting' },
+  { path: '/accounting', icon: 'scale', label: 'المحاسبة', match: ['/accounting', '/liquidity'], perm: 'cash', feature: 'accounting' },
   { path: '/more', icon: 'more', label: 'المزيد', match: ['/more', '/trail', '/settings', '/account', '/subscribe', '/chat', '/wallet', '/raff'] },
   { path: '/help', icon: 'help', label: 'المساعدة', match: ['/help'] },
 ];

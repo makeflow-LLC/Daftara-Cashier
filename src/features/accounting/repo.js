@@ -7,7 +7,8 @@ import {
 } from '../../domain/accounting.js';
 import { chequeProblem, chequeEntries, chequeUndoEntry, chequesDue, chequeActions } from '../../domain/cheques.js';
 import { cancelledIds, isVoidEntry } from '../../domain/ledger.js';
-import { customCategories, expenseProblem, categoryName } from '../../domain/expenses.js';
+import { customCategories, expenseProblem, categoryName, CONVERT_FEE } from '../../domain/expenses.js';
+import { conversionProblem, moneyFlows, pocketLines } from '../../domain/liquidity.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { stockCost } from '../../domain/stock.js';
 import { openSessions, OWNER_DRAWER } from '../../domain/cash.js';
@@ -40,6 +41,17 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
     if (!inventory) return null;
     const [ps, whs] = await Promise.all([inventory.productsWithStock(), inventory.warehouses()]);
     return ps.reduce((a, p) => a + stockCost(p), 0) + whs.reduce((a, w) => a + w.value, 0);
+  }
+
+  /** مصروف ومعه سند صرف برقمه، داخل حفظ مفتوح. يرجع السند. */
+  async function writeExpense(w, exp, { session = null, party = null } = {}) {
+    const e = await w.put('expenses', { ...exp, cash_session_id: session });
+    const { seq, number } = await nextNumber('payment');
+    return w.put('vouchers', {
+      type: 'payment', seq, number, status: 'final', amount: exp.amount, account: exp.method_id, contra: `exp:${exp.category}`,
+      party_name: party ? String(party).trim().slice(0, 80) || null : null, note: exp.note, voucher_at: exp.spent_at,
+      ref_table: 'expenses', ref_id: e.id, cost_center: exp.cost_center, device_id: getContext().deviceId ?? null,
+    });
   }
 
   const repo = {
@@ -76,16 +88,16 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
 
     /**
      * ما يُختار منه «من أين دُفع / أين دخل»: الدرج، ثم طرق التحويل (بنك، محافظ)، ثم الصناديق الإضافية.
-     * كل عنصر { id, name, kind: 'cash'|'transfer', drawer, box } — يصلح أن يُمرَّر كطريقة دفع لدفعات الزبائن والتجار والمصاريف.
+     * كل عنصر { id, name, kind: 'cash'|'transfer', drawer, box, side: 'cash' (نقد في اليد)|'app' (بنك أو محفظة) } — يصلح أن يُمرَّر كطريقة دفع لدفعات الزبائن والتجار والمصاريف.
      */
     async moneyChoices() {
       const methods = (await db.payment_methods.orderBy('sort').toArray()).filter((m) => !m.deleted && m.active && m.kind !== 'credit');
       // طريقة «نقدًا» مطفأة من شاشة البيع: الدرج باقٍ وهي معرّفه في السجلات
       const cash = methods.find((m) => m.kind === 'cash') || (await db.payment_methods.orderBy('sort').toArray()).find((m) => m.kind === 'cash');
       return [
-        { id: cash ? cash.id : DRAWER, name: 'الدرج (نقدًا)', kind: 'cash', drawer: true, box: false },
-        ...methods.filter((m) => m.kind === 'transfer').map((m) => ({ id: m.id, name: m.name, kind: 'transfer', drawer: false, box: false })),
-        ...repo.boxes().filter((b) => b.active).map((b) => ({ id: b.id, name: b.name, kind: 'transfer', drawer: false, box: true })),
+        { id: cash ? cash.id : DRAWER, name: 'الدرج (نقدًا)', kind: 'cash', drawer: true, box: false, side: 'cash' },
+        ...methods.filter((m) => m.kind === 'transfer').map((m) => ({ id: m.id, name: m.name, kind: 'transfer', drawer: false, box: false, side: 'app' })),
+        ...repo.boxes().filter((b) => b.active).map((b) => ({ id: b.id, name: b.name, kind: 'transfer', drawer: false, box: true, side: b.kind === 'cash' ? 'cash' : 'app' })),
       ];
     },
     /** اسم صندوق أو طريقة دفع من معرّفه (للعرض في السندات والكشوف). */
@@ -256,17 +268,51 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       const err = expenseProblem(exp);
       if (err) throw invalid(err);
       const session = method && method.kind === 'cash' ? await openSessionId() : null;
+      const saved = await store.write((w) => writeExpense(w, exp, { session, party: party_name }));
+      repo.invalidate();
+      return saved;
+    },
+    /**
+     * تحويل كاش إلى رصيد في التطبيق (أو العكس) بعمولته، في حفظ واحد: gave خرج من from، وgot وصل إلى to
+     * (من moneyChoices()، أو POCKET: كاش مع صاحب المحل خارج الدرج — مقابله في الدفاتر حساب صاحب المحل).
+     * المال نفسه سند، والعمولة مصروف «عمولة تحويل»؛ وإن وصل أكثر مما خرج فالزيادة إيراد. يرجع معرّفات السندات (للتراجع).
+     */
+    async saveConversion({ from, to, gave, got, note = null, date = null }) {
+      const err = conversionProblem({ gave, got }) || (!from || !to || from.side === to.side ? 'اختر من أين وإلى أين' : null);
+      if (err) throw invalid(err);
+      const at = date || clock();
+      const clean = (note ? String(note).trim().slice(0, 200) : '') || (from.side === 'cash' ? 'تحويل كاش إلى رصيد التطبيق' : 'سحب رصيد التطبيق كاشًا');
+      const base = { status: 'final', voucher_at: at, to_account: null, contra: null, party_name: null, lines: null, note: clean, cost_center: null, device_id: getContext().deviceId ?? null };
+      const same = Math.min(gave, got), fee = gave - same, gain = got - same;
+      const session = from.drawer ? await openSessionId() : null;
       const saved = await store.write(async (w) => {
-        const e = await w.put('expenses', { ...exp, cash_session_id: session });
-        const { seq, number } = await nextNumber('payment');
-        return w.put('vouchers', {
-          type: 'payment', seq, number, status: 'final', amount, account: method ? method.id : null, contra: `exp:${exp.category}`,
-          party_name: party_name ? String(party_name).trim().slice(0, 80) || null : null, note: exp.note, voucher_at: exp.spent_at,
-          ref_table: 'expenses', ref_id: e.id, cost_center: cost_center || null, device_id: getContext().deviceId ?? null,
-        });
+        const put = async (v) => w.put('vouchers', { ...base, ...(await nextNumber(v.type)), ...v });
+        const list = [await put(from.pocket ? { type: 'receipt', amount: same, account: to.id, contra: 'owner', lines: pocketLines(-same) }
+          : to.pocket ? { type: 'payment', amount: same, account: from.id, contra: 'owner', lines: pocketLines(got) }
+            : { type: 'transfer', amount: same, account: from.id, to_account: to.id })];
+        if (fee) list.push(await writeExpense(w, { category: CONVERT_FEE, amount: fee, method_id: from.pocket ? null : from.id, cost_center: null, note: clean, spent_at: at }, { session }));
+        if (gain) {
+          list.push(await put(to.pocket ? { type: 'journal', amount: gain, account: null, lines: [{ account: 'owner', debit: gain, credit: 0 }, { account: 'other_income', debit: 0, credit: gain }] }
+            : { type: 'receipt', amount: gain, account: to.id, contra: 'other_income' }));
+        }
+        return list.map((v) => v.id);
       });
       repo.invalidate();
       return saved;
+    },
+    /**
+     * حركات الكاش والتطبيق (domain/liquidity.js) من وقت إلى وقت (ISO، to غير شاملة أو null = حتى الآن).
+     * only: 'payments' الدفعات وحدها، أو 'rest' ما عداها (المصاريف والسندات والشيكات).
+     */
+    async flows(from, to = null, only = null) {
+      const range = (table, key) => (to ? db[table].where(key).between(from, to, true, false) : db[table].where(key).aboveOrEqual(from)).toArray();
+      const [chart, payments] = await Promise.all([repo.chart(), only === 'rest' ? [] : range('payments', 'created_at')]);
+      // رسوم فاتورة قبل المدة أُلغيت فيها: تعود ناقصة رسومها، فنحتاج دفعتها الأولى
+      const back = [...new Set(payments.filter((p) => p.direction === 'out' && p.invoice_id && p.method_kind === 'transfer').map((p) => p.invoice_id))];
+      const older = back.length ? (await db.payments.where('invoice_id').anyOf(back).toArray()).filter((p) => p.created_at < from) : [];
+      const [expenses, vouchers, cheques] = only === 'payments' ? [] : await Promise.all([range('expenses', 'spent_at'), db.vouchers.toArray(), db.cheques.toArray()]);
+      return moneyFlows({ payments: [...older.sort((x, y) => (x.created_at < y.created_at ? -1 : 1)), ...payments], expenses, vouchers, cheques }, chart)
+        .filter((f) => f.at >= from && (!to || f.at < to));
     },
     /** إلغاء سند: يبقى في السجل «ملغى» ولا يدخل الدفاتر. سند المصروف يُحذف معه مصروفه. */
     async voidVoucher(id) {
