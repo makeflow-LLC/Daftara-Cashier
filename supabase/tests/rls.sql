@@ -682,7 +682,7 @@ insert into cashier_customer_entries (id, shop_id, customer_id, type, amount) va
 select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000001', false);
 select pg_temp.check((select (x->>'sales')::int = 10000 and (x->>'returns')::int = 1000 and (x->>'count')::int = 1 and (x->>'profit')::int = 2600 and (x->>'cash')::int = 3000
   and (x->>'app')::int = 2000 and (x->>'credit')::int = 4000 and (x->>'owed')::int = 4000 from jsonb_array_elements(public.cashier_group_summary(:MAIN, now() - interval '1 hour', now() + interval '1 hour')) x where x->>'id' = :BR), 'the numbers of the branch');
--- ما بيع بلا تكلفة (0033): بطاقة الصنف، ثم ما حدّده صاحب المحل، ثم لا يدخل الربح
+-- ما بيع بلا تكلفة (0034): بطاقة الصنف، ثم ما حدّده صاحب المحل، ثم لا يدخل الربح
 select pg_temp.expect_error($q$select * from public.cashier_missing_costs('a1000000-0000-0000-0000-000000000002', now() - interval '1 day', now())$q$, 'the cost helper is not callable from an app');
 select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000002', false);
 update cashier_shops set settings = settings || '{"itemCosts": {"n:دجاجه": {"name": "دجاجة", "c": 1900, "d": "2999-01-01", "h": [{"c": 1200, "d": "2020-01-01"}, {"c": 900}]}, "n:طباعه": {"name": "طباعة", "m": 10000}, "n:خرده": {"name": "خردة", "m": 2000}}}'::jsonb where id = :BR;

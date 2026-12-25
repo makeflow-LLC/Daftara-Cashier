@@ -82,6 +82,7 @@ export function matchScore(query, product) {
   if (!q) return 1;
   const digits = q.replace(/\s/g, '');
   if (product.barcode && product.barcode.includes(digits)) return 50;
+  if (extraCodes(product).some((c) => c.includes(digits))) return 50;
   const name = normalizeArabic(product.name);
   const tokens = name.split(' ');
   const bares = tokens.map(bare);
@@ -145,6 +146,16 @@ export function salesRank(movements) {
   return m;
 }
 
+// ---------- باركودات أخرى للصنف نفسه ----------
+// العلبة نفسها تأتي بباركودين (مصنع آخر، تصميم جديد، عرض): products.extra_codes قائمة أرقام غير باركوده الأول، أو null.
+export const EXTRA_CODES_MAX = 20;
+export const extraCodes = (p) => (p && Array.isArray(p.extra_codes) ? p.extra_codes : []);
+/** { barcode, extra_codes } بلا تكرار ولا فراغ. صنف بلا باركود أول: أول ما في القائمة يصير هو. */
+export function splitCodes(main, extras) {
+  const list = [...new Set([main, ...(Array.isArray(extras) ? extras : [])].map((c) => (c ? normalizeBarcode(c) : '')).filter(Boolean))];
+  return { barcode: list[0] || null, extra_codes: list.length > 1 ? list.slice(1) : null };
+}
+
 // ---------- التحقق ----------
 /** يرجع قائمة أخطاء بالعربية (فارغة = صالح) وتحذيرات لا تمنع الحفظ. */
 export function validateProduct(p) {
@@ -155,6 +166,9 @@ export function validateProduct(p) {
   if (p.sell_price === null || p.sell_price === undefined || !Number.isSafeInteger(p.sell_price) || p.sell_price < 0) errors.sell_price = 'سعر البيع غير صحيح';
   if (!Number.isSafeInteger(p.cost_price) || p.cost_price < 0) errors.cost_price = 'سعر التكلفة غير صحيح';
   if (p.barcode && !isAcceptableBarcode(p.barcode)) errors.barcode = 'الباركود غير صحيح';
+  const bad = extraCodes(p).find((c) => !isAcceptableBarcode(c));
+  if (bad) errors.barcode = `الباركود الآخر «${bad}» غير صحيح`;
+  else if (extraCodes(p).length > EXTRA_CODES_MAX) errors.barcode = `حتى ${EXTRA_CODES_MAX} باركودًا آخر للصنف الواحد`;
   if (!errors.sell_price && !errors.cost_price && p.cost_price > 0 && p.sell_price > 0 && p.sell_price < p.cost_price) {
     warnings.push('سعر البيع أقل من التكلفة — ستبيع بخسارة');
   }

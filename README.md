@@ -499,7 +499,7 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
-## Sales without a cost (1.64.0)
+## Sales without a cost (1.65.0)
 
 A line whose `unit_cost` is 0 means **"we do not know what it cost"**, never "it was free": typed by hand in «يدوي», an
 amount without a product, or a product without a cost price. Counting it as 0 made its whole price profit.
@@ -516,8 +516,8 @@ amount without a product, or a product without a cost price. Counting it as 0 ma
   stock is zero or negative.
 - Books: accounts `unrecorded` (3301) and `uncosted` (5105). A year closed before this rule (its snapshot has no `unrecorded`)
   keeps its figures.
-- Migration `0033_uncosted_sales.sql` applies the same rule to `cashier_group_summary` — **run `supabase/setup.sql` after
-  releasing 1.64.0**. Until then the app replaces the profit of the shops that are on the device with its own figure.
+- Migration `0034_uncosted_sales.sql` applies the same rule to `cashier_group_summary` — **run `supabase/setup.sql` after
+  releasing 1.65.0**. Until then the app replaces the profit of the shops that are on the device with its own figure.
 
 ## One invoice, two books (1.62.0)
 

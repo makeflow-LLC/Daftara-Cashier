@@ -2554,3 +2554,15 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .shared-line.muted{background:transparent;color:var(--color-muted)}
 .shared-kv{font-size:16px;font-weight:700;color:var(--color-text);margin:var(--space-3) 0}
 .due-chips + .pay-methods{margin-top:var(--space-3)}
+/* 1.64: احفظ له الباقي، ادفع من رصيده، باركودات أخرى */
+.won-keep{flex:1 1 100%}
+.won-keep:empty{display:none}
+.won-kept{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:16px;background:#fff;border:2px solid #10d98a;color:#0b1736}
+.won-kept b{font-size:17px}
+.won-kept small{display:block;font-size:14.5px}
+.won-kept .ic{vertical-align:middle;margin-left:4px}
+.pay-own{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:var(--space-3);padding:10px 14px;border-radius:var(--radius-md);border:2px solid #10d98a;background:#ecfbf4;color:#0b1736;font-weight:700}
+.pay-own .ic{vertical-align:middle;margin-left:6px}
+.pay-own .btn{min-height:44px}
+.code-chips{margin-top:8px}
+.code-chips .chip{display:inline-flex;align-items:center;gap:6px}

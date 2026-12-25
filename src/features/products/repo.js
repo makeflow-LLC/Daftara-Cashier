@@ -1,7 +1,7 @@
 // بيانات الأصناف على الجهاز: قراءة، بحث بالباركود، حفظ (مع حركة المخزون وسجل الأسعار والعبوات) — في معاملة واحدة.
 // مستقلة عن الواجهة فتُختبر وحدها (tests/products.test.mjs).
 import { signedQty, avgFields, costFields, fineCost, knownFine, revalueMovements } from '../../domain/stock.js';
-import { normalizeBarcode, internalBarcode, isInternalBarcode, isAcceptableBarcode, isShareableBarcode, validateProduct, validatePack } from '../../domain/product.js';
+import { normalizeBarcode, internalBarcode, isInternalBarcode, isAcceptableBarcode, isShareableBarcode, validateProduct, validatePack, extraCodes, splitCodes } from '../../domain/product.js';
 import { normalizeScaleCode, parseScaleBarcode, scaleQuantity } from '../../domain/scale.js';
 import { mainPack } from '../../domain/units.js';
 import { linkPlan } from '../../domain/link.js';
@@ -29,6 +29,7 @@ export function createProductRepo({ db, store, getContext }) {
       const costSame = same('cost_price') && same('cost_milli'); // التكلفة وكسرها معًا
       for (const k of Object.keys(data)) if (k in current && (k === 'cost_price' || k === 'cost_milli' ? costSame : same(k))) data[k] = current[k];
     }
+    if ('extra_codes' in data || data.barcode) Object.assign(data, splitCodes(data.barcode, data.extra_codes));
     const v = validateProduct(data);
     if (input.scale_code && !data.scale_code) { v.ok = false; v.errors.scale_code = 'رقم الميزان أرقام فقط (حتى 6)'; }
     if (!v.ok) throw Object.assign(new Error('invalid'), { errors: v.errors });
@@ -40,10 +41,14 @@ export function createProductRepo({ db, store, getContext }) {
       const dup = await repo.findByCode(data.barcode);
       if (dup && dup.product.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { barcode: `هذا الباركود مسجّل لـ «${dup.product.name}»` } });
     }
+    for (const c of data.extra_codes || []) {
+      const dup = await repo.findByCode(c);
+      if (dup && dup.product.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { barcode: `الباركود ${c} مسجّل لـ «${dup.product.name}»` } });
+    }
     // باركود واحد لا يكون للقطعة وللعبوة معًا (ولا لعبوتين): الماسح لن يعرف أيهما يبيع
     const packCodes = (packs || (data.id ? (await db.product_units.where('product_id').equals(data.id).toArray()).filter((u) => !u.deleted) : []))
       .map((pk) => normalizeBarcode(pk.barcode)).filter(Boolean);
-    if ((data.barcode && packCodes.includes(data.barcode)) || new Set(packCodes).size !== packCodes.length) {
+    if ([data.barcode, ...(data.extra_codes || [])].some((c) => c && packCodes.includes(c)) || new Set(packCodes).size !== packCodes.length) {
       throw Object.assign(new Error('duplicate'), { errors: { packs: 'باركود القطعة وباركود العبوة لا يكونان نفس الرقم' } });
     }
     for (const pk of packs || []) {
@@ -186,6 +191,8 @@ export function createProductRepo({ db, store, getContext }) {
       if (!code) return null;
       const p = (await db.products.where('barcode').equals(code).toArray()).find((x) => !x.deleted);
       if (p) return { product: p, pack: null };
+      const other = (await db.products.where('extra_codes').equals(code).toArray()).find((x) => !x.deleted);
+      if (other) return { product: other, pack: null };
       const u = (await db.product_units.where('barcode').equals(code).toArray()).find((x) => !x.deleted);
       if (u) {
         const prod = await db.products.get(u.product_id);
@@ -386,8 +393,10 @@ export function createProductRepo({ db, store, getContext }) {
         if (dup && dup.product.id !== cartonId && dup.product.id !== pieceId) throw new Error(`الباركود ${c} مسجّل لـ «${dup.product.name}»`);
       }
       await store.write(async (w) => {
-        if (piece) await w.put('products', { ...piece, barcode: null, deleted: true });
-        const p = await w.put('products', plan.product);
+        if (piece) await w.put('products', { ...piece, barcode: null, extra_codes: null, deleted: true });
+        // باركودات الحبة الأخرى تنتقل معها. وما كان للكرتونة وهي صنف لا يصير للحبة: يبيعها بسعر حبة
+        const codes = splitCodes(plan.product.barcode, [...(plan.factor ? [] : extraCodes(carton)), ...extraCodes(piece)].filter((c) => c !== plan.pack.barcode));
+        const p = await w.put('products', { ...plan.product, ...codes });
         if (carton.sell_price !== p.sell_price || carton.cost_price !== p.cost_price) {
           await w.append('price_history', { product_id: p.id, old_sell: carton.sell_price, new_sell: p.sell_price, old_cost: carton.cost_price, new_cost: p.cost_price, reason: 'link' });
         }
@@ -427,6 +436,16 @@ export function createProductRepo({ db, store, getContext }) {
         for (const k of kids) await w.patch('products', k, { deleted: false });
         return w.patch('products', id, { deleted: false });
       });
+    },
+    /**
+     * «باركود آخر لنفس الصنف»: يُضاف إلى باركوداته (وصنف بلا باركود يصير باركوده الأول). يرجع الصنف بعد الحفظ.
+     */
+    async addCode(id, raw) {
+      const p = await db.products.get(id);
+      const code = normalizeBarcode(raw);
+      if (!p || p.deleted) throw new Error('الصنف غير موجود');
+      if (!code) throw new Error('الباركود غير صحيح');
+      return (await repo.save({ ...p, ...splitCodes(p.barcode, [...extraCodes(p), code]) })).product;
     },
     /** «هذا الباركود لمقاس من موديل»: يُكتب على المقاس. لا يستبدل باركودًا حقيقيًا. */
     async setCode(id, raw) {

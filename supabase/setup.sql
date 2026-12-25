@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql + 0029_supplier_orders.sql + 0030_shop_groups.sql + 0031_shared_invoices.sql + 0032_assistant_daily.sql + 0033_uncosted_sales.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql + 0029_supplier_orders.sql + 0030_shop_groups.sql + 0031_shared_invoices.sql + 0032_assistant_daily.sql + 0033_extra_codes.sql + 0034_uncosted_sales.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -140,6 +140,7 @@ create table if not exists public.cashier_products (
   wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
   track_serial  boolean not null default false,       -- لكل قطعة منه رقم خاص: IMEI أو رقم تسلسلي (0026)
   warranty_months integer,                            -- أشهر الضمان المكتوبة على فاتورة الجهاز؛ null = بلا (0026)
+  extra_codes   jsonb,                              -- باركودات أخرى للصنف نفسه؛ null = لا (0033)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
   low_stock     bigint,                               -- حدّ التنبيه بالألف؛ null = الافتراضي
   track_expiry  boolean not null default false,
@@ -3265,8 +3266,12 @@ grant execute on function public.cashier_license_checkin(uuid, text) to authenti
 revoke all on function public.cashier_admin_data() from public, anon;
 grant execute on function public.cashier_admin_data() to authenticated;
 
--- ===== 0033_uncosted_sales.sql =====
--- 0033 — ربح المحلات بلا ما لا تُعرف تكلفته: سطر تكلفته صفر معناه «لا نعرف كم كلّف» لا «مجاني» (كما في src/domain/costing.js).
+-- ===== 0033_extra_codes.sql =====
+-- أكثر من باركود للصنف الواحد: قائمة أرقام غير باركوده الأول (["7290…", "6281…"]) أو null. آمن لإعادة التشغيل.
+alter table public.cashier_products add column if not exists extra_codes jsonb;
+
+-- ===== 0034_uncosted_sales.sql =====
+-- 0034 — ربح المحلات بلا ما لا تُعرف تكلفته: سطر تكلفته صفر معناه «لا نعرف كم كلّف» لا «مجاني» (كما في src/domain/costing.js).
 --   تكلفته مما حدّده صاحب المحل (settings.itemCosts، بتكلفة يوم البيع: d وh)، وإلا من بطاقة صنفه، وإلا لا يدخل الربح ويُعاد وحده في «uncosted».
 -- آمن لإعادة التشغيل. لا يغيّر أي سجل.
 

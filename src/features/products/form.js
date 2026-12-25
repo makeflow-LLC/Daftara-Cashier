@@ -11,7 +11,7 @@ import { divRound, formatDecimal } from '../../domain/money.js';
 import { COST_SCALE, fineCost, packCost } from '../../domain/stock.js';
 import { parseQty, formatQty, UNITS, unit as unitOf, QTY_SCALE, mainPack, splitByPack, lineAmount } from '../../domain/units.js';
 import { linkSheet, mergeFrom } from './link.js';
-import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack, packEntry, editedPack, ownPiecePrice, sameStock } from '../../domain/product.js';
+import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack, packEntry, editedPack, ownPiecePrice, sameStock, extraCodes, isAcceptableBarcode } from '../../domain/product.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../../domain/features.js';
 import { cleanWholesale } from '../../domain/wholesale.js';
 import { uuid } from '../../core/ids.js';
@@ -106,6 +106,32 @@ export async function renderProductForm(el, params) {
     h('label', { class: 'field' }, countLabel, countIn),
     pieceBox);
   const barcodeLabel = h('span', { class: 'field-label' }, 'الباركود');
+  // باركودات أخرى للصنف نفسه: تُمسح أو تُكتب، وكل واحد يُزال بضغطة
+  let extras = [...extraCodes(p)];
+  const extraBox = h('div', { class: 'no-model' });
+  function addExtra(raw) {
+    const c = normalizeBarcode(raw);
+    if (!c) return;
+    if (c === normalizeBarcode(barcode.value) || extras.includes(c)) { toast('هذا الباركود مكتوب لهذا الصنف', { kind: 'info' }); return; }
+    if (!isAcceptableBarcode(c)) { feedback.error(); toast('الباركود غير صحيح', { kind: 'error' }); return; }
+    if (!normalizeBarcode(barcode.value)) barcode.value = c; else extras.push(c);
+    feedback.ok(); paintExtras();
+  }
+  function extraSheet() {
+    const code = input({ dir: 'ltr', inputmode: 'numeric', placeholder: 'امسحه أو اكتبه' });
+    openSheet((close) => h('form', { onsubmit: (e) => { e.preventDefault(); addExtra(code.value); close(); } },
+      h('p', { class: 'muted' }, 'الصنف نفسه بباركود مختلف: عبوة بتصميم جديد أو من مصنع آخر. أي واحد تمسحه يبيع الصنف نفسه بسعره ومخزونه.'),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'الباركود الآخر'), h('div', { class: 'input-row' }, code,
+        iconButton('scan', 'امسح الباركود', async () => { const c = await scanOnce(); if (c) { addExtra(c); close(); } }))),
+      button('أضفه', { type: 'submit', block: true, icon: 'plus' })), { title: 'باركود آخر لنفس الصنف' });
+    setTimeout(() => code.focus(), 200);
+  }
+  function paintExtras() {
+    fill(extraBox,
+      extras.length ? h('div', { class: 'chips code-chips' }, ...extras.map((c, i) => h('button', { class: 'chip', type: 'button', 'aria-label': `أزل الباركود ${c}`, onclick: () => { extras.splice(i, 1); paintExtras(); } }, num(c), icon('x', 16)))) : null,
+      h('button', { class: 'link-btn', type: 'button', onclick: extraSheet }, extras.length ? 'أضف باركودًا آخر' : 'له أكثر من باركود؟ أضف باركودًا آخر'));
+  }
+  paintExtras();
   let packCodeStash = ''; // باركود العبوة حين يعود التاجر إلى «قطعة» ثم يرجع
   const pieceHint = h('div', { class: 'field-hint piece-hint' });
   const sellLabel = h('span', { class: 'field-label' });
@@ -447,6 +473,7 @@ export async function renderProductForm(el, params) {
         ...(editing ? stripDerived(editing) : {}),
         id: editing?.id || undefined,
         name: name.value, barcode: codeP,
+        ...(modelOn ? {} : { extra_codes: extras.length ? extras.filter((c) => c !== codeP) : null }),
         internal_code: !!codeP && isInternalBarcode(codeP),
         sell_price: sellP, cost_price: costP, cost_milli: costFineP, currency, unit: unitId, category_id: catId,
         ...(wholeP === undefined ? {} : { wholesale_price: wholeP }),
@@ -516,6 +543,7 @@ export async function renderProductForm(el, params) {
         ),
         errorEl('barcode'),
         h('button', { class: 'link-btn', type: 'button', onclick: async () => { barcode.value = await app.products.nextInternalBarcode(); } }, 'لا باركود له؟ ولّد باركودًا داخليًا'),
+        extraBox,
       ),
       canModel && !(editing && isModel(editing)) ? h('div', { class: 'list' }, switchRow({ title: 'له مقاسات أو ألوان', sub: 'ملابس وأحذية: كمية وباركود لكل مقاس ولون', checked: false, onchange: setModel })) : null,
       variants ? variants.el : null, errorEl('variants'),

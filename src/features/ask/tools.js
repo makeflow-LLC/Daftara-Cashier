@@ -4,6 +4,7 @@
 import { drawerName } from '../cash/names.js';
 import { buildReport, periodRange, allUncosted } from '../../domain/reports.js';
 import { CURRENCIES, formatMoney } from '../../domain/currency.js';
+import { extraCodes } from '../../domain/product.js';
 import { unit as unitOf } from '../../domain/units.js';
 import { monthToDate } from '../../domain/health.js';
 import { localDay } from '../../domain/offers.js';
@@ -63,6 +64,7 @@ export function createTools(ctx) {
     id: p.id, name: p.name, price: money(p.sell_price), unit: unitOf(p.unit).name, stock: qty(p.qty),
     ...(can('see_cost') ? { cost: money(p.avg_cost || p.cost_price) } : {}),
     ...(p.barcode ? { barcode: p.barcode } : {}),
+    ...(extraCodes(p).length ? { other_barcodes: extraCodes(p) } : {}),
   });
   const summary = (a, profit) => ({
     sales: money(a.net), invoices: a.invoiceCount, avg_invoice: money(a.avgInvoice),
