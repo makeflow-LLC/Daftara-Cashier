@@ -177,6 +177,11 @@ export function createLicense({ meta, info = {}, deviceId, shopCreatedAt = null,
       const t = server && server.is_active !== false && server.ai_until ? Date.parse(server.ai_until) : 0;
       return Math.max(this.aiUntil, t > trustedNow(clock(), lastSeen) ? t : 0);
     },
+    /** باقة أسئلة يومية أُعطيت للمحل من لوحة الإدارة، كما قال الخادم في آخر مزامنة: العدد، أو Infinity = بلا حد، أو 0 = لا باقة. */
+    get aiDaily() {
+      const n = server && server.is_active !== false ? server.ai_daily : null;
+      return n === 0 ? Infinity : n > 0 ? n : 0;
+    },
     /** الكود الذي يُرسل لوسيط المساعد: كود المساعد إن كان ساريًا، وإلا كود الاشتراك. */
     get aiCode() { return this.aiUntil ? ai.code : (code ? code.code : ''); },
     /** يرمي LicenseError إن كان الجدول مقفلًا في وضع القراءة فقط. */

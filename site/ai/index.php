@@ -80,15 +80,18 @@ if (!is_dir($dir)) @mkdir($dir, 0700, true);
 if (!is_file("$dir/.htaccess")) @file_put_contents("$dir/.htaccess", "Require all denied\nDeny from all\n");
 
 // المساعد مفعّل للمحل على الخادم (من لوحة الإدارة) ولم يصل كوده الموقَّع للجهاز بعد: نسأل الخادم مباشرة
-// بجلسة المستخدم نفسه (cashier_license_checkin يتحقق أنه من أهل المحل)، ونحفظ الجواب 10 دقائق.
-function shop_ai_until(string $shop, string $token, array $cfg, string $dir): int {
+// بجلسة المستخدم نفسه (cashier_license_checkin يتحقق أنه من أهل المحل)، ونحفظ الجواب 10 دقائق (و«لا شيء» دقيقتين
+// فقط: من أُعطي المساعد أو باقة الآن لا ينتظر). ومعه باقة الأسئلة اليومية: daily = العدد، 0 = بلا حد، null = لا باقة.
+function shop_ai(string $shop, string $token, array $cfg, string $dir): array {
   global $shopCheck;
+  $none = ['until' => 0, 'daily' => null];
   $url = rtrim((string)($cfg['supabase_url'] ?? ''), '/'); $anon = (string)($cfg['supabase_anon'] ?? '');
   if ($url === '' || $anon === '' || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $shop)
-      || !preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token) || strlen($token) > 4000) { $shopCheck = $url === '' ? 'nocfg' : 'bad'; return 0; }
+      || !preg_match('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $token) || strlen($token) > 4000) { $shopCheck = $url === '' ? 'nocfg' : 'bad'; return $none; }
   $file = "$dir/shops.json"; $id = hash('sha256', "$shop|$token"); $now = time();
   $cache = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
-  if (isset($cache[$id]) && $cache[$id]['at'] > $now - 600) { $shopCheck = $cache[$id]['until'] > $now ? 'on' : 'off'; return (int)$cache[$id]['until']; }
+  $hit = $cache[$id] ?? null;
+  if ($hit && $hit['at'] > $now - ($hit['until'] > $now || isset($hit['daily']) ? 600 : 120)) { $shopCheck = $hit['until'] > $now ? 'on' : 'off'; return $hit + $none; }
   $ch = curl_init("$url/rest/v1/rpc/cashier_license_checkin");
   curl_setopt_array($ch, [
     CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4,
@@ -97,16 +100,22 @@ function shop_ai_until(string $shop, string $token, array $cfg, string $dir): in
   ]);
   $res = curl_exec($ch); $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
   $j = $status === 200 && is_string($res) ? json_decode($res, true) : null;
-  if (!is_array($j)) { $shopCheck = "http$status"; return 0; } // خطأ مؤقت أو ليس من أهل المحل: لا نحفظ، فيُسأل من جديد
-  $until = ($j['is_active'] ?? true) !== false && !empty($j['ai_until']) ? (int)strtotime((string)$j['ai_until']) : 0;
+  if (!is_array($j)) { $shopCheck = "http$status"; return $none; } // خطأ مؤقت أو ليس من أهل المحل: لا نحفظ، فيُسأل من جديد
+  $live = ($j['is_active'] ?? true) !== false;
+  $got = ['until' => $live && !empty($j['ai_until']) ? (int)strtotime((string)$j['ai_until']) : 0,
+    'daily' => $live && isset($j['ai_daily']) ? max(0, (int)$j['ai_daily']) : null, 'at' => $now];
   foreach ($cache as $k => $c) if ($c['at'] < $now - 600) unset($cache[$k]);
-  if (count($cache) < 5000) { $cache[$id] = ['until' => $until, 'at' => $now]; @file_put_contents($file, json_encode($cache), LOCK_EX); }
-  $shopCheck = $until > $now ? 'on' : 'off';
-  return $until;
+  if (count($cache) < 5000) { $cache[$id] = $got; @file_put_contents($file, json_encode($cache), LOCK_EX); }
+  $shopCheck = $got['until'] > $now ? 'on' : 'off';
+  return $got;
 }
 $shopCheck = '';
-if (!$unlimited && !empty($req['shop']) && !empty($req['token'])
-    && shop_ai_until((string)$req['shop'], (string)$req['token'], $cfg, $dir) > time()) $unlimited = true;
+$shopMax = 0; // باقة المحل اليومية: تُعدّ على المحل كله لا على كل جهاز
+if (!$unlimited && !empty($req['shop']) && !empty($req['token'])) {
+  $s = shop_ai((string)$req['shop'], (string)$req['token'], $cfg, $dir);
+  if ($s['until'] > time() || $s['daily'] === 0) $unlimited = true;
+  else $shopMax = (int)$s['daily'];
+}
 // السؤال الواحد قد يحتاج عدة نداءات (أدوات، تحويل للنموذج الأقوى): الحد يُعدّ بالأسئلة، والنداءات لها سقف لكل سؤال
 $qid = preg_match('/^[A-Za-z0-9_-]{6,40}$/', (string)($req['q'] ?? '')) ? (string)$req['q'] : bin2hex(random_bytes(8));
 
@@ -114,30 +123,34 @@ $qid = preg_match('/^[A-Za-z0-9_-]{6,40}$/', (string)($req['q'] ?? '')) ? (strin
 $file = $dir . '/count-' . gmdate('Ymd') . '.json';
 $limits = $cfg['limits'] ?? [];
 $devMax = $unlimited ? (int)($limits['ai'] ?? 200) : (int)($limits['free'] ?? 10);
-$used = 0;
+$left = $devMax;
 $fh = @fopen($file, 'c+');
 if ($fh) {
   flock($fh, LOCK_EX);
   $n = json_decode(stream_get_contents($fh) ?: '{}', true) ?: [];
   $ip = 'ip:' . substr(hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? '')), 0, 16);
-  $stop = function (string $err, int $http) use ($fh, $devMax, $unlimited) {
-    flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => $err, 'limit' => $devMax, 'left' => 0, 'ai' => $unlimited, 'shop' => $GLOBALS['shopCheck']], $http);
+  $stop = function (string $err, int $http) use ($fh, $devMax, $shopMax, $unlimited) {
+    flock($fh, LOCK_UN); fclose($fh); out(['ok' => false, 'error' => $err, 'limit' => max($devMax, $shopMax), 'left' => 0, 'ai' => $unlimited, 'shop' => $GLOBALS['shopCheck']], $http);
   };
   $qs = $n["q:$device"] ?? [];            // أسئلة اليوم: {qid: عدد النداءات}
+  $shopKey = 's:' . strtolower((string)($req['shop'] ?? '')); $shopQs = $shopMax ? ($n[$shopKey] ?? []) : [];
   if (!isset($qs[$qid])) {
-    if (count($qs) >= $devMax) $stop('daily limit', 429);
+    // المجاني لكل جهاز يبقى له ولو أنهت أجهزة المحل الأخرى الباقة
+    if (count($qs) >= $devMax && count($shopQs) >= $shopMax) $stop('daily limit', 429);
     $qs[$qid] = 0;
   }
   if ($qs[$qid] >= (int)($limits['per_question'] ?? 18)) $stop('too long', 429);
   if (($n[$ip] ?? 0) >= (int)($limits['ip'] ?? 1500)) $stop('daily limit', 429);
   if (($n['all'] ?? 0) >= (int)($limits['all'] ?? 60000)) $stop('busy', 503);
-  $qs[$qid]++; $n["q:$device"] = $qs; $n[$ip] = ($n[$ip] ?? 0) + 1; $n['all'] = ($n['all'] ?? 0) + 1;
-  $used = count($qs);
+  $qs[$qid]++; $n["q:$device"] = $qs; $n[$ip] = ($n[$ip] ?? 0) + 1;
+  if ($shopMax) { $shopQs[$qid] = 1; $n[$shopKey] = $shopQs; }
+  $n['all'] = ($n['all'] ?? 0) + 1;
+  $left = max(0, $devMax - count($qs), $shopMax - count($shopQs));
   ftruncate($fh, 0); rewind($fh); fwrite($fh, json_encode($n)); fflush($fh); flock($fh, LOCK_UN); fclose($fh);
   // أيام قديمة: لا حاجة لها
   foreach (glob("$dir/count-*.json") ?: [] as $old) if ($old !== $file && filemtime($old) < time() - 3 * 86400) @unlink($old);
 }
-$quota = ['limit' => $devMax, 'left' => max(0, $devMax - $used), 'ai' => $unlimited, 'shop' => $shopCheck];
+$quota = ['limit' => max($devMax, $shopMax), 'left' => $left, 'ai' => $unlimited, 'shop' => $shopCheck];
 
 // ---------- التعليمات والأدوات ----------
 $instructions = <<<TXT
@@ -202,7 +215,7 @@ if ($v >= 3) $instructions .= <<<TXT
 هذه لا تُسجَّل من هنا: لتحديد موعد سداد أو سعر خاص أو طلبية تاجر أو إرسال فاتورة إلى دفتر المحل أو إضافة فرع، اشرح الخطوات بـ how_to وأظهر الشاشة.
 «شو الجديد؟» أو «شو الميزات الجديدة؟» ← how_to بسؤال «الجديد في التطبيق».
 TXT;
-// تطبيق 1.64 فما بعد (نسخة الأدوات 4)
+// تطبيق 1.65 فما بعد (نسخة الأدوات 4)
 if ($v >= 4) $instructions .= <<<TXT
 
 

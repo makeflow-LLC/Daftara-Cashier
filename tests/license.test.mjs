@@ -174,6 +174,12 @@ test('assistant switched on from the admin panel reaches the device through chec
   answer = { ...answer, is_active: false };
   await lic.gate({ api, ctx: { shopId: 's' } });
   assert.equal(lic.aiOnUntil, 0, 'a frozen shop has no assistant');
+  // باقة يومية من اللوحة لمحل في التجربة
+  for (const [ai_daily, is_active, want] of [[30, true, 30], [0, true, Infinity], [null, true, 0], [undefined, true, 0], [30, false, 0]]) {
+    answer = { ...base, ai_daily, is_active };
+    await lic.gate({ api, ctx: { shopId: 's' } });
+    assert.equal(lic.aiDaily, want);
+  }
   const good = makeCode({ device: lic.device, expires: '20261231', plan: 'ma' }, sign);
   answer = { ...base, ai_code: good };
   await lic.gate({ api, ctx: { shopId: 's' } });

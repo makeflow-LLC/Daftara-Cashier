@@ -266,8 +266,8 @@ export function hintEnded(st, how) {
   return { ...st, misses: how === 'used' ? 0 : st.misses + (how === 'closed' ? 2 : 0) };
 }
 
-/** انتهت أسئلة اليوم؟ q: آخر ما قاله الوسيط اليوم أو null. unlimited: المساعد في الاشتراك (وقد يكون فُعّل بعد أن انتهت المجانية). */
-export function quotaSpent(q, unlimited = false) {
+/** انتهت أسئلة اليوم؟ q: آخر ما قاله الوسيط اليوم أو null. unlimited: المساعد في الاشتراك (وقد يكون فُعّل بعد أن انتهت المجانية). daily: باقة المحل اليومية (وقد تُعطى بعد أن انتهت المجانية). */
+export function quotaSpent(q, unlimited = false, daily = 0) {
   if (!q || !(q.left <= 0)) return false;
-  return !(unlimited && !q.ai);
+  return !(unlimited && !q.ai) && !(!q.ai && daily > (q.limit || 0));
 }

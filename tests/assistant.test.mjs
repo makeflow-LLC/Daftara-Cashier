@@ -90,7 +90,7 @@ test('proxy and app agree: every tool the proxy offers is implemented on the dev
   assert.equal(TOOLS_VERSION, 4);
   // نسخة 3 (1.62): أداة الميزات الأحدث وشاشاتها لا تُعرض على تطبيق أقدم، وأنواعها هي التي ينفّذها التطبيق
   assert.match(php, /if \(\$v >= 3\) \$tools\[\] = tool\('get_more_records'/);
-  // ونسخة 4 (1.64) تضيف أنواعًا إليها
+  // ونسخة 4 (1.65) تضيف أنواعًا إليها
   const four = php.match(/'enum' => \[\.\.\.\(\$v >= 4 \? \[([^\]]+)\] : \[\]\), ('credit_dues'[^\]]+)\]/);
   const kinds = `${four[1]},${four[2]}`.split(',').map((x) => x.trim().replace(/'/g, ''));
   const extra = read('src/features/ask/tools-extra.js');
