@@ -25,6 +25,7 @@ import { formatQty } from './units.js';
  *   alerts     { out, low, expiring }        تنبيهات المخزون
  *   supplies   [{ ...order, progress }]      طلبيات المحل من التجار (domain/supply.js)
  *   liquidity  { cfg, have }                 ميزان الكاش والتطبيق (domain/liquidity.js)
+ *   shared     عناصر جاهزة من الفواتير المشتركة (domain/shared.js sharedAgenda)
  * within: الأقساط التي يحلّ موعدها خلال كم يوم (0 = اليوم وما تأخر).
  * stock: هل نضيف المخزون؟ (حاله الآن فقط، فلا معنى له ليوم بعيد). perGroup: أقصى عدد من كل نوع.
  * كل عنصر: { kind, key, icon, title, sub, tone: danger|warn|info, days (من ذلك اليوم؛ null للمخزون), route }.
@@ -37,6 +38,7 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
   // أول القائمة: تحويل المال يحتاج وقتًا قبل موعد الدفع
   const short = liquidityItem(src, day, currency);
   if (short) out.push(short);
+  out.push(...cap(src.shared || []));
   const plans = (src.plans || []).map((r) => ({ ...r, progress: planProgress(r.plan, r.paid || 0, day) }))
     .filter((r) => r.progress.status === 'active' && r.progress.next && r.progress.next.days <= within)
     .sort((a, b) => a.progress.next.days - b.progress.next.days);

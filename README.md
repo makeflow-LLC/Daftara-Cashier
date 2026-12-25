@@ -499,6 +499,23 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
+## One invoice, two books (1.62.0)
+
+- A sale invoice is sent to the customer's own book: `cashier_share_send` stores a **document** of what the printed invoice shows
+  (`shareDoc` in `domain/shared.js`: never cost or profit) under a 12-character code. Whoever holds the code can read it
+  (`receive.html?c=<code>`, copied into the web build like `shop.html`) and confirm once what arrived. The customer's balance is
+  removed from that public answer; only the shop that took the invoice gets it.
+- A shop with the app takes the code (`/shared`), reviews the goods in the same sheet as a photographed invoice
+  (`reviewInvoice({ shared })`; matched by barcode, then by earlier choices, then by name) and saves an ordinary purchase with
+  `notes.shared = <code>`. That note, not a flag, says that the invoice was entered, so voiding the purchase lets it be entered
+  again. A pack the shop does not have is kept on the line itself (`factor` without `unit_id`).
+- Received quantities go back per line of the document (`receivedLines`, `answerDiffs`) and wait on the device
+  (`meta shared:answers`) until there is internet. The merchant sees the difference and opens a return with it filled in.
+- Taking an invoice links the shop to that customer (`cashier_shop_partners`): the merchant's app then sends new invoices by
+  itself after a sync, and cancels the ones that were voided. Either side can stop it (`cashier_share_stop`).
+- Documents and answers come from another shop: always pass them through `cleanDoc` and `cleanAnswer`.
+- Migration `0031_shared_invoices.sql`. Without it the server answers 404 and the app says that the feature needs a server update.
+
 ## Orders to suppliers and faster reports (1.60.0)
 
 - **Supplier order**: table `cashier_supplier_orders` (migration `0029`), numbered `A-B0001`, with its items as JSON. It is not a

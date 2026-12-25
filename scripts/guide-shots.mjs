@@ -279,6 +279,31 @@ const shopsOn = async () => {
   app.shops.state = async () => ({ open: true, account: true, branch: false, size: 3, shops: mergeShops(app.shops.registry, remote) });
   app.shops.summary = async (st) => ({ at: now, rows: st.shops.map((s) => ({ ...s, ...nums[s.id], source: 'server' })) });
 };
+// فواتير وصلت من تاجرين، وفاتورة أكّدها زبون ونقص منها صنف. ids.short: رقمها
+const sharedOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  const all = await app.products.list();
+  const by = (n) => all.find((p) => p.name.includes(n));
+  const now = Date.now(), at = (h) => new Date(now - h * 3600e3).toISOString();
+  const line = (n, name, q, u, f, p) => { const x = by(n); return { n: name, q: q * 1000, u, f: f * 1000, bu: x ? x.unit : 'piece', b: null, pb: x ? x.barcode : null, p, t: p * q }; };
+  const doc = (name, number, h, lines, balance) => { const total = lines.reduce((a, l) => a + l.t, 0); return { v: 1, from: { name, phone: '0599123456' }, to: app.shop.name, number, at: at(h), currency: 'ILS', subtotal: total, discount: 0, tax: 0, total, paid: 0, balance, lines }; };
+  const one = doc('شركة الأمل للتوزيع', 'A-2041', 3, [line('شاي', 'شاي العروسة 250غ', 12, 'piece', 1, 850), line('تونة', 'تونة علبة ×48', 2, 'كرتونة', 48, 19200), line('سائل جلي', 'سائل جلي ليمون', 10, 'piece', 1, 600), { ...line('zz', 'بسكويت شوكولاتة ×24', 1, 'كرتونة', 24, 3600) }], 214500);
+  const two = doc('ألبان الريف', 'B-318', 27, [line('حليب', 'حليب طازج 1 لتر', 24, 'piece', 1, 480)], 11520);
+  const people = await app.customers.list();
+  const goods = [by('شاي'), by('تونة'), by('حليب')].map((p, i) => makeLine(p, { qty: [6, 12, 10][i] * 1000 }));
+  const total = goods.reduce((a, l) => a + Math.round((l.unit_price * l.qty) / 1000), 0);
+  const sale = await app.sales.checkout({ lines: goods, payments: [{ kind: 'credit', amount: total }], customerId: people[0].id });
+  const id = sale.id || sale.invoice.id;
+  const news = {
+    now: at(0), partners: [],
+    inbox: [{ code: 'ABCD23EFGHJK', from: 'm1', doc: one, status: 'sent', answer: null, at: at(3) }, { code: 'WXYZ23EFGHJK', from: 'm2', doc: two, status: 'sent', answer: null, at: at(27) }],
+    sent: [{ invoice_id: id, code: 'K7MWP3QRTV5X', status: 'answered', linked: false, at: at(1), answer: { by: 'أبو أحمد', note: 'كرتونة التونة كانت مفتوحة', lines: [{ i: 0, q: 6000 }, { i: 1, q: 9000 }, { i: 2, q: 10000 }] } }],
+  };
+  app.api = { rest: { rpc: async (fn) => (fn === 'cashier_share_news' ? news : { ok: true }) } };
+  await app.shared.refresh({ force: true });
+  return { ids: { short: id } };
+};
 // طلبية لتاجر وصل بعضها. ids.supply: رقمها
 const supplyOn = async () => {
   const { app } = await import('/src/core/app.js');
@@ -319,6 +344,7 @@ const SHOTS = [
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
   { name: 'supply', path: '/inventory/orders/view?id={supply}', before: supplyOn }, { name: 'supply-arrive', path: '/inventory/purchase', steps: [{ click: '.paybtn' }] },
+  { name: 'shared', path: '/shared', before: sharedOn }, { name: 'shared-review', path: '/inventory/purchase?shared=ABCD23EFGHJK', wait: 900 }, { name: 'shared-short', path: '/shared?sent={short}', wait: 900 },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },
   { name: 'transfer', path: '/inventory/transfer?from={warehouse}' },
   { name: 'liquidity', path: '/liquidity', before: liquidityOn, wait: 1200 },

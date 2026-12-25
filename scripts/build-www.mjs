@@ -39,6 +39,8 @@ console.log(`www ready in ${out} — sync ${cfg.supabaseUrl ? 'ON' : 'OFF (no SU
 function buildWeb(dir, c) {
   // كتالوج المحل للزبائن (رابط واتساب): نفس الإعداد config.js ونفس وحدات src/domain
   cpSync('shop.html', `${dir}/shop.html`);
+  // فاتورة وصلت برابط: يؤكد الزبون ما وصله منها بلا تطبيق
+  cpSync('receive.html', `${dir}/receive.html`);
   const z = 'node_modules/zxing-wasm/dist';
   mkdirSync(`${dir}/vendor/zxing`, { recursive: true });
   cpSync(`${z}/iife/reader/index.js`, `${dir}/vendor/zxing/zxing_reader.js`);

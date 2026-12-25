@@ -17,10 +17,11 @@ export function createFakeServer() {
   const devices = new Map(); // shopId → Map(deviceId → prefix)
   const heads = new Map();   // shopId → {table: seq}
   const group = { root: new Map(), access: new Set(), tokens: new Map() };
+  const shared = { rows: [], partners: new Map(), since: null };
   const accounts = new Map(); // phone → {shop, pass, fails}
   let seq = 0;
   let users = 0;
-  const server = { offline: false, reject: null, frozen: new Set(), old: false, otp: false, sms: [], requests: 0, tables, members };
+  const server = { offline: false, reject: null, frozen: new Set(), old: false, otp: false, sms: [], requests: 0, tables, members, shared };
 
   function tbl(name) {
     if (!tables.has(name)) tables.set(name, new Map());
@@ -210,6 +211,61 @@ export function createFakeServer() {
             return inGroup(r).map((id) => ({ id, name: tbl('cashier_shops').get(id).name, currency: 'ILS', root: id === r, ...shopNumbers({
               invoices: iso(of('cashier_invoices', id)), payments: iso(of('cashier_payments', id)), expenses: iso(of('cashier_expenses', id)), customerEntries: of('cashier_customer_entries', id), supplierEntries: of('cashier_supplier_entries', id),
               customers: live(of('cashier_customers', id)), suppliers: live(of('cashier_suppliers', id)), from: a.p_from, to: a.p_to }) }));
+          }
+        }
+        // فاتورة في دفترين (مثل 0031_shared_invoices.sql)
+        if (fn.startsWith('cashier_share_')) {
+          if (server.old) throw new HttpError(404, { code: 'PGRST202', message: 'no function' }, fn);
+          const mine = (shop) => { if (!isMember(shop, uid())) throw new HttpError(403, { code: '42501', message: 'not a member' }, fn); };
+          const copy = (x) => JSON.parse(JSON.stringify(x));
+          const at = (row) => { row.updated = ++seq; row.updated_at = new Date().toISOString(); };
+          const find = () => shared.rows.find((x) => x.code === String(a.p_code).toUpperCase());
+          if (fn === 'cashier_share_send') {
+            mine(a.p_shop);
+            if (!Array.isArray(a.p_doc?.lines) || !a.p_doc.lines.length || a.p_doc.lines.length > 300) throw new HttpError(400, { code: '22023', message: 'bad document' }, fn);
+            let s = shared.rows.find((x) => x.from_shop === a.p_shop && x.invoice_id === a.p_invoice);
+            if (!s) {
+              const code = String(shared.rows.length + 2).padStart(12, 'ABCDEFGHJKMN').replace(/[01]/g, 'Z').slice(-12);
+              s = { code, from_shop: a.p_shop, invoice_id: a.p_invoice, customer_id: a.p_customer, to_shop: shared.partners.get(`${a.p_shop}|${a.p_customer}`) || null, doc: copy(a.p_doc), status: 'sent', answer: null, created_at: new Date().toISOString() };
+              at(s); shared.rows.push(s);
+            } else if (s.status === 'cancelled') { s.status = 'sent'; s.answer = null; at(s); }
+            return { ok: true, code: s.code, status: s.status, linked: !!s.to_shop };
+          }
+          if (fn === 'cashier_share_cancel') {
+            mine(a.p_shop);
+            const s = shared.rows.find((x) => x.from_shop === a.p_shop && x.invoice_id === a.p_invoice && x.status !== 'cancelled');
+            if (s) { s.status = 'cancelled'; at(s); }
+            return !!s;
+          }
+          if (fn === 'cashier_share_open') { const s = find(); if (!s) return null; const { balance, ...doc } = copy(s.doc); return { doc, status: s.status, answer: s.answer, taken: !!s.to_shop, at: s.created_at }; }
+          if (fn === 'cashier_share_take') {
+            mine(a.p_shop);
+            const s = find();
+            const no = !s ? 'none' : s.from_shop === a.p_shop ? 'own' : s.to_shop && s.to_shop !== a.p_shop ? 'taken' : s.status === 'cancelled' ? 'cancelled' : null;
+            if (no) return { ok: false, reason: no };
+            if (!s.to_shop) { s.to_shop = a.p_shop; at(s); const k = `${s.from_shop}|${s.customer_id}`; if (s.customer_id && !shared.partners.has(k)) shared.partners.set(k, a.p_shop); }
+            return { ok: true, code: s.code, from: s.from_shop, doc: copy(s.doc), status: s.status, answer: s.answer, at: s.created_at };
+          }
+          if (fn === 'cashier_share_answer') {
+            const s = find();
+            const no = !s ? 'none' : s.status === 'cancelled' ? 'cancelled' : s.to_shop ? (a.p_shop === s.to_shop && isMember(a.p_shop, uid()) ? null : 'taken') : s.status === 'answered' ? 'answered' : null;
+            if (no) return { ok: false, reason: no };
+            s.status = 'answered'; s.answer = copy(a.p_answer); at(s);
+            return { ok: true };
+          }
+          if (fn === 'cashier_share_news') {
+            mine(a.p_shop);
+            const news = shared.rows.filter((x) => x.updated > Number(a.p_since || 0));
+            return copy({ now: String(seq),
+              inbox: news.filter((x) => x.to_shop === a.p_shop).map((x) => ({ code: x.code, from: x.from_shop, doc: x.doc, status: x.status, answer: x.answer, at: x.created_at })),
+              sent: news.filter((x) => x.from_shop === a.p_shop).map((x) => ({ invoice_id: x.invoice_id, code: x.code, status: x.status, answer: x.answer, linked: !!x.to_shop, to: x.to_shop ? tbl('cashier_shops').get(x.to_shop).name : null, at: x.updated_at })),
+              partners: [...shared.partners.keys()].filter((k) => k.startsWith(`${a.p_shop}|`)).map((k) => ({ customer_id: k.split('|')[1], at: shared.since || new Date(0).toISOString() })) });
+          }
+          if (fn === 'cashier_share_stop') {
+            mine(a.p_shop);
+            let hit = false;
+            for (const [k, to] of shared.partners) if (a.p_from ? k.startsWith(`${a.p_from}|`) && to === a.p_shop : k === `${a.p_shop}|${a.p_customer}`) { shared.partners.delete(k); hit = true; }
+            return hit;
           }
         }
         if (fn === 'cashier_account_logout') {

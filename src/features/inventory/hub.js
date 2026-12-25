@@ -78,6 +78,7 @@ export function renderInventory(el, params) {
     act('camera', 'صوّر فاتورة', () => shootInvoice()),
     act('users', 'ديون التجار', () => navigate('/suppliers')),
     act('clipboard', 'طلبيات التجار', () => navigate('/inventory/orders')),
+    act('receipt', 'فواتير التجار', () => navigate('/shared')),
     app.feature('stockCount') ? act('box', 'جرد', () => navigate('/inventory/count')) : null,
     act('trash', 'تالف', damage),
     act('undo', 'مرتجع للتاجر', () => navigate('/inventory/purchase-return')),

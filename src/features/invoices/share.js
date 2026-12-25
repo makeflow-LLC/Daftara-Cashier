@@ -68,9 +68,12 @@ export async function sendInvoice(invoiceId, kind = 'image') {
   return undefined;
 }
 
-/** خيارات الإرسال الأخرى. */
-export function moreShareOptions(invoiceId) {
+export async function toBook(invoiceId) { (await import('../inventory/shared.js')).shareToBook(invoiceId); }
+
+/** خيارات الإرسال الأخرى. sale: فاتورة بيع قائمة، فتُرسل أيضًا إلى دفتر الزبون نفسه (features/inventory/shared.js). */
+export function moreShareOptions(invoiceId, { sale = false } = {}) {
   openSheet((close) => h('div', null,
+    sale ? button('إلى دفتر المحل (يؤكد ما وصله)', { icon: 'store', block: true, onclick: () => { close(); toBook(invoiceId); } }) : null,
     button('رسالة نصية (الأخف على الإنترنت)', { kind: 'outline', icon: 'receipt', block: true, onclick: () => { close(); sendInvoice(invoiceId, 'text'); } }),
     button('ملف PDF', { kind: 'outline', icon: 'clipboard', block: true, onclick: () => { close(); sendInvoice(invoiceId, 'pdf'); } }),
     button('صورة', { kind: 'outline', icon: 'camera', block: true, onclick: () => { close(); sendInvoice(invoiceId, 'image'); } }),

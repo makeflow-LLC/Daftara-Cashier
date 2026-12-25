@@ -38,6 +38,7 @@ import { createPayroll } from './payroll.js';
 import { createAgenda } from './agenda.js';
 import { createLiquidity } from './liquidity.js';
 import { createShops, openActive } from './shops.js';
+import { createShared } from './shared.js';
 import { createRepsRepo } from '../features/staff/reps-repo.js';
 import { createChat } from './chat.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
@@ -190,6 +191,7 @@ export const app = {
     const base = () => app.shop?.base_currency || 'ILS';
     app.quotes = createQuoteRepo({ ...deps, clock, today: () => localDay(), getCurrency: base, getRates: () => app.shop?.settings?.rates || {} });
     app.installments = createInstallmentRepo({ ...deps, clock, today: () => localDay(), customers: app.customers, getCurrency: base });
+    app.shared = createShared(app);
     app.shops = createShops(app, {
       makeApi: config.syncEnabled ? (meta) => createSupabase({ url: config.supabaseUrl, anonKey: config.supabaseAnonKey, loadSession: () => meta.get('auth'), saveSession: (s) => meta.set('auth', s) }) : null,
       makeSync: ({ db, api, ctx }) => createSyncEngine({ db, api, getContext: () => ctx }),
@@ -290,6 +292,7 @@ export const app = {
       if (s.state !== 'synced') return;
       app.mediaSync.run(); // الصور والكتالوج بعد كل مزامنة ناجحة
       app.settleDoubleEdits().then(() => app.checkSerials());
+      app.shared.refresh().catch((e) => console.warn('shared invoices', e));
       app.shops.pushOthers().catch((e) => console.warn('other shops', e)); // ما بيع في محل آخر قبل الانتقال منه
     });
     app.scheduler = startScheduler(app.sync, { bus });

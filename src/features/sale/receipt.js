@@ -8,7 +8,8 @@ import { icon } from '../../ui/icons.js';
 import { button, input, field } from '../../ui/components.js';
 import { openSheet } from '../../ui/overlay.js';
 import { loadInvoiceData } from '../invoices/render.js';
-import { sendInvoice, moreShareOptions } from '../invoices/share.js';
+import { isWholesaleCustomer } from '../../domain/wholesale.js';
+import { sendInvoice, moreShareOptions, toBook } from '../invoices/share.js';
 import { printer } from '../../core/printer.js';
 import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
@@ -213,6 +214,10 @@ export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع �
     const { dueSheet } = await import('../customers/dues.js');
     dueSheet({ invoiceId, number: invoice.number, from: localDay(new Date(invoice.created_at)), value: dueOf(invoice) }, onChanged);
   } }) : null);
+  // فاتورة واحدة في دفترين: تُرسل إلى دفتر الزبون صاحب المحل، ويظهر هنا ما أكده
+  const shareable = invoice.type === 'sale' && invoice.status !== 'void' && !!app.shared?.available;
+  const bookLine = invoice.type === 'sale' && app.shared ? await import('../inventory/shared.js').then((m) => m.sentLine(invoiceId)) : null;
+  const toBookNow = shareable && !!invoice.customer_id && app.feature('wholesale') && isWholesaleCustomer(app.shop?.settings, invoice.customer_id);
   const planBtn = (close) => (creditLeft > 0 ? button(`قسّط المبلغ الآجل (${formatMoney(creditLeft, invoice.currency || app.shop?.base_currency || 'ILS')})`, { kind: 'outline', block: true, icon: 'calendar', onclick: async () => {
     close();
     const { planForm } = await import('../installments/installments.js');
@@ -225,11 +230,12 @@ export async function showReceipt(invoiceId, { won = null, doneLabel = 'بيع �
       won ? h('div', { class: `quick quick-pins act-tiles won-acts n${printBtn ? 3 : 2}` },
         shareTile('green', 'send', 'أرسل واتساب', () => sendInvoice(invoiceId, 'image')),
         printBtn ? shareTile('blue', 'printer', 'اطبع', () => printReceipt(invoiceId)) : null,
-        shareTile('gray', 'dots', 'خيارات أخرى', () => moreShareOptions(invoiceId))) : h('div', { class: 'rc-share' },
+        shareTile('gray', 'dots', 'خيارات أخرى', () => moreShareOptions(invoiceId, { sale: shareable }))) : h('div', { class: 'rc-share' },
         h('button', { class: 'btn btn-wa', type: 'button', onclick: () => sendInvoice(invoiceId, 'image') }, icon('receipt', 22), h('span', null, 'أرسل واتساب')),
         printBtn,
-        h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'خيارات الإرسال', onclick: () => moreShareOptions(invoiceId) }, icon('more', 22))),
+        h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'خيارات الإرسال', onclick: () => moreShareOptions(invoiceId, { sale: shareable }) }, icon('more', 22))),
       done(close),
+      bookLine || (toBookNow ? button('أرسلها إلى دفتر المحل', { kind: 'outline', block: true, icon: 'store', onclick: () => { close(); toBook(invoiceId); } }) : null),
       dueBtn(close),
       planBtn(close),
       invoice.type === 'purchase' && invoice.status !== 'void' && app.can('purchases') ? h('div', { class: 'rc-manage' },

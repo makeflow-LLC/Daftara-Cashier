@@ -10,6 +10,7 @@ import { feedback } from '../../ui/feedback.js';
 import { startInlineScanner } from '../../ui/scanner.js';
 import { purchaseLine, purchaseKey, purchaseTotal, purchaseTax } from '../../domain/inventory.js';
 import { compareArrival, compareText } from '../../domain/supply.js';
+import { sharedInvoice, receivedLines, agreedTotal, answerDiffs, diffText } from '../../domain/shared.js';
 import { taxConfig, rateText } from '../../domain/tax.js';
 import { normalizeBarcode } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, QTY_SCALE, packQtyText, unit as unitOf } from '../../domain/units.js';
@@ -35,7 +36,9 @@ import { normalizeSerial } from '../../domain/serials.js';
 export async function renderPurchase(el, params) {
   const base = app.shop?.base_currency || 'ILS';
   const minor = CURRENCIES[base].minor;
-  let draft = { lines: [], supplier: null, supply: null }; // supply: { id, number } طلبية التاجر التي وصلت
+  const blank = () => ({ lines: [], supplier: null, supply: null, shared: null });
+  let draft = blank(); // supply: { id, number } طلبية التاجر التي وصلت. shared: { code, links, nets } فاتورته كما وصلت من دفتره
+  let sent = null;             // تلك الفاتورة: { code, from, doc }
   let order = null;            // الطلبية بما وصل منها قبل هذه الفاتورة
   let waiting = [];            // طلبيات التاجر المفتوحة حين لا تكون الفاتورة مرتبطة بطلبية
   let products = [];           // كل الأصناف ومعها الموديلات
@@ -72,11 +75,11 @@ export async function renderPurchase(el, params) {
     supEl, readBox, listEl,
     h('div', { class: 'paybar' }, totalEl, h('div', { class: 'paybar-actions' }, photoBtn, iconButton('truck', 'التاجر', chooseSupplier, 'pb-icon'), saveBtn))));
 
-  function changed() { paint(); app.inventory.saveDraft({ lines: draft.lines, supplier: draft.supplier, supply: draft.supply }); }
+  function changed() { paint(); app.inventory.saveDraft({ lines: draft.lines, supplier: draft.supplier, supply: draft.supply, shared: draft.shared }); }
 
   function paint() {
     fill(supEl, draft.supplier ? h('div', { class: 'cust-chip' }, icon('truck', 16), h('span', null, draft.supplier.name),
-      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة التاجر', onclick: () => { draft.supplier = null; draft.supply = null; order = null; waiting = []; changed(); } }, icon('x', 16))) : null, supplyBar());
+      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة التاجر', onclick: () => { draft.supplier = null; draft.supply = null; order = null; waiting = []; changed(); } }, icon('x', 16))) : null, sentBar(), supplyBar());
     fill(listEl, draft.lines.length ? h('div', { class: 'list cart-list' }, ...draft.lines.map((l, i) => h('button', { class: 'row row-tap cart-line', type: 'button', onclick: () => editLine(i) },
       h('span', { class: 'cl-main' }, h('span', { class: 'row-title' }, l.name),
         h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ' × ', num(formatMoney(l.unit_cost, base))),
@@ -84,7 +87,7 @@ export async function renderPurchase(el, params) {
         isTracked(l) || (l.serials && l.serials.length) ? h('span', { class: 'cl-note' }, icon('phone', 13), `الأرقام ${(l.serials || []).length} من ${formatQty(l.qty)}`) : null),
       h('span', { class: 'cl-total' }, money(lineAmount(l.unit_cost, l.qty), base)))))
       : emptyState('truck', 'امسح البضاعة التي وصلت', 'لكل صنف: الكمية وتكلفة الشراء. المخزون يزيد تلقائيًا.'));
-    fill(totalEl, h('div', { class: 'pt-main' }, money(purchaseTotal(draft.lines), base)), h('div', { class: 'pt-sub' }, `${draft.lines.length} صنف`));
+    fill(totalEl, h('div', { class: 'pt-main' }, money(agreed() ?? purchaseTotal(draft.lines), base)), h('div', { class: 'pt-sub' }, `${draft.lines.length} صنف`));
     saveBtn.disabled = !draft.lines.length;
     readBox.classList.toggle('small', !!draft.lines.length);
     photoBtn.classList.toggle('on', !!photo);
@@ -103,6 +106,46 @@ export async function renderPurchase(el, params) {
     if (!waiting.length) return null;
     return h('div', { class: 'supply-bar' }, icon('clipboard', 20), h('button', { class: 'supply-bar-main', type: 'button', onclick: () => linkOrder(waiting[0].id) },
       h('strong', null, 'له طلبية لم تصل ', num(waiting[0].number)), h('span', null, 'اضغط لتقارن هذه الفاتورة بها')));
+  }
+  // فاتورة التاجر من دفتره: ما فيها مقابل ما كتبته أنه وصل
+  const received = () => receivedLines(sent.doc, draft.shared.links, draft.lines);
+  const agreed = () => (sent ? agreedTotal(sent.doc, draft.shared.links, draft.shared.nets, draft.lines) : null); // المجموع كما في دفتر التاجر
+  const sentDiffs = () => (sent ? answerDiffs(sent.doc, { lines: received() }) : []);
+  const sentRows = (list) => h('div', { class: 'list supply-diff' }, ...list.map((d) => h('div', { class: `row supply-${d.kind}` },
+    h('span', { class: 'row-ic' }, icon(d.kind === 'none' ? 'x' : d.kind === 'less' ? 'minus' : 'plus', 18)),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, d.name), h('span', { class: 'row-sub' }, diffText(d))))));
+  function sentBar() {
+    if (!sent) return null;
+    const d = sentDiffs();
+    return h('div', { class: `supply-bar ${d.length ? 'diff' : 'ok'}` }, icon(d.length ? 'clipboard' : 'check', 20),
+      h('button', { class: 'supply-bar-main', type: 'button', onclick: () => {
+        if (scanner) scanner.pause();
+        openSheet(() => h('div', null, d.length ? sentRows(d) : emptyState('check', 'كما في فاتورة التاجر', 'عدّل كمية أي صنف نقص، فيعرف التاجر بما وصل.')), { title: `فاتورة ${sent.doc.from.name}`, onClose: () => { if (scanner) scanner.resume(); } });
+      } }, h('strong', null, 'فاتورة التاجر ', num(sent.doc.number)), h('span', null, d.length ? `${d.length === 1 ? 'صنف واحد يختلف' : `${d.length} أصناف تختلف`} — سيعرف التاجر` : 'كل ما فيها وصل؟ وإلا عدّل الكمية')),
+      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'افصل الشراء عن فاتورة التاجر', onclick: () => { draft.shared = null; sent = null; changed(); } }, icon('x', 16)));
+  }
+  /** فاتورة وصلت من دفتر التاجر ← مراجعة أصنافها ← سطورها في المسودة. */
+  async function openShared(code) {
+    const back = () => history.back();
+    const row = await app.shared.one(code);
+    if (!row || row.status === 'cancelled') { toast(row ? 'ألغى التاجر هذه الفاتورة' : 'لم نجد هذه الفاتورة', { kind: 'error' }); back(); return; }
+    if (row.invoice) { toast('هذه الفاتورة في دفترك', { kind: 'info' }); back(); return; }
+    const doc = row.doc, byCode = new Map();
+    for (const c of new Set(doc.lines.flatMap((l) => [l.b, l.pb]).filter(Boolean))) { const hit = await app.products.findByCode(c); if (hit) byCode.set(c, { product: products.find((p) => p.id === hit.product.id) || hit.product, pack: hit.pack || null }); }
+    const known = await app.shared.supplierOf(row.from);
+    let added = false, nets = null;
+    await reviewInvoice({
+      shared: { currency: doc.currency, supplier: known ? { id: known.id, name: known.name } : null, make: (how) => { const inv = sharedInvoice(doc, { ...how, byCode }); nets = inv.lines.map((l) => l.total); return inv; } },
+      onClose: () => { if (!added) back(); },
+      onAdd: async ({ lines, supplier, links }) => {
+        added = true;
+        sent = row;
+        draft = { ...blank(), lines, supplier, shared: { code, links, nets } };
+        products = await app.products.list({ models: true });
+        changed(); findWaiting();
+        if (alive && !isDesktop()) startCam();
+      },
+    });
   }
   const diffRows = (list) => h('div', { class: 'list supply-diff' }, ...list.map((r) => h('div', { class: `row supply-${r.kind}` },
     h('span', { class: 'row-ic' }, icon(r.kind === 'none' ? 'x' : r.kind === 'less' ? 'minus' : 'plus', 18)),
@@ -155,6 +198,7 @@ export async function renderPurchase(el, params) {
 
   function editLine(i, isNew = false) {
     const l = draft.lines[i];
+    const packed = l.factor && l.factor !== QTY_SCALE;
     const q = input({ value: isNew ? '' : formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '1' });
     const c = input({ value: l.unit_cost ? formatDecimal(l.unit_cost, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0.00' });
     const d = expiryOn ? input({ type: 'date', dir: 'ltr', value: l.expiry || '' }) : null;
@@ -193,8 +237,8 @@ export async function renderPurchase(el, params) {
         if (isTracked(now) && (isNew || have > qty || (qty !== l.qty && have < qty))) scanSerials(now.key);
       },
     },
-      h('div', { class: 'grid-2' }, field(l.unit_id ? `كم ${l.unit}؟` : 'الكمية', q), field(l.unit_id ? `تكلفة ${l.unit.startsWith('ال') ? l.unit : `ال${l.unit}`}` : 'تكلفة الواحدة', c)),
-      l.unit_id ? h('p', { class: 'muted small' }, `${l.unit} = ${formatQty(l.factor)} ${unitOf('piece').short} — المخزون يزيد بالقطع تلقائيًا`) : null,
+      h('div', { class: 'grid-2' }, field(packed ? `كم ${l.unit}؟` : 'الكمية', q), field(packed ? `تكلفة ${l.unit.startsWith('ال') ? l.unit : `ال${l.unit}`}` : 'تكلفة الواحدة', c)),
+      packed ? h('p', { class: 'muted small' }, `${l.unit} = ${formatQty(l.factor)} ${unitOf('piece').short} — المخزون يزيد بالقطع تلقائيًا`) : null,
       d ? field('تاريخ الانتهاء (اختياري)', d, 'كما هو مطبوع على العلبة') : null,
       button('تم', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       d ? button('وصل منه بتاريخ آخر أيضًا', { type: 'submit', kind: 'outline', block: true, icon: 'plus', onclick: () => { again = true; } }) : null,
@@ -358,7 +402,7 @@ export async function renderPurchase(el, params) {
     const totalBox = h('div');
     const taxChips = h('div', { class: 'chips due-chips' });
     const paintTax = () => {
-      const px = purchaseTax(draft.lines, taxOf());
+      const px = purchaseTax(draft.lines, taxOf(), agreed());
       fill(totalBox,
         h('div', { class: 'pay-total' }, h('span', null, 'إجمالي الشراء'), money(px.total, base)),
         px.tax ? h('div', { class: 'rc-kv' }, h('span', null, `منها ${taxCfg.name} ${rateText(taxCfg.rate)} (تُسترد)`), money(px.tax, base)) : null);
@@ -378,6 +422,7 @@ export async function renderPurchase(el, params) {
     const lack = missing();
     // مرتبطة بطلبية: ما الفرق، وهل ننتظر الباقي؟
     const gaps = diffs();
+    const unlike = sentDiffs();
     const short = gaps.some((r) => r.kind === 'none' || r.kind === 'less');
     let restComes = true;
     const restChips = h('div', { class: 'chips due-chips' });
@@ -396,16 +441,22 @@ export async function renderPurchase(el, params) {
             attachmentPath = `${app.ctx.shopId}/purchases/${id}.webp`;
             await app.db.files.put({ id, kind: 'purchase', path: attachmentPath, blob: photo.blob, thumb: photo.thumb, state: 'pending' });
           }
-          const r = await app.inventory.savePurchase({ lines: draft.lines, supplierId: draft.supplier ? draft.supplier.id : null, paid, attachmentPath, branchId: dest, tax: taxOf(), supplyId: draft.supply ? draft.supply.id : null });
+          const r = await app.inventory.savePurchase({ lines: draft.lines, supplierId: draft.supplier ? draft.supplier.id : null, paid, attachmentPath, branchId: dest, tax: taxOf(), supplyId: draft.supply ? draft.supply.id : null, sharedCode: sent ? sent.code : null, agreed: agreed() });
+          if (sent) {
+            if (draft.supplier) await app.shared.setSupplier(sent.from, draft.supplier.id);
+            app.shared.answer(sent.code, { v: 1, by: app.shop.name, at: new Date().toISOString(), lines: received() }).catch((e) => console.warn('shared answer', e));
+          }
           if (draft.supply && short && !restComes) await app.supply.close(draft.supply.id);
           if (paid === 'credit' && draft.supplier && dueDays) await setSupplierDue(draft.supplier.id, addDays(localDay(), dueDays));
-          draft = { lines: [], supplier: null, supply: null }; order = null; photo = null;
+          draft = blank(); order = null; sent = null; photo = null;
           feedback.ok(); close(); paint();
           showReceipt(r.invoice.id, { doneLabel: 'تم', doneIcon: 'check', onClose: () => history.back() });
         } catch (e) { busy = false; feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); }
       }
       return h('div', null,
         totalBox, taxCfg ? taxChips : null,
+        sent ? h('div', { class: 'supply-check' }, h('strong', null, unlike.length ? 'سيصل التاجر أن هذا اختلف عن فاتورته' : 'مطابق لفاتورة التاجر — سيصله تأكيدك'), unlike.length ? sentRows(unlike) : null,
+          sent.doc.paid ? h('p', { class: 'muted small' }, sent.doc.paid >= sent.doc.total ? 'في دفتره: مدفوعة كلها' : ['في دفتره: مدفوع منها ', money(sent.doc.paid, sent.doc.currency)]) : null) : null,
         order ? h('div', { class: 'supply-check' }, h('strong', null, gaps.length ? `فرق عن الطلبية ${order.number}` : `مطابق للطلبية ${order.number}`), gaps.length ? diffRows(gaps) : null, short ? restChips : null) : null,
         draft.supplier ? h('div', { class: 'pay-cust' }, icon('truck', 18), h('span', null, draft.supplier.name)) : null,
         warehouses.length ? destChips : null,
@@ -418,11 +469,11 @@ export async function renderPurchase(el, params) {
   }
 
   /** في الشاشة فاتورة لم تُحفظ: هل نتركها ونبدأ بالطلبية؟ */
-  const replaceDraft = () => new Promise((resolve) => {
+  const replaceDraft = (label = 'امسحها وابدأ بالطلبية') => new Promise((resolve) => {
     let yes = false;
     openSheet((close) => h('div', null,
       h('p', { class: 'muted' }, `هنا فاتورة شراء لم تُحفظ فيها ${draft.lines.length} ${draft.lines.length > 10 ? 'صنفًا' : 'أصناف'}${draft.supplier ? ` من ${draft.supplier.name}` : ''}.`),
-      button('امسحها وابدأ بالطلبية', { block: true, size: 'lg', icon: 'truck', onclick: () => { yes = true; close(); } }),
+      button(label, { block: true, size: 'lg', icon: 'truck', onclick: () => { yes = true; close(); } }),
       button('أكمل الفاتورة المفتوحة', { kind: 'outline', block: true, onclick: close })), { title: 'فاتورة لم تُحفظ', onClose: () => resolve(yes) });
   });
 
@@ -434,16 +485,18 @@ export async function renderPurchase(el, params) {
   }
 
   const saved = await app.inventory.loadDraft();
-  if (saved && saved.lines.length) draft = { lines: saved.lines, supplier: saved.supplier || null, supply: saved.supply || null };
+  if (saved && saved.lines.length) draft = { lines: saved.lines, supplier: saved.supplier || null, supply: saved.supply || null, shared: saved.shared || null };
+  if (draft.shared) { const r = await app.shared.one(draft.shared.code); if (r && !r.invoice && r.status !== 'cancelled') sent = r; else draft.shared = null; }
   if (params.supplier) { const s = await app.inventory.supplier(params.supplier); if (s) draft.supplier = { id: s.id, name: s.name }; }
   products = await app.products.list({ models: true });
   if (params.order && draft.supply?.id !== params.order) {
-    if (draft.lines.length && !(await replaceDraft())) { /* يكمل المسودة كما هي */ } else { draft = { lines: [], supplier: null, supply: null }; await linkOrder(params.order, { fillLines: !params.scan }); }
+    if (draft.lines.length && !(await replaceDraft())) { /* يكمل المسودة كما هي */ } else { draft = blank(); sent = null; await linkOrder(params.order, { fillLines: !params.scan }); }
   } else if (draft.supply) await linkOrder(draft.supply.id);
   else if (draft.supplier) findWaiting();
   paint();
   const ready = takeWaiting(); // فاتورة قُرئت في محادثة المساعد
-  if (ready || params.photo) readFromPhoto(ready); else if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();
+  if (params.shared && draft.shared?.code !== params.shared && (!draft.lines.length || await replaceDraft('امسحها وابدأ بفاتورة التاجر'))) openShared(params.shared);
+  else if (ready || params.photo) readFromPhoto(ready); else if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();
   const offKeys = listenKeyScanner(onCode);
   const offShortcuts = pageShortcuts([{ key: 'F10', label: 'احفظ الشراء', run: () => { if (!saveBtn.disabled) finish(); } }]);
   return () => { alive = false; offKeys(); offShortcuts(); if (scanner) scanner.stop(); };

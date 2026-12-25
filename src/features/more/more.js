@@ -66,6 +66,7 @@ export function renderMore(el) {
       tile('box', 'المخزون', 'violet', go('/inventory'), can('purchases')),
       tile('camera', 'صوّر فاتورة التاجر', 'green', () => shootInvoice(), can('purchases')),
       tile('truck', 'ديون التجار', 'teal', go('/suppliers'), can('purchases')),
+      tile('receipt', 'فواتير التجار', 'amber', go('/shared'), can('purchases') || can('see_debts')),
       tile('warehouse', 'المخازن والنقل', 'blue', go('/inventory/warehouses'), can('purchases')),
       tile('tag', 'أدوات', 'pink', go('/tools'), can('products'))),
     ...group('المحل والتواصل',
