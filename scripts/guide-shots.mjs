@@ -324,6 +324,37 @@ const custPricesOn = async () => {
   const c = (await app.customers.list()).find((x) => x.name === 'أبو أحمد'), all = await app.products.list();
   for (const [n, price] of [['حليب', 550], ['شاي', 1100], ['سائل جلي', 740]]) { const p = all.find((x) => x.name.startsWith(n)); await app.custPrices.set(c.id, { productId: p.id, price, currency: 'ILS' }); }
 };
+// بطاقتا هدية وقسيمة، وإحداهما على السلة. ids.none
+const giftsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
+  await app.gifts.sell({ amount: 20000, method: cash, note: 'هدية من أحمد لسارة' });
+  const c = await app.gifts.sell({ amount: 10000, method: cash });
+  await app.gifts.saveCoupon({ code: 'EID10', type: 'percent', value: 1000, min: 5000 });
+  await app.gifts.saveCoupon({ code: 'WELCOME', type: 'amount', value: 500, limit: 100 });
+  const { makeLine } = await import('/src/domain/cart.js');
+  const lines = (await app.products.list()).filter((p) => /^(حليب|تونة|خبز)/.test(p.name)).map((p) => makeLine(p, { qty: 2000, avgCost: p.cost_price }));
+  await app.sales.saveCurrent({ lines, discount: null, customer: await app.gifts.find(c.code) });
+};
+// بضاعة من تاجرين، أحدهما يقبل الإرجاع خلال 14 يومًا. ids.none
+const goodsBackOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { purchaseLine } = await import('/src/domain/inventory.js');
+  const all = await app.products.list();
+  const by = (n) => all.find((x) => x.name.startsWith(n));
+  const [a, b] = await app.inventory.suppliers();
+  await app.inventory.savePurchase({ lines: [purchaseLine(by('شاي'), { qty: 24000 }), purchaseLine(by('تونة'), { qty: 48000 })], supplierId: a.id, paid: 'credit' });
+  if (b) await app.inventory.savePurchase({ lines: [purchaseLine(by('حليب'), { qty: 12000 })], supplierId: b.id, paid: 'credit' });
+  await app.goodsBack.setTerms(a.id, { mode: 'days', days: 14 });
+  const last = (await app.db.invoices.where('type').equals('purchase').toArray()).filter((i) => i.supplier_id === a.id).sort((x, y) => (x.created_at < y.created_at ? 1 : -1))[0];
+  await app.db.invoices.update(last.id, { created_at: new Date(Date.now() - 10 * 86400000).toISOString() });
+};
+const partnersOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.partners.save({ people: [{ name: 'أبو محمد', bp: 6000 }, { name: 'سعيد', bp: 4000 }], from: `${new Date().toLocaleDateString('en-CA').slice(0, 8)}01` });
+  const box = (await app.accounting.moneyChoices())[0];
+  await app.partners.move(app.partners.list()[1], { kind: 'out', amount: 5000, account: box.id });
+};
 const SHOTS = [
   { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
@@ -343,6 +374,9 @@ const SHOTS = [
   { name: 'dues', path: '/customers/dues', before: duesOn }, { name: 'custprices', path: '/customers/prices?id={customer}', before: custPricesOn },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
+  { name: 'goodsback', path: '/inventory/goodsback', before: goodsBackOn, wait: 900 }, { name: 'goodsback-terms', path: '/inventory/goodsback', wait: 900, steps: [{ click: '.section .row-tap' }] },
+  { name: 'gifts', path: '/gifts', before: giftsOn }, { name: 'gifts-pay', path: '/sale', wait: 900, steps: [{ click: '.paybar .btn-primary' }] },
+  { name: 'partners', path: '/partners', before: partnersOn, wait: 900 }, { name: 'partners-one', path: '/partners', wait: 900, steps: [{ click: '.page .list .row:nth-child(2)' }] },
   { name: 'supply', path: '/inventory/orders/view?id={supply}', before: supplyOn }, { name: 'supply-arrive', path: '/inventory/purchase', steps: [{ click: '.paybtn' }] },
   { name: 'shared', path: '/shared', before: sharedOn }, { name: 'shared-review', path: '/inventory/purchase?shared=ABCD23EFGHJK', wait: 900 }, { name: 'shared-short', path: '/shared?sent={short}', wait: 900 },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },

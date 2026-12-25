@@ -42,7 +42,7 @@ async function cardSheet(id, onDone, fresh = false) {
     fresh ? h('p', { class: 'muted small' }, 'اطبعها أو أرسل رمزها. عند الشراء يمسحها البائع في شاشة البيع فيُخصم الثمن من رصيدها، وما لا يُصرف يبقى فيها.') : null,
     c.left ? h('button', { class: 'btn btn-wa btn-block', type: 'button', onclick: () => openLink(whatsappLink(null, giftText({ shopName: app.shop.name, code: c.code, amount: c.left, currency: cur() }))) }, icon('chat', 20), h('span', null, 'أرسلها واتساب')) : null,
     c.left && eanModules(c.code) ? button('اطبعها ملصقًا', { kind: 'outline', block: true, icon: 'printer', onclick: () => printCard(c.code, c.left) }) : null,
-    button('حركاتها', { kind: 'outline', block: true, icon: 'receipt', onclick: () => { close(); navigate(`/customers/${c.id}`); } }),
+    button('حركاتها', { kind: 'outline', block: true, icon: 'receipt', onclick: () => { close(); navigate(`/customers/view?id=${c.id}`); } }),
     !c.used && app.can('invoices') ? button('بيعت خطأً — ردّ ثمنها', { kind: 'text', block: true, onclick: () => { close(); cancelSheet(c, onDone); } }) : null,
   ), { title: c.name });
 }

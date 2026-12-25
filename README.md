@@ -499,6 +499,20 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
+## Returns to suppliers, remote approval, partners and gift cards (1.64.0)
+None of these adds a table or a column.
+
+- `/inventory/goodsback` ("what can I return?"): the supplier's terms are in `settings.returnTerms[supplierId]`; everything else is
+  recomputed from purchase invoices and stock (`domain/goodsback.js`). Stock on hand belongs to the newest purchases (FIFO), and
+  "will not sell in time" uses the last 30 days of sales.
+- Remote approval (`domain/approvals.js`, `core/approvals.js`): requests and answers travel in `messages` with `kind: 'read'` and a
+  JSON body, which older versions ignore. A request is valid for 15 minutes, and the till checks the approver's permission itself.
+- `/partners`: `settings.partners`, `settings.partnerPlans` (shares in basis points with the day they start) and one equity account
+  per partner. Profit comes from the books; a withdrawal is an ordinary payment voucher against that account.
+- `/gifts`: a gift card is a customer row with `source = 'gift'` and its code in `external_ref`. Selling it is a customer payment and
+  spending it is a sale from the customer's balance (`notes.bal`), so the books carry it as money owed until it is spent. Such rows
+  are left out of `customers.list()`. Coupons are `settings.coupons`; `notes.coupon` on the invoice is the only record of use.
+
 ## One invoice, two books (1.62.0)
 
 - A sale invoice is sent to the customer's own book: `cashier_share_send` stores a **document** of what the printed invoice shows

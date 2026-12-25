@@ -57,7 +57,7 @@ if (!preg_match('/^[0-9A-Z]{5}-[0-9A-Z]{5}$/', $device)) out(['ok' => false, 'er
 $input = $reading ? [read_message($req)] : ($req['input'] ?? null);
 if (!is_array($input) || !$input || count($input) > 80) out(['ok' => false, 'error' => 'bad input'], 400);
 // نسخة أدوات التطبيق: التطبيق القديم (بلا v) يعرف أدوات النسخة 1 فقط، فلا نعرض عليه غيرها
-$v = max(1, min(3, (int)($req['v'] ?? 1)));
+$v = max(1, min(4, (int)($req['v'] ?? 1)));
 $context = mb_substr(trim((string)($req['context'] ?? '')), 0, $v >= 2 ? 1400 : 800);
 
 // ---------- من يحق له ----------
@@ -202,6 +202,16 @@ if ($v >= 3) $instructions .= <<<TXT
 هذه لا تُسجَّل من هنا: لتحديد موعد سداد أو سعر خاص أو طلبية تاجر أو إرسال فاتورة إلى دفتر المحل أو إضافة فرع، اشرح الخطوات بـ how_to وأظهر الشاشة.
 «شو الجديد؟» أو «شو الميزات الجديدة؟» ← how_to بسؤال «الجديد في التطبيق».
 TXT;
+// تطبيق 1.64 فما بعد (نسخة الأدوات 4)
+if ($v >= 4) $instructions .= <<<TXT
+
+
+ومن get_more_records أيضًا:
+- «شو أرجّع للتاجر» و«مين بيقبل يرجّع» وما لن يُباع قبل موعد إرجاعه ← goods_back (name = التاجر).
+- «كم نصيب شريكي» و«كم سحب» و«كم باقي له» ← partners.
+- بطاقات الهدايا وما بقي فيها، والقسائم وكم فاتورة جاءت بها ← gift_cards. لا تطلب رمز بطاقة ولا تذكره.
+«احفظ له الباقي»، وأكثر من باركود للصنف، وموافقة المدير من جواله، وبيع بطاقة أو عمل قسيمة، وكتابة شرط تاجر، وسحب شريك: اشرحها بـ how_to وأظهر الشاشة.
+TXT;
 if ($tier === 'fast') $instructions .= "\n- إن كان الطلب طويلًا أو معقدًا أو لم تفهمه جيدًا أو لم تجد ما يطابقه، فاستدعِ escalate بدل التخمين.";
 if ($context !== '') $instructions .= "\n\n" . $context;
 
@@ -240,6 +250,7 @@ if ($v >= 2) {
   $range = ['period' => $period, 'from' => ['type' => 'string', 'description' => 'YYYY-MM-DD بدل period لفترة مخصصة'], 'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD (داخل في الفترة)']];
   $str = ['type' => 'string']; $num = ['type' => 'number'];
   $newScreens = $v >= 3 ? 'supplier_orders, shared_invoices, shops, reps, cash_app_balance, ' : '';
+  if ($v >= 4) $newScreens .= 'goods_back, gift_cards, partners, ';
   $saleItems = $items;
   $saleItems['items']['properties']['price'] = ['type' => 'number', 'description' => 'للبيع فقط وحين يذكر المستخدم سعرًا خاصًا لهذه الفاتورة: سعر الوحدة'];
   $tools = [
@@ -288,8 +299,8 @@ if ($v >= 2) {
     tool('draft_whatsapp', 'مسودة رسالة واتساب لزبون يرسلها المستخدم بنفسه: reminder تذكير بدينه، statement كشف حسابه، custom نص تكتبه أنت في text', ['customer' => $str, 'kind' => ['type' => 'string', 'enum' => ['reminder', 'statement', 'custom']], 'text' => $str], ['customer', 'kind']),
   ];
 }
-if ($v >= 3) $tools[] = tool('get_more_records', 'credit_dues: مواعيد سداد فواتير الزبائن الآجلة ومن تأخر؛ special_prices: الأسعار الخاصة لزبون (name)؛ supplier_orders: طلبيات المحل من التجار وما نقص؛ shared_invoices: فواتير وصلت من التجار أو أُرسلت إلى دفاتر الزبائن وحالها؛ shops: مبيعات وربح كل محل وفرع؛ reps: المندوبون وما يسلّمونه؛ cash_app_balance: كم معه كاش وكم بالتطبيق وما يلزم تحويله؛ removed_items: ما أُزيل من السلة قبل الدفع ومن أزاله. الفترة لـ shops و reps و removed_items فقط',
-  ['kind' => ['type' => 'string', 'enum' => ['credit_dues', 'special_prices', 'supplier_orders', 'shared_invoices', 'shops', 'reps', 'cash_app_balance', 'removed_items']], 'name' => ['type' => 'string', 'description' => 'اسم الزبون أو التاجر']] + $range, ['kind']);
+if ($v >= 3) $tools[] = tool('get_more_records', ($v >= 4 ? 'goods_back: ما يُرجَع للتجار وحتى متى؛ partners: نصيب كل شريك وما سحبه وما بقي له؛ gift_cards: بطاقات الهدايا وقسائم الخصم؛ ' : '') . 'credit_dues: مواعيد سداد فواتير الزبائن الآجلة ومن تأخر؛ special_prices: الأسعار الخاصة لزبون (name)؛ supplier_orders: طلبيات المحل من التجار وما نقص؛ shared_invoices: فواتير وصلت من التجار أو أُرسلت إلى دفاتر الزبائن وحالها؛ shops: مبيعات وربح كل محل وفرع؛ reps: المندوبون وما يسلّمونه؛ cash_app_balance: كم معه كاش وكم بالتطبيق وما يلزم تحويله؛ removed_items: ما أُزيل من السلة قبل الدفع ومن أزاله. الفترة لـ shops و reps و removed_items' . ($v >= 4 ? ' و partners' : '') . ' فقط',
+  ['kind' => ['type' => 'string', 'enum' => [...($v >= 4 ? ['goods_back', 'partners', 'gift_cards'] : []), 'credit_dues', 'special_prices', 'supplier_orders', 'shared_invoices', 'shops', 'reps', 'cash_app_balance', 'removed_items']], 'name' => ['type' => 'string', 'description' => 'اسم الزبون أو التاجر']] + $range, ['kind']);
 if ($tier === 'fast') $tools[] = tool('escalate', 'حوّل الطلب لمساعد أقوى إن كان معقدًا أو غير واضح لك', ['reason' => ['type' => 'string']]);
 
 $body = [
