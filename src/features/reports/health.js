@@ -1,5 +1,6 @@
 // صحة المحل: هذا الشهر مقابل الشهر الماضي (للفترة نفسها)، ماذا أفعل الآن (توصيات)، أيام وساعات الذروة،
 // الزبائن المعتادون الذين غابوا، البضاعة الراكدة، والأصناف الأربح والأضعف ربحًا. الحساب في domain/health.js.
+import { isGift } from '../../domain/gifts.js';
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, emptyState, money, row } from '../../ui/components.js';
@@ -20,7 +21,7 @@ export async function loadHealth(now = new Date()) {
   const both = await loadData({ from: r.prev.from, to: r.cur.to }); // الشهر الماضي يسبق هذا الشهر: قراءة واحدة تكفيهما
   const [cur, prev] = [sliceData(both, r.cur), sliceData(both, r.prev)];
   const curR = buildReport(cur), prevR = buildReport(prev);
-  const customers = await app.db.customers.toArray();
+  const customers = (await app.db.customers.toArray()).filter((c) => !isGift(c));
   const inRange = (c, x) => !c.deleted && c.created_at >= x.from && c.created_at < x.to;
   const newCustomers = [customers.filter((c) => inRange(c, r.cur)).length, customers.filter((c) => inRange(c, r.prev)).length];
   const since = new Date(now.getTime() - Math.max(HEALTH_WEEKS * 7, LAPSE_LOOKBACK_DAYS) * DAY).toISOString();

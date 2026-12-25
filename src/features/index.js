@@ -42,6 +42,8 @@ import { renderCheques } from './accounting/cheques.js';
 import { renderTrial, renderLedger, renderJournal, renderStatements } from './accounting/books.js';
 import { renderCenters } from './accounting/centers.js';
 import { renderClosing } from './accounting/closing.js';
+import { renderGifts } from './offers/gifts.js';
+import { renderPartners } from './accounting/partners.js';
 import { renderLiquidity } from './liquidity/liquidity.js';
 import { renderOrders } from './orders/orders.js';
 import { renderQuotes } from './quotes/quotes.js';
@@ -136,6 +138,8 @@ export const MODULES = [
     ],
   },
   // ميزان الكاش والتطبيق: لصاحب المحل وحده
+  { id: 'gifts', routes: [{ path: '/gifts', tab: 'settings', chrome: false, render: renderGifts }] },
+  { id: 'partners', routes: [{ path: '/partners', perm: 'owner', tab: 'settings', chrome: false, render: renderPartners }] },
   { id: 'liquidity', routes: [{ path: '/liquidity', perm: 'owner', tab: 'settings', chrome: false, render: renderLiquidity }] },
   { id: 'chat', routes: [{ path: '/chat', tab: 'settings', chrome: false, render: renderChat }] },
   {

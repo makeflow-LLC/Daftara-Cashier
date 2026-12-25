@@ -123,7 +123,7 @@ export function renderGoodsBack(el, params) {
       ],
     }) : h('div', { class: 'list' }, ...list.map((r) => h('button', { class: `row row-tap ${r.v.state === 'soon' ? 'row-warn' : ''}`, type: 'button', onclick: () => open(r) },
       h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.p.name), h('span', { class: 'row-sub' }, ...sub(r))),
-      h('span', { class: 'row-end' }, money(tab === 'now' ? r.extraWorth : r.worth, cur()), tab === 'now' ? h('span', { class: 'row-sub' }, 'أرجِع ', num(formatQty(r.extra))) : null)))));
+      h('span', { class: 'row-end two' }, money(tab === 'now' ? r.extraWorth : r.worth, cur()), tab === 'now' ? h('span', { class: 'row-sub' }, 'أرجِع ', num(formatQty(r.extra))) : null)))));
   }
   const load = async () => { rows = await app.goodsBack.list({ supplierId }); paint(); };
   load();

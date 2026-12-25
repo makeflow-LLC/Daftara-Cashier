@@ -2563,3 +2563,9 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 @keyframes remote-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.remote-wait .spinner{animation-duration:4s}}
 .remote-no{display:flex;align-items:center;gap:var(--space-2);color:var(--warn-800);font-weight:700}
+
+/* ---------- الشركاء ---------- */
+.partner-edit{align-items:center}
+.partner-pct{display:flex;align-items:center;gap:6px;flex:none;width:104px;font-weight:700}
+.partner-pct .input{text-align:center}
+.row-end.two{display:flex;flex-direction:column;align-items:flex-end;gap:2px}

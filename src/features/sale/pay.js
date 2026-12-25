@@ -61,10 +61,18 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
   if (prior) credit = prior.reduce((a, p) => a + p.amount, 0);
   const base = app.shop?.base_currency || 'ILS';
   let methods = [];
+  let every = [];         // كل الطرق كما هي، و methods ما يُعرض منها لهذا الزبون
+  let creditMethod = null;
+  /** بطاقة الهدية: من رصيدها ثم نقدًا أو تحويلًا — لا دين عليها، ومن لا يبيع بالآجل يبيع بها. */
+  const useMethods = () => {
+    const c = every.find((x) => x.kind === 'credit') || null;
+    methods = every.filter((x) => x.kind !== 'credit' || (app.can('credit') && !cust?.gift));
+    creditMethod = c && (cust?.gift || app.can('credit')) ? c : null;
+  };
   let cust = customer;
   let custInfo = null;    // حد دين الزبون المختار ومتاحه (يظهر تحت اسمه لمن يبيع بالآجل)
   let own = 0;            // رصيد له عندنا (باقٍ محفوظ أو دفعة زائدة)، و useOwn: يُخصم من هذه الفاتورة
-  let useOwn = false;
+  let useOwn = !!customer?.gift; // بطاقة هدية: ثمن الفاتورة منها أولًا
   let late = null;        // ما فات موعده من فواتيره (domain/terms.js)
   let termOpen = false;
   let split = false;
@@ -169,7 +177,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       }
       const o = ownUsed();
       if (o) {
-        const creditM = methods.find((x) => x.kind === 'credit');
+        const creditM = creditMethod;
         if (m.kind === 'credit') return [{ ...pay(creditM, total), own: o }]; // كلها على حسابه: رصيده يغطي منها ما يغطي
         return [{ ...pay(creditM, o), own: o }, ...(total > o ? [pay(m, total - o)] : [])];
       }
@@ -179,19 +187,19 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
     }
 
     /** ما يُخصم من رصيده الآن: فقط لبيع عادي اليوم بعملة المحل، ولمن يبيع على الحساب. */
-    const canOwn = () => own > 0 && cust && !credit && !prior && !day && payCur === base && methods.some((x) => x.kind === 'credit');
+    const canOwn = () => own > 0 && cust && !credit && !prior && !day && payCur === base && !!creditMethod;
     const ownUsed = () => (useOwn && canOwn() ? Math.min(own, total) : 0);
     function ownRow() {
       if (!canOwn()) return null;
       const o = ownUsed();
       return h('div', { class: `pay-own ${o ? 'on' : ''}` },
-        h('span', null, icon('wallet', 20), o ? ['من رصيده ', money(o), total > o ? [' · يدفع ', money(total - o)] : ' · لا يدفع شيئًا'] : ['له عندك ', money(own)]),
-        h('button', { class: 'btn btn-outline', type: 'button', onclick: () => { useOwn = !useOwn; feedback.tap(); paintMain(); } }, o ? 'لا تخصم' : 'اخصمه الآن'));
+        h('span', null, icon('wallet', 20), o ? [cust.gift ? 'من البطاقة ' : 'من رصيده ', money(o), total > o ? [' · يدفع ', money(total - o)] : cust.gift ? [' · يبقى فيها ', money(own - o)] : ' · لا يدفع شيئًا'] : ['له عندك ', money(own)]),
+        cust.gift ? null : h('button', { class: 'btn btn-outline', type: 'button', onclick: () => { useOwn = !useOwn; feedback.tap(); paintMain(); } }, o ? 'لا تخصم' : 'اخصمه الآن'));
     }
 
     // تاريخ الفاتورة: اليوم، أو فاتورة قديمة من دفتر سابق تُدخل الآن بتاريخها
     function dateRow(repaint) {
-      if (!backdate) return null;
+      if (!backdate || cust?.gift) return null;
       if (!dayOpen && !day) {
         return h('button', { class: 'link-btn pay-date-link', type: 'button', onclick: () => { dayOpen = true; day = lastDay; repaint(); } }, icon('calendar', 16), ' فاتورة قديمة؟ غيّر تاريخها');
       }
@@ -225,7 +233,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
     const saleDay = () => day || localDay();
     const payByNow = () => (!cust ? null : payBy === undefined ? defaultDue(app.shop?.settings, cust.id, saleDay()) : payBy);
     function termRow(repaint) {
-      if (!cust || !app.can('credit')) return null;
+      if (!cust || cust.gift || !app.can('credit')) return null;
       const now = payByNow();
       if (!termOpen) {
         return h('button', { class: `link-btn pay-date-link ${now ? 'on' : ''}`, type: 'button', onclick: () => { termOpen = true; repaint(); } }, icon('calendar', 16),
@@ -263,9 +271,9 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         credit ? h('div', { class: 'rc-kv' }, h('span', null, order ? 'العربون المدفوع' : prior ? 'دفعه الزبون من قبل' : 'رصيد المرتجع'), money(-credit)) : null,
         credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? (order ? 'يدفع الزبون الباقي' : 'يدفع الزبون الفرق') : order ? 'مدفوعة كاملة — لا باقي' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
-          h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; own = 0; useOwn = false; paintMain(); } }, 'إزالة')) : nameField,
+          h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; own = 0; useOwn = false; useMethods(); paintMain(); } }, 'إزالة')) : nameField,
         ownRow(),
-        cust && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
+        cust && !cust.gift && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
         lateLine(),
         termRow(paintMain),
         contactRow(paintMain),
@@ -275,11 +283,11 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         foreign.length && !credit ? curChips(paintMain) : null,
         payCur !== base && !credit ? foreignPanel() : credit && !due
           ? button(order ? 'سلّم الطلبية' : prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
-          : ownUsed() === total && total > 0 ? button('ادفع من رصيده', { block: true, size: 'lg', icon: 'check', onclick: () => confirm(build(methods.find((x) => x.kind === 'credit'))) })
+          : ownUsed() === total && total > 0 ? button(cust.gift ? 'ادفع من البطاقة' : 'ادفع من رصيده', { block: true, size: 'lg', icon: 'check', onclick: () => confirm(build(creditMethod)) })
           : h('div', { class: 'pay-methods' }, ...methods.map((m, i) => h('button', {
             class: `pay-method pay-${m.kind}`, type: 'button', onclick: () => confirm(build(m)),
           }, i < 9 ? kbd(String(i + 1)) : null, icon(KIND_ICON[m.kind], 26), h('span', null, m.name)))),
-        app.feature('splitPayment') && !credit ? button('تقسيم الدفع على أكثر من طريقة', { kind: 'text', onclick: () => { split = true; rows = []; notice = null; paintSplit(); } }) : null,
+        app.feature('splitPayment') && !credit && !cust?.gift ? button('تقسيم الدفع على أكثر من طريقة', { kind: 'text', onclick: () => { split = true; rows = []; notice = null; paintSplit(); } }) : null,
       );
     }
 
@@ -363,9 +371,9 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
     }
 
     if (cust && app.can('credit')) app.customers.duesOf(cust.id).then((d) => { late = { ...d, id: cust?.id }; if (!split && d.late) paintMain(); }).catch(() => {});
-    if (cust && app.can('credit')) app.customers.creditInfo(cust.id).then((i) => { if (!cust) return; custInfo = { ...i, id: cust.id }; own = Math.max(0, -i.balance); if (!split && (i.limited || own)) paintMain(); });
+    if (cust && (cust.gift || app.can('credit'))) app.customers.creditInfo(cust.id).then((i) => { if (!cust) return; custInfo = { ...i, id: cust.id }; own = Math.max(0, -i.balance); if (!split && (i.limited || own)) paintMain(); });
     // البيع بالآجل لمن يملك صلاحيته فقط
-    app.sales.paymentMethods().then((m) => { methods = m.filter((x) => x.kind !== 'credit' || app.can('credit')); if (!split) paintMain(); });
+    app.sales.paymentMethods().then((m) => { every = m; useMethods(); if (!split) paintMain(); });
     paintMain();
     // الحاسوب: رقم طريقة الدفع على لوحة المفاتيح (1 = الأولى…) والمؤشر ليس في حقل
     const onDigit = (e) => {
