@@ -5,13 +5,18 @@ import { signedQty, stockLevel, stockValue, stockCost, fineCost, costFields, kno
 import { formatInvoiceNumber } from './numbering.js';
 import { returnableLines, lineRefund, buildNotes } from './cart.js';
 import { serialLinesProblem, lineSerials } from './serials.js';
+import { cleanDay, lineExpiry } from './lots.js';
+import { isModel } from './variants.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS, DEAD_STOCK_DAYS } from './features.js';
 import { netOfTax, taxShare, taxOn } from './tax.js';
 
 const DAY = 86400000;
 
 // ---------- الشراء ----------
-/** سطر شراء: الكمية بوحدة الشراء (قطعة أو كرتونة)، unit_cost تكلفة تلك الوحدة. */
+/** مفتاح سطر الشراء: الصنف نفسه بتاريخي انتهاء سطران. */
+export const purchaseKey = (l) => `${l.product_id}:${l.unit_id || ''}${l.expiry ? `:exp:${l.expiry}` : ''}`;
+
+/** سطر شراء: الكمية بوحدة الشراء (قطعة أو كرتونة)، unit_cost تكلفة تلك الوحدة. expiry (اختياري): تاريخ انتهاء ما وصل. */
 export function purchaseLine(product, { pack = null, qty = QTY_SCALE, unitCost = null } = {}) {
   const factor = pack ? pack.factor : QTY_SCALE;
   return {
@@ -49,6 +54,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
   for (const l of entered) {
     if (!Number.isSafeInteger(l.qty) || l.qty <= 0) throw new Error(`كمية «${l.name}» غير صحيحة`);
     if (!Number.isSafeInteger(l.unit_cost) || l.unit_cost < 0) throw new Error(`تكلفة «${l.name}» غير صحيحة`);
+    if (l.expiry && !cleanDay(l.expiry)) throw new Error(`تاريخ انتهاء «${l.name}» غير صحيح`);
   }
   const twice = serialLinesProblem(entered);
   if (twice) throw new Error(twice);
@@ -79,7 +85,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     nth.set(l.product_id, k + 1);
     return {
       id: env.newId(), product_id: l.product_id, branch_id: branchId || null, type: 'purchase', qty: signedQty('purchase', packToBase(l.qty, l.factor)),
-      ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId,
+      ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, ...(l.expiry ? { expiry_date: l.expiry } : {}),
       created_at: k ? new Date(Date.parse(env.now) + k).toISOString() : env.now,
     };
   });
@@ -162,10 +168,13 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
     if (list.some((u) => !u) || list.length * QTY_SCALE > p.qty) throw new Error(`«${p.line.name}»: أرقام الأجهزة لا تطابق ما تعيده`);
     serials[lines[i].position] = list;
   });
-  if (Object.keys(serials).length) invoice.notes = { serials };
+  // ما له تاريخ انتهاء يخرج من دفعته نفسها
+  const expiry = {};
+  chosen.forEach((p, i) => { const d = lineExpiry(original, p.line); if (d) expiry[lines[i].position] = d; });
+  if (Object.keys(serials).length || Object.keys(expiry).length) invoice.notes = { ...(Object.keys(serials).length ? { serials } : {}), ...(Object.keys(expiry).length ? { expiry } : {}) };
   const movements = lines.map((l) => ({
     id: env.newId(), product_id: l.product_id, branch_id: original.branch_id || null, type: 'purchase_return', qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)),
-    ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
+    ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, ...(expiry[l.position] ? { expiry_date: expiry[l.position] } : {}), created_at: env.now,
   }));
   // على الحساب: ينزل مما عليك له. نقدًا: دخل الدرج، وكشفه لا يتغير (ما عليك من الفاتورة باقٍ كما هو)
   const supplierEntries = refund === 'credit' ? [{ id: env.newId(), supplier_id: original.supplier_id, type: 'return', amount: -total, invoice_id: invoiceId, note: invoice.number, created_at: env.now }] : [];
@@ -217,7 +226,7 @@ export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] 
   const movements = lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(l.id), product_id: l.product_id, branch_id: invoice.branch_id || null, type: 'purchase_return',
     qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)), ...lineBaseCost(l),
-    ref_type: PURCHASE_VOID, ref_id: invoice.id, note, created_at: env.now,
+    ref_type: PURCHASE_VOID, ref_id: invoice.id, ...(lineExpiry(invoice, l) ? { expiry_date: lineExpiry(invoice, l) } : {}), note, created_at: env.now,
   }));
   const paidBack = new Map();
   const back = payments.filter((p) => p.invoice_id === invoice.id && p.direction === 'out' && p.amount > 0).map((p) => {
@@ -254,7 +263,7 @@ export function buildTransfer({ lines, from = null, to = null, note = null }, en
     if (!Number.isSafeInteger(l.qty) || l.qty <= 0) throw new Error(`كمية «${l.name}» غير صحيحة`);
     if (Number.isSafeInteger(l.available) && l.qty > l.available) throw new Error(`«${l.name}»: الكمية أكبر من الموجود`);
     const fine = fineCost(l.unit_cost, l.cost_milli);
-    const base = { product_id: l.product_id, ...knownCostFields(fine), ref_type: 'transfer', ref_id: transferId, note: note || null, created_at: env.now };
+    const base = { product_id: l.product_id, ...knownCostFields(fine), ...(l.expiry_date ? { expiry_date: l.expiry_date } : {}), ref_type: 'transfer', ref_id: transferId, note: note || null, created_at: env.now };
     movements.push({ ...base, id: env.newId(), branch_id: from || null, type: 'transfer_out', qty: signedQty('transfer_out', l.qty) });
     movements.push({ ...base, id: env.newId(), branch_id: to || null, type: 'transfer_in', qty: signedQty('transfer_in', l.qty) });
   }
@@ -271,7 +280,7 @@ export function transferHistory(movements) {
     if (m.ref_type !== 'transfer' || !m.ref_id) continue;
     const t = by.get(m.ref_id) || { id: m.ref_id, at: m.created_at, from: null, to: null, items: [], note: m.note || null };
     if (m.type === 'transfer_out') t.from = m.branch_id || null;
-    if (m.type === 'transfer_in') { t.to = m.branch_id || null; t.items.push({ product_id: m.product_id, qty: m.qty }); }
+    if (m.type === 'transfer_in') { t.to = m.branch_id || null; const same = t.items.find((x) => x.product_id === m.product_id); if (same) same.qty += m.qty; else t.items.push({ product_id: m.product_id, qty: m.qty }); }
     by.set(m.ref_id, t);
   }
   return [...by.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -295,7 +304,7 @@ export function stockAlerts(products, { now = Date.now(), expiry = true } = {}) 
     const lvl = stockLevel(p.qty, thresholdOf(p));
     // صنف لم تدخل منه بضاعة ولم يُبَع قط (من الأصناف الجاهزة مثلًا) لم «ينفد»: لا ينبَّه عنه
     if (lvl === 'out') { if (p.tracked !== false) out.push(p); } else if (lvl === 'low') low.push(p);
-    if (expiry && p.expiry_date && p.qty > 0 && p.expiry_date <= soon) expiring.push(p);
+    if (expiry && p.expiry_date && (p.expiring_qty ?? p.qty) > 0 && p.expiry_date <= soon) expiring.push(p);
     if (p.qty > 0 && p.created_at < deadBefore && (!p.last_sale_at || p.last_sale_at < deadBefore)) dead.push(p);
   }
   expiring.sort((a, b) => (a.expiry_date < b.expiry_date ? -1 : 1));
@@ -363,7 +372,7 @@ export const SOON_DAYS = 7;      // ننبّه إن كان يخلص خلال أ�
 export function reorderPlan(products, sold, { now = Date.now(), windowDays = VELOCITY_DAYS, coverDays = COVER_DAYS, soonDays = SOON_DAYS } = {}) {
   const out = [];
   for (const p of products) {
-    if (p.deleted || p.parent_id) continue;
+    if (p.deleted || isModel(p)) continue;
     const s = sold.get(p.id) || 0;
     if (s <= 0) continue;
     const age = p.created_at ? (now - Date.parse(p.created_at)) / DAY : windowDays;
@@ -382,7 +391,7 @@ export function reorderPlan(products, sold, { now = Date.now(), windowDays = VEL
 export function deadStock(products, { now = Date.now(), days = DEAD_STOCK_DAYS } = {}) {
   const before = new Date(now - days * DAY).toISOString();
   return products
-    .filter((p) => !p.deleted && !p.parent_id && p.qty > 0 && p.created_at < before && (!p.last_sale_at || p.last_sale_at < before))
+    .filter((p) => !p.deleted && !isModel(p) && p.qty > 0 && p.created_at < before && (!p.last_sale_at || p.last_sale_at < before))
     .map((p) => ({ p, value: stockCost(p), days: Math.floor((now - Date.parse(p.last_sale_at || p.created_at)) / DAY) }))
     .sort((a, b) => b.value - a.value);
 }

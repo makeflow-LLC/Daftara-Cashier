@@ -56,5 +56,7 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(8).stores({ audit_log: 'id, created_at, action, entity_id' });
   // 9: أرقام الأجهزة (IMEI والأرقام التسلسلية)
   db.version(9).stores({ serial_entries: 'id, product_id, serial, serial2, invoice_id' });
+  // 10: تواريخ الصلاحية بالدفعات (حركات لها تاريخ)، والمقاسات والألوان (مقاسات كل موديل)
+  db.version(10).stores({ movements: 'id, product_id, created_at, [ref_type+ref_id], expiry_date', products: 'id, barcode, scale_code, category_id, name, updated_at, parent_id' });
   return db;
 }

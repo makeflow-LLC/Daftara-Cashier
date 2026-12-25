@@ -63,10 +63,11 @@ export function offerProblem(o) {
   return null;
 }
 
-function matches(o, line, categoryOf) {
+function matches(o, line, categoryOf, parentOf) {
   const t = o.target || {};
   if (t.kind === 'all') return true;
-  if (t.kind === 'product') return line.product_id === t.id;
+  // عرض على موديل يشمل كل مقاساته وألوانه (domain/variants.js)
+  if (t.kind === 'product') return !!line.product_id && (line.product_id === t.id || parentOf(line.product_id) === t.id);
   if (t.kind === 'category') return !!line.product_id && categoryOf(line.product_id) === t.id;
   return false;
 }
@@ -80,7 +81,7 @@ const free = (l) => !(l.discount > 0) && !l.wholesale && !String(l.key || '').en
  *   saved   مجموع ما وفّرته العروض
  *   applied معرّفات العروض المطبّقة
  */
-export function applyOffers(lines, offers, { today, categoryOf = () => null, currency = 'ILS' } = {}) {
+export function applyOffers(lines, offers, { today, categoryOf = () => null, parentOf = () => null, currency = 'ILS' } = {}) {
   const live = (offers || []).filter((o) => offerActive(o, today) && !offerProblem(o));
   const disc = lines.map(() => 0);
   const used = lines.map(() => null);
@@ -91,21 +92,28 @@ export function applyOffers(lines, offers, { today, categoryOf = () => null, cur
     if (!free(l)) return;
     const base = lineAmount(l.unit_price, l.qty);
     for (const o of live) {
-      if (o.type !== 'percent' || !matches(o, l, categoryOf)) continue;
+      if (o.type !== 'percent' || !matches(o, l, categoryOf, parentOf)) continue;
       const d = percentOf(base, o.percent);
       if (d > disc[i]) { disc[i] = d; used[i] = o; }
     }
   });
 
   // 2) العروض بالعدد (اشترِ واحصل، سعر للكمية): على مجموع قطع الصنف في السلة (بالوحدة الأساسية، قطع كاملة)
+  // عرض الموديل على مجموع مقاساته معًا (تيشيرت S وآخر L = قطعتان)، وقبل عرض المقاس وحده
   const groups = new Map();
+  const families = new Map();
+  const taken = new Set();
   lines.forEach((l, i) => {
     if (!free(l) || l.unit_id || !l.product_id || l.qty % QTY_SCALE !== 0) return;
     const g = groups.get(l.product_id) || [];
     g.push(i);
     groups.set(l.product_id, g);
+    const m = parentOf(l.product_id);
+    if (m) families.set(m, [...(families.get(m) || []), i]);
   });
-  for (const [pid, idx] of groups) {
+  for (const [pid, all] of [...families, ...groups]) {
+    const idx = all.filter((i) => !taken.has(i));
+    if (!idx.length) continue;
     const units = idx.reduce((a, i) => a + lines[i].qty / QTY_SCALE, 0);
     const price = Math.min(...idx.map((i) => lines[i].unit_price));
     let best = 0, bestOffer = null;
@@ -121,7 +129,7 @@ export function applyOffers(lines, offers, { today, categoryOf = () => null, cur
     // نوزّع الخصم على سطور الصنف بنسبة قيمتها (لا يزيد خصم سطر عن قيمته)
     const totals = idx.map((i) => lineAmount(lines[i].unit_price, lines[i].qty));
     const shares = allocate(Math.min(best, totals.reduce((a, x) => a + x, 0)), totals);
-    idx.forEach((i, k) => { disc[i] = shares[k]; used[i] = bestOffer; });
+    idx.forEach((i, k) => { disc[i] = shares[k]; used[i] = bestOffer; if (families.has(pid)) taken.add(i); });
   }
 
   const out = lines.map((l, i) => (disc[i] > 0

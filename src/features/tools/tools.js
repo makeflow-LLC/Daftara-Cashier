@@ -12,6 +12,7 @@ import { parseDecimal } from '../../domain/money.js';
 import { formatQty, QTY_SCALE } from '../../domain/units.js';
 import { isInternalBarcode } from '../../domain/product.js';
 import { uuid } from '../../core/ids.js';
+import { isModel, isVariant, variantLabel } from '../../domain/variants.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { exportBackup, checkBackup, restoreBackup } from '../../core/backup.js';
@@ -132,7 +133,10 @@ export async function customersTemplate() {
 
 // ============ تحديث الأسعار ============
 export async function renderPrices(el) {
-  const [all, cats] = await Promise.all([app.products.list(), app.products.categories()]);
+  // الموديل يتغير سعره مع مقاساته (يظهر في الكتالوج والمتجر) ولا يُعدّ صنفًا في المعاينة
+  const [every, cats] = await Promise.all([app.products.list({ models: true }), app.products.categories()]);
+  const models = new Set(every.filter(isModel).map((p) => p.id));
+  const all = every.filter((p) => !models.has(p.id));
   let cat = '';
   let mode = 'percent';
   let dir = 1;
@@ -147,20 +151,21 @@ export async function renderPrices(el) {
   function changes() {
     const v = mode === 'percent' ? parseDecimal(val.value || '', 2) : parseMoney(val.value || '', cur());
     if (!v || v <= 0) return [];
-    return bulkPrice(cat ? all.filter((p) => p.category_id === cat) : all, { mode, value: dir * v, roundTo });
+    return bulkPrice(cat ? every.filter((p) => p.category_id === cat) : every, { mode, value: dir * v, roundTo });
   }
   function paint() {
     fill(catChips, chip(!cat, `كل الأصناف (${all.length})`, () => { cat = ''; paint(); }), ...cats.map((c) => chip(cat === c.id, c.name, () => { cat = c.id; paint(); })));
     fill(modeChips, chip(dir === 1, 'رفع ⬆', () => { dir = 1; paint(); }), chip(dir === -1, 'تخفيض ⬇', () => { dir = -1; paint(); }),
       chip(mode === 'percent', 'نسبة %', () => { mode = 'percent'; paint(); }), chip(mode === 'amount', `مبلغ ${CURRENCIES[cur()].symbol}`, () => { mode = 'amount'; paint(); }));
     fill(roundChips, ...[[0, 'بلا تقريب'], [10, 'أقرب 0.10'], [50, 'أقرب 0.50'], [100, 'أقرب 1.00']].map(([r, l]) => chip(roundTo === r, l, () => { roundTo = r; paint(); })));
-    const ch = changes();
+    const full = changes();
+    const ch = full.filter((c) => !models.has(c.id));
     fill(preview, ch.length ? h('div', null,
       h('h2', { class: 'section-title' }, `المعاينة: ${ch.length} صنف يتغيّر سعره`),
       h('div', { class: 'list' }, ...ch.slice(0, 30).map((c) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.name)),
         h('span', { class: 'muted small' }, num(formatMoney(c.old, cur(), { symbol: false }))), icon('chevron', 16), h('strong', null, money(c.next))))),
       ch.length > 30 ? h('p', { class: 'muted small' }, `و ${ch.length - 30} صنف آخر…`) : null,
-      h('div', { class: 'sticky-save' }, button(`طبّق على ${ch.length} صنف`, { block: true, size: 'lg', icon: 'check', onclick: () => apply(ch) })))
+      h('div', { class: 'sticky-save' }, button(`طبّق على ${ch.length} صنف`, { block: true, size: 'lg', icon: 'check', onclick: () => apply(full, ch.length) })))
       : h('p', { class: 'muted' }, val.value.trim() ? 'لا صنف يتغيّر سعره بهذه القيمة.' : 'اكتب القيمة لترى الأسعار الجديدة قبل التطبيق.'));
   }
   async function write(list, pick) {
@@ -174,11 +179,11 @@ export async function renderPrices(el) {
       }
     });
   }
-  async function apply(ch) {
+  async function apply(ch, n) {
     await write(ch, (c) => c.next);
     feedback.ok();
     history.back();
-    toast(`تغيّر سعر ${ch.length} صنف`, { kind: 'ok', ms: 8000, undo: async () => { await write(ch, (c) => c.old); toast('أُعيدت الأسعار السابقة', { kind: 'ok' }); } });
+    toast(`تغيّر سعر ${n} صنف`, { kind: 'ok', ms: 8000, undo: async () => { await write(ch, (c) => c.old); toast('أُعيدت الأسعار السابقة', { kind: 'ok' }); } });
   }
   val.addEventListener('input', paint);
   el.append(header('تحديث الأسعار', { back: true }), h('div', { class: 'page product-form' },
@@ -188,6 +193,8 @@ export async function renderPrices(el) {
 }
 
 // ============ ملصقات الباركود ============
+/** على الملصق الضيق: المقاس واللون أولًا حتى لا يُقصّا مع آخر الاسم. */
+const labelName = (p) => (isVariant(p) ? `${variantLabel(p.variant)} — ${p.name.split(' — ').slice(0, -1).join(' — ') || p.name}` : p.name);
 function drawLabelPage(labels) {
   const W = 1240, H = 1754, COLS = 3, ROWS = 8, MX = 40, MY = 50;
   const cw = (W - MX * 2) / COLS, chh = (H - MY * 2) / ROWS;
@@ -256,7 +263,7 @@ export async function renderLabels(el) {
         toPrinter ? button(`اطبع ${total} ملصق`, { block: true, size: 'lg', icon: 'printer', onclick: () => send(chosen) }) : null,
         button(`ملف PDF — ${total} ملصق (${Math.ceil(total / 24)} صفحة)`, { block: true, size: toPrinter ? '' : 'lg', kind: toPrinter ? 'outline' : 'primary', icon: 'receipt', onclick: () => make(chosen) })) : null);
   }
-  const items = (chosen) => chosen.map((r) => ({ name: r.p.name, barcode: r.p.barcode, price: formatMoney(r.p.sell_price, r.p.currency || cur()), copies: r.copies }));
+  const items = (chosen) => chosen.map((r) => ({ name: labelName(r.p), barcode: r.p.barcode, price: formatMoney(r.p.sell_price, r.p.currency || cur()), copies: r.copies }));
   let sending = false;
   async function send(chosen) {
     if (sending) return;

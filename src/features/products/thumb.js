@@ -8,7 +8,8 @@ let observer = null;
 function load(el) {
   const id = el.dataset.pid;
   (async () => {
-    const img = await app.media.firstImage(id);
+    // مقاس بلا صورة: صورة موديله
+    const img = (await app.media.firstImage(id)) || (el.dataset.parent ? await app.media.firstImage(el.dataset.parent) : null);
     if (!img) return;
     let url = await app.media.url(img.id);
     if (!url && app.mediaSync && navigator.onLine !== false && (await app.mediaSync.fetch(img))) url = await app.media.url(img.id);
@@ -21,7 +22,7 @@ function load(el) {
 
 /** صورة الصنف، أو الحرف الأول من اسمه إن لم تكن له صورة. */
 export function productThumb(product, size = 48) {
-  const el = h('span', { class: 'thumb', style: { width: `${size}px`, height: `${size}px` }, dataset: { pid: product.id }, 'aria-hidden': 'true' },
+  const el = h('span', { class: 'thumb', style: { width: `${size}px`, height: `${size}px` }, dataset: { pid: product.id, ...(product.parent_id ? { parent: product.parent_id } : {}) }, 'aria-hidden': 'true' },
     (product.name || '؟').trim().charAt(0));
   if (!app.feature('images')) return el;
   if (!observer && 'IntersectionObserver' in window) {

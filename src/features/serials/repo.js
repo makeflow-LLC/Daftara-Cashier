@@ -4,6 +4,7 @@ import { foldUnit, foldUnits, unitKey, normalizeSerial, checkSerial, invoiceSeri
 import { netLineTotals } from '../../domain/cart.js';
 import { taxShare, taxOnTop } from '../../domain/tax.js';
 import { costValue, fineCost, lineBaseCost, signedQty, knownCostFields, knownFine } from '../../domain/stock.js';
+import { isModel } from '../../domain/variants.js';
 import { derivedUuid } from '../../core/ids.js';
 
 export function createSerialRepo({ db, store, clock }) {
@@ -85,7 +86,7 @@ export function createSerialRepo({ db, store, clock }) {
       for (const u of units) if (u.status === 'in') n.set(u.product_id, (n.get(u.product_id) || 0) + 1);
       const wh = new Map();
       for (const s of await db.wh_stock.toArray()) wh.set(s.product_id, (wh.get(s.product_id) || 0) + s.qty);
-      const list = products.filter((p) => !p.deleted && p.track_serial);
+      const list = products.filter((p) => !p.deleted && p.track_serial && !isModel(p));
       const stock = await db.stock.bulkGet(list.map((p) => p.id));
       return list.map((p, i) => ({ product: p, qty: (stock[i]?.qty || 0) + (wh.get(p.id) || 0), inStock: n.get(p.id) || 0 }));
     },

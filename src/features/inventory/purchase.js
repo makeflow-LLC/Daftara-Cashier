@@ -8,12 +8,15 @@ import { header, iconButton, money, emptyState, input, button, field } from '../
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { startInlineScanner } from '../../ui/scanner.js';
-import { purchaseLine, purchaseTotal, purchaseTax } from '../../domain/inventory.js';
+import { purchaseLine, purchaseKey, purchaseTotal, purchaseTax } from '../../domain/inventory.js';
 import { taxConfig, rateText } from '../../domain/tax.js';
-import { searchProducts, normalizeBarcode } from '../../domain/product.js';
+import { normalizeBarcode } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, QTY_SCALE, packQtyText, unit as unitOf } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
+import { isModel, foldFamilies, searchFamilies, familyText } from '../../domain/variants.js';
+import { cleanDay, dayText, daysTo } from '../../domain/lots.js';
+import { variantGrid } from '../products/variants.js';
 import { app } from '../../core/app.js';
 import { compressImage, pickImage } from '../../core/media.js';
 import { uuid } from '../../core/ids.js';
@@ -32,7 +35,8 @@ export async function renderPurchase(el, params) {
   const base = app.shop?.base_currency || 'ILS';
   const minor = CURRENCIES[base].minor;
   let draft = { lines: [], supplier: null };
-  let products = [];
+  let products = [];           // كل الأصناف ومعها الموديلات
+  const expiryOn = app.feature('expiry');
   let scanner = null;
   let photo = null;
   let alive = true;
@@ -73,6 +77,7 @@ export async function renderPurchase(el, params) {
     fill(listEl, draft.lines.length ? h('div', { class: 'list cart-list' }, ...draft.lines.map((l, i) => h('button', { class: 'row row-tap cart-line', type: 'button', onclick: () => editLine(i) },
       h('span', { class: 'cl-main' }, h('span', { class: 'row-title' }, l.name),
         h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ' × ', num(formatMoney(l.unit_cost, base))),
+        l.expiry ? h('span', { class: 'cl-note' }, icon('calendar', 13), 'ينتهي ', num(dayText(l.expiry))) : null,
         isTracked(l) || (l.serials && l.serials.length) ? h('span', { class: 'cl-note' }, icon('phone', 13), `الأرقام ${(l.serials || []).length} من ${formatQty(l.qty)}`) : null),
       h('span', { class: 'cl-total' }, money(lineAmount(l.unit_cost, l.qty), base)))))
       : emptyState('truck', 'امسح البضاعة التي وصلت', 'لكل صنف: الكمية وتكلفة الشراء. المخزون يزيد تلقائيًا.'));
@@ -100,6 +105,8 @@ export async function renderPurchase(el, params) {
     const l = draft.lines[i];
     const q = input({ value: isNew ? '' : formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '1' });
     const c = input({ value: l.unit_cost ? formatDecimal(l.unit_cost, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0.00' });
+    const d = expiryOn ? input({ type: 'date', dir: 'ltr', value: l.expiry || '' }) : null;
+    let again = null; // «وصل منه بتاريخ آخر»: سطر ثانٍ للصنف نفسه
     if (scanner) scanner.pause();
     openSheet((close) => h('form', {
       onsubmit: (e) => {
@@ -107,9 +114,28 @@ export async function renderPurchase(el, params) {
         const qty = parseQty(q.value || '1');
         const cost = parseMoney(c.value || '0', base);
         if (!qty || qty <= 0 || cost === null || cost < 0) { feedback.error(); toast('تحقق من الكمية والتكلفة', { kind: 'error' }); return; }
-        draft.lines = draft.lines.map((x, j) => (j === i ? { ...x, qty, unit_cost: cost } : x));
+        const day = d ? cleanDay(d.value) : l.expiry || null;
+        if (d && d.value && !day) { feedback.error(); toast('تاريخ الانتهاء غير صحيح', { kind: 'error' }); return; }
+        if (again && !day) { again = null; feedback.error(); toast('اكتب تاريخ هذه الكمية أولًا', { kind: 'error' }); d.focus(); return; }
+        const next = { ...l, qty, unit_cost: cost, expiry: day };
+        next.key = purchaseKey(next);
+        // التاريخ نفسه مكتوب في سطر آخر للصنف: يُجمعان
+        const twin = draft.lines.findIndex((x, j) => j !== i && x.key === next.key);
+        if (twin >= 0) {
+          draft.lines = draft.lines.map((x, j) => (j === twin ? { ...x, qty: x.qty + qty, unit_cost: cost, serials: [...(x.serials || []), ...(l.serials || [])] } : x)).filter((_, j) => j !== i);
+        } else draft.lines = draft.lines.map((x, j) => (j === i ? next : x));
         close(); changed();
-        const now = draft.lines[i];
+        if (day && daysTo(day, localDay()) < 0) toast(`انتبه: ${dayText(day)} تاريخ مضى`, { kind: 'error', ms: 5000 });
+        if (again) {
+          const { serials, ...rest } = next;
+          const fresh = { ...rest, qty: QTY_SCALE, expiry: null };
+          fresh.key = purchaseKey(fresh);
+          let at = draft.lines.findIndex((x) => x.key === fresh.key);
+          if (at < 0) { draft.lines = [...draft.lines, fresh]; at = draft.lines.length - 1; changed(); }
+          editLine(at, true);
+          return;
+        }
+        const now = draft.lines.find((x) => x.key === next.key);
         const have = (now.serials || []).length * QTY_SCALE;
         if (have > qty) toast('الأرقام أكثر من الكمية — احذف رقم ما لم يصل', { kind: 'info', ms: 4500 });
         if (isTracked(now) && (isNew || have > qty || (qty !== l.qty && have < qty))) scanSerials(now.key);
@@ -117,19 +143,42 @@ export async function renderPurchase(el, params) {
     },
       h('div', { class: 'grid-2' }, field(l.unit_id ? `كم ${l.unit}؟` : 'الكمية', q), field(l.unit_id ? `تكلفة ${l.unit.startsWith('ال') ? l.unit : `ال${l.unit}`}` : 'تكلفة الواحدة', c)),
       l.unit_id ? h('p', { class: 'muted small' }, `${l.unit} = ${formatQty(l.factor)} ${unitOf('piece').short} — المخزون يزيد بالقطع تلقائيًا`) : null,
+      d ? field('تاريخ الانتهاء (اختياري)', d, 'كما هو مطبوع على العلبة') : null,
       button('تم', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+      d ? button('وصل منه بتاريخ آخر أيضًا', { type: 'submit', kind: 'outline', block: true, icon: 'plus', onclick: () => { again = true; } }) : null,
       isTracked(l) && !isNew ? button(`أرقام الأجهزة (${(l.serials || []).length})`, { kind: 'outline', block: true, icon: 'phone', onclick: () => { close(); scanSerials(l.key); } }) : null,
       button('أزل من الفاتورة', { kind: 'text', onclick: () => { draft.lines = draft.lines.filter((_, j) => j !== i); close(); changed(); } }),
     ), { title: l.name, onClose: () => { if (scanner) scanner.resume(); } });
     setTimeout(() => q.focus(), 150);
   }
 
+  // موديل: كميات كل مقاساته وألوانه في شبكة واحدة بتكلفة واحدة
+  async function addModel(model) {
+    if (scanner) scanner.pause();
+    const r = await variantGrid(model, { cost: withTax(model.cost_price || 0), currency: base });
+    if (scanner) scanner.resume();
+    if (!r) return;
+    for (const { p, qty } of r.rows) {
+      const line = purchaseLine(p, { qty, unitCost: r.cost });
+      const i = draft.lines.findIndex((l) => l.key === line.key);
+      draft.lines = i >= 0 ? draft.lines.map((l, j) => (j === i ? { ...l, qty: l.qty + qty, unit_cost: r.cost } : l)) : [...draft.lines, line];
+    }
+    feedback.ok(); changed();
+  }
+
+  const withTax = (cost) => {
+    const tx = taxConfig(app.shop?.settings);
+    return tx && (localStorage.getItem('cashier-purchase-tax') || 'inclusive') === 'inclusive' ? Math.round((cost * (10000 + tx.rate)) / 10000) : cost;
+  };
+
   function addProduct(product, pack = null) {
+    if (isModel(product)) { addModel(product); return; }
     const line = purchaseLine(product, { pack });
     // تكلفة الصنف محفوظة قبل الضريبة؛ وفاتورة التاجر «شاملة الضريبة» تُكتب أسعارها بها: نقترح السعر الشامل حتى لا تُخصم الضريبة مرتين
-    const tx = taxConfig(app.shop?.settings);
-    if (tx && (localStorage.getItem('cashier-purchase-tax') || 'inclusive') === 'inclusive') line.unit_cost = Math.round((line.unit_cost * (10000 + tx.rate)) / 10000);
-    const i = draft.lines.findIndex((l) => l.key === line.key);
+    line.unit_cost = withTax(line.unit_cost);
+    // الصنف في الفاتورة (ولو بتاريخ): نفتح سطره
+    let i = draft.lines.findIndex((l) => l.key === line.key);
+    if (i < 0) i = draft.lines.findIndex((l) => l.product_id === line.product_id && (l.unit_id || null) === (line.unit_id || null));
     if (i >= 0) { editLine(i); return; }
     draft.lines = [...draft.lines, line];
     changed();
@@ -142,7 +191,7 @@ export async function renderPurchase(el, params) {
     if (hit) return addProduct(hit.product, hit.pack);
     // باركود غير مسجّل: غالبًا كرتونة لصنف مسجّل بالحبة (أو العكس) — نسأل قبل إنشاء صنف مكرر
     if (products.length) {
-      unknownBarcode(code, { context: 'purchase', onNew: () => newProduct(code), onDone: async () => { products = await app.products.list(); onCode(code); }, onSerial: serialsOn ? (p) => addSerial(p, code) : null });
+      unknownBarcode(code, { context: 'purchase', onNew: () => newProduct(code), onDone: async () => { products = await app.products.list({ models: true }); onCode(code); }, onSerial: serialsOn ? (p) => addSerial(p, code) : null });
       return;
     }
     newProduct(code);
@@ -150,7 +199,7 @@ export async function renderPurchase(el, params) {
 
   /** مُسح رقم جهاز قبل صنفه: يدخل سطر صنفه (أو يزيده واحدًا) ومعه رقمه. */
   async function addSerial(product, code) {
-    products = await app.products.list();
+    products = await app.products.list({ models: true });
     const n = normalizeSerial(code);
     if ((await app.serials.find(n)).some((u) => u.status === 'in')) { feedback.error(); toast(`الرقم ${n} مسجّل لجهاز في المحل`, { kind: 'error', ms: 4500 }); return; }
     if (draft.lines.some((l) => (l.serials || []).some((u) => u.n === n || u.n2 === n))) { feedback.error(); toast('هذا الرقم في الفاتورة', { kind: 'error' }); return; }
@@ -175,7 +224,7 @@ export async function renderPurchase(el, params) {
         if (!name.value.trim() || price === null) { feedback.error(); toast('اكتب الاسم وسعر البيع', { kind: 'error' }); return; }
         try {
           const { product } = await app.products.save({ name: name.value, barcode: code, sell_price: price, cost_price: 0 });
-          products = await app.products.list();
+          products = await app.products.list({ models: true });
           added = true; close(); addProduct(product);
         } catch (err) { feedback.error(); toast(err.errors ? Object.values(err.errors)[0] : 'تعذّر الحفظ', { kind: 'error' }); }
       },
@@ -188,7 +237,7 @@ export async function renderPurchase(el, params) {
   function paintResults() {
     const q = search.value.trim();
     if (!q) { results.hidden = true; return; }
-    const hits = searchProducts(products, q, 8);
+    const hits = searchFamilies(foldFamilies(products), q, 8);
     results.hidden = false;
     const pick = (p, pack = null) => { search.value = ''; results.hidden = true; addProduct(p, pack); };
     // صنف بكرتونة: البضاعة تصل كراتين — «كرتونة» أولًا، و«قطعة» إن اشترى قطعًا
@@ -198,7 +247,7 @@ export async function renderPurchase(el, params) {
         h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, 'شراء بـ'), unitOf(p.unit).name),
         h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, 'شراء بـ'), p.pack.name))
       : h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(p) },
-        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), h('span', { class: 'muted small' }, 'مخزون ', num(formatQty(p.qty))))))
+        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name), p.kids ? h('span', { class: 'row-sub' }, familyText(p)) : null), h('span', { class: 'muted small' }, 'مخزون ', num(formatQty(p.qty))))))
       : h('div', { class: 'row muted' }, 'لا نتائج — امسح الباركود لإضافته كصنف جديد'));
   }
   search.addEventListener('input', paintResults);
@@ -235,7 +284,7 @@ export async function renderPurchase(el, params) {
         draft.lines = i >= 0 ? draft.lines.map((x, j) => (j === i ? l : x)) : [...draft.lines, l];
       }
       if (supplier) draft.supplier = supplier;
-      products = await app.products.list();
+      products = await app.products.list({ models: true });
       if (files && files[0]) { try { photo = await compressImage(files[0]); } catch { /* تبقى بلا صورة */ } }
       changed();
       again();
@@ -313,7 +362,7 @@ export async function renderPurchase(el, params) {
   const saved = await app.inventory.loadDraft();
   if (saved && saved.lines.length) draft = { lines: saved.lines, supplier: saved.supplier || null };
   if (params.supplier) { const s = await app.inventory.supplier(params.supplier); if (s) draft.supplier = { id: s.id, name: s.name }; }
-  products = await app.products.list();
+  products = await app.products.list({ models: true });
   paint();
   const ready = takeWaiting(); // فاتورة قُرئت في محادثة المساعد
   if (ready || params.photo) readFromPhoto(ready); else if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();

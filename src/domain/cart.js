@@ -7,6 +7,7 @@ import { formatInvoiceNumber } from './numbering.js';
 import { taxOn, returnTax } from './tax.js';
 import { wholesaleOf } from './wholesale.js';
 import { serialsOf, serialLinesProblem, lineSerials } from './serials.js';
+import { expiryNotes } from './lots.js';
 
 // ---------- السطور ----------
 /**
@@ -186,7 +187,8 @@ export function buildNotes(memo, lines, at = null) {
   lines.forEach((l, i) => { const n = cleanLineNote(l.note); if (n) by[i] = n; });
   const has = Object.keys(by).length > 0;
   const serials = serialsOf(lines, at);
-  return m || has || serials ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}), ...(serials ? { serials } : {}) } : null;
+  const expiry = expiryNotes(lines); // فاتورة شراء: تاريخ انتهاء ما وصل
+  return m || has || serials || expiry ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}), ...(serials ? { serials } : {}), ...(expiry ? { expiry } : {}) } : null;
 }
 export const invoiceMemo = (invoice) => cleanMemo(invoice?.notes?.memo);
 /** ملاحظة سطر محفوظ من فاتورته، أو null. */

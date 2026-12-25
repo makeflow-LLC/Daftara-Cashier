@@ -7,7 +7,8 @@ import { isWide } from '../../ui/wide.js';
 import { listenKeyScanner } from '../../ui/keyscan.js';
 import { toast } from '../../ui/overlay.js';
 import { scanOnce } from '../../ui/scanner.js';
-import { searchProducts, filterProducts, PRODUCT_FILTERS } from '../../domain/product.js';
+import { filterProducts, PRODUCT_FILTERS } from '../../domain/product.js';
+import { searchFamilies, familyText } from '../../domain/variants.js';
 import { formatQty, unit, splitByPack } from '../../domain/units.js';
 import { stockLevel } from '../../domain/stock.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../../domain/features.js';
@@ -23,7 +24,8 @@ import { onLongPress } from '../../ui/longpress.js';
 const PAGE = 50;
 
 export function renderProducts(el) {
-  let all = [];
+  let all = [];                 // ما يُباع: كل مقاس صنف
+  let families = [];            // كما يُعرض: الموديل سطر واحد بمجموع مقاساته
   let cats = [];
   let query = '';
   let cat = '';
@@ -34,7 +36,10 @@ export function renderProducts(el) {
   const search = h('input', { class: 'input', type: 'search', placeholder: 'ابحث بالاسم أو الباركود', autocomplete: 'off', oninput: (e) => { query = e.target.value; apply(); } });
   const chips = h('div', { class: 'chips chips-scroll' });
   const filters = h('div', { class: 'chips chips-scroll prod-filter' });
-  const levelOf = (p) => stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
+  const level1 = (p) => stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
+  // الموديل: نفد إن نفد كله، ومنخفض إن نفد أو قلّ أحد مقاساته
+  const levelOf = (p) => (!p.kids ? level1(p) : p.qty <= 0 ? 'out' : p.kids.some(level1) ? 'low' : null);
+  const priceOf = (p) => (p.kids && p.sell_min !== p.sell_max ? ['من ', money(p.sell_min, p.currency)] : money(p.kids ? p.sell_max : p.sell_price, p.currency));
   const count = h('div', { class: 'list-count muted small' });
   const list = h('div', { class: 'list soft-list' });
   // لون واحد لكل تصنيف: العين تميّز المجموعة قبل قراءة الاسم
@@ -69,7 +74,8 @@ export function renderProducts(el) {
   );
 
   async function load() {
-    [all, cats] = await Promise.all([app.products.list(), app.products.categories()]);
+    [families, cats] = await Promise.all([app.products.list({ families: true }), app.products.categories()]);
+    all = families.flatMap((p) => p.kids || [p]);
     paintTools();
     paintChips();
     apply();
@@ -93,10 +99,11 @@ export function renderProducts(el) {
   function apply() {
     const fp = filterProducts(all, { category: cat, filter: flt, levelOf });
     paintFilters(fp.counts);
-    filtered = searchProducts(fp.rows, query);
+    // التصفية (نفد، بلا باركود…) تعرض المقاس نفسه، وبلا تصفية يظهر موديله
+    filtered = searchFamilies(flt ? fp.rows : families.filter((p) => !cat || p.category_id === cat), query);
     shown = 0;
     fill(list);
-    if (!all.length) {
+    if (!families.length) {
       fill(body, emptyState('box', 'لا أصناف بعد', 'اختر نوع بضاعتك فتدخل أصنافها جاهزة بأسمائها. أصنافك في ملف Excel؟ ارفعه فتدخل كلها مرة واحدة. أو «أضف بالمسح»: امسح الباركود، اكتب الاسم والسعر، وانتقل للتالي.',
         h('div', { class: 'empty-actions' },
           app.can('products') ? button('أصناف جاهزة', { icon: 'sparkles', onclick: () => navigate('/products/starter') }) : null,
@@ -120,16 +127,16 @@ export function renderProducts(el) {
   // الحاسوب: جدول بأعمدة يُرتَّب بالضغط على رأس العمود
   function table() {
     const catName = new Map(cats.map((c) => [c.id, c.name]));
-    const low = (p) => stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
+    const low = levelOf;
     const seeCost = app.can('see_profit');
     return dataTable({
       rows: filtered,
       onRow: (p) => navigate(`/products/edit?id=${p.id}`),
       columns: [
-        { key: 'name', label: 'الصنف', grow: true, by: (p) => p.name, cell: (p) => h('span', { class: 'dt-name' }, productThumb(p, 36), h('span', null, p.name)) },
+        { key: 'name', label: 'الصنف', grow: true, by: (p) => p.name, cell: (p) => h('span', { class: 'dt-name' }, productThumb(p, 36), h('span', null, p.name, p.kids ? h('small', { class: 'muted' }, ` · ${familyText(p)}`) : null)) },
         { key: 'barcode', label: 'الباركود', by: (p) => p.barcode || '', cell: (p) => (p.barcode ? num(p.barcode) : h('span', { class: 'muted' }, '—')) },
         { key: 'cat', label: 'التصنيف', by: (p) => catName.get(p.category_id) || '', cell: (p) => catName.get(p.category_id) || h('span', { class: 'muted' }, '—') },
-        { key: 'sell', label: 'سعر البيع', num: true, by: (p) => p.sell_price, cell: (p) => money(p.sell_price, p.currency) },
+        { key: 'sell', label: 'سعر البيع', num: true, by: (p) => p.sell_min ?? p.sell_price, cell: priceOf },
         seeCost ? { key: 'cost', label: 'التكلفة', num: true, by: (p) => p.cost_price, cell: (p) => (p.cost_price ? money(p.cost_price, p.currency) : h('span', { class: 'muted' }, '—')) } : null,
         { key: 'qty', label: 'الموجود', num: true, by: (p) => p.qty, cell: (p) => h('span', { class: `stock-badge ${low(p) ? `stock-${low(p)}` : ''}` }, h('span', { class: 'num' }, formatQty(p.qty)), h('small', null, unit(p.unit).short)) },
       ].filter(Boolean),
@@ -145,7 +152,7 @@ export function renderProducts(el) {
 
   function rowFor(p) {
     const u = unit(p.unit);
-    const lvl = stockLevel(p.qty, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
+    const lvl = levelOf(p);
     // ضغطة تفتح بطاقة الصنف، وضغط مطوّل يفتح قائمته: تعديل، تغيير السعر، حذف
     return onLongPress(h('button', { class: `row row-tap product-row q-${toneOf(p)}`, type: 'button', onclick: () => navigate(`/products/edit?id=${p.id}`) },
       productThumb(p, 48),
@@ -154,7 +161,7 @@ export function renderProducts(el) {
         // صنف بكرتونة: السعران معًا، والمخزون كراتين وقطع (لا «22 قطعة» وحدها ولا «0.9 كرتونة»)
         p.pack && Number.isSafeInteger(p.pack.sell_price)
           ? h('span', { class: 'row-sub' }, `${p.pack.name} `, money(p.pack.sell_price, p.currency), ` · ${u.name} `, money(p.sell_price, p.currency))
-          : h('span', { class: 'row-sub' }, money(p.sell_price, p.currency), u.id !== 'piece' ? ` / ${u.short}` : ''),
+          : h('span', { class: 'row-sub' }, priceOf(p), p.kids ? ` · ${familyText(p)}` : '', u.id !== 'piece' ? ` / ${u.short}` : ''),
       ),
       p.pack && p.qty >= p.pack.factor
         ? h('span', { class: `stock-badge stock-pack ${lvl ? `stock-${lvl}` : ''}` },

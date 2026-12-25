@@ -95,13 +95,14 @@ export function extraTools(env) {
         app.inventory.soldSince(new Date(now.getTime() - 30 * 86400000).toISOString()),
         can('purchases') ? app.db.movements.where('product_id').equals(p.id).toArray() : [],
       ]);
+      const dated = (await app.inventory.productLots(p.id)).filter((l) => l.date);
       const lastBuy = moves.filter((m) => m.type === 'purchase').sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
       link(`/products/edit?id=${p.id}`, `بطاقة ${p.name}`);
       return {
         currency: code, ...productView(p),
         ...(p.wholesale_price != null ? { wholesale_price: money(p.wholesale_price) } : {}),
         ...(p.category_id ? { category: cats.find((c) => c.id === p.category_id)?.name || null } : {}),
-        ...(p.expiry_date ? { expiry_date: p.expiry_date } : {}),
+        ...(dated.length ? { expiry_date: dated.reduce((a, l) => (l.date < a ? l.date : a), dated[0].date), batches: dated.map((l) => ({ expires: l.date, qty: qty(l.qty), ...(l.branch_id ? { in_warehouse: true } : {}) })) } : {}),
         ...(p.low_stock != null ? { low_stock_alert_at: qty(p.low_stock) } : {}),
         sold_last_30_days: qty(sold.get(p.id) || 0),
         ...(p.last_sale_at ? { last_sale: String(p.last_sale_at).slice(0, 10) } : {}),

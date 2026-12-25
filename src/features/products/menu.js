@@ -8,6 +8,7 @@ import { feedback } from '../../ui/feedback.js';
 import { formatMoney, parseMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { formatQty, unit } from '../../domain/units.js';
+import { isModel, familyText } from '../../domain/variants.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 
@@ -24,22 +25,23 @@ export async function productMenu(productId, { extra = [], onChanged = () => {} 
   if ((!p || p.deleted) && !extra.length) { toast('الصنف لم يعد موجودًا', { kind: 'error' }); return; }
   const can = !!p && !p.deleted && app.can('products');
   const cur = p ? p.currency || app.shop?.base_currency || 'ILS' : 'ILS';
-  const s = p ? await app.db.stock.get(p.id) : null;
+  const model = isModel(p);
+  const s = !p ? null : model ? { qty: (await app.products.variants(p.id)).reduce((a, k) => a + k.qty, 0) } : await app.db.stock.get(p.id);
   const sheet = openSheet((close) => {
     const run = (fn) => () => { close(); fn(); };
     return h('div', { class: 'list pm-list' },
       ...extra.map((x) => action(x.icon, x.title, x.sub, run(x.run), x.danger ? 'pm-danger' : '')),
       can ? action('edit', 'عدّل الصنف', 'الاسم، الباركود، التصنيف، الكمية، الصورة…', run(() => navigate(`/products/edit?id=${p.id}`))) : null,
-      can ? action('tag', 'غيّر السعر', ['السعر الآن ', num(formatMoney(p.sell_price, cur))], run(() => priceSheet(p, cur, onChanged))) : null,
+      can ? action('tag', 'غيّر السعر', model ? 'لكل مقاساته، إلا ما كتبت له سعرًا خاصًا' : ['السعر الآن ', num(formatMoney(p.sell_price, cur))], run(() => priceSheet(p, cur, onChanged))) : null,
       can && app.feature('quickItems') ? (p.is_quick
         ? action('x', 'أزل زرّه من شاشة البيع', 'الصنف يبقى في أصنافك، ويُباع بالبحث أو الباركود', run(() => setQuick(p, false, onChanged)))
         : action('plus', 'اجعله زرًّا في شاشة البيع', 'يُباع بضغطة بلا بحث ولا باركود', run(() => setQuick(p, true, onChanged)))) : null,
-      can ? action('trash', 'احذف الصنف', 'يختفي من القائمة والبيع. فواتيره السابقة تبقى كما هي', run(() => removeProduct(p, onChanged)), 'pm-danger') : null,
+      can ? action('trash', 'احذف الصنف', model ? 'مع كل مقاساته وألوانه. فواتيره السابقة تبقى كما هي' : 'يختفي من القائمة والبيع. فواتيره السابقة تبقى كما هي', run(() => removeProduct(p, onChanged)), 'pm-danger') : null,
       p && !can && !p.deleted ? h('div', { class: 'row muted' }, 'تعديل الأصناف وحذفها لمن له صلاحية «الأصناف».') : null);
   }, { title: p && !p.deleted ? p.name : 'السطر' });
   if (p && !p.deleted) {
     const u = unit(p.unit);
-    sheet.el.querySelector('.sheet-head')?.after(h('p', { class: 'muted pm-info' }, num(formatMoney(p.sell_price, cur)), u.id !== 'piece' ? ` / ${u.short}` : '', ' · الموجود ', num(formatQty(s ? s.qty : 0)), ` ${u.short}`));
+    sheet.el.querySelector('.sheet-head')?.after(h('p', { class: 'muted pm-info' }, num(formatMoney(p.sell_price, cur)), u.id !== 'piece' ? ` / ${u.short}` : '', ' · الموجود ', num(formatQty(s ? s.qty : 0)), ` ${u.short}`, model ? ` · ${familyText(p)}` : ''));
   }
 }
 

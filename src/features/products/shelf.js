@@ -23,7 +23,7 @@ export async function renderShelf(el) {
   const pictures = app.feature('images');
   const body = h('div', { class: 'page' });
   el.append(header('صوّر الرف', { back: true }), body);
-  const [products, cats] = await Promise.all([app.products.list(), app.products.categories()]);
+  const [products, cats] = await Promise.all([app.products.list({ models: true }), app.products.categories()]);
   const have = new Set(products.map((p) => nameKey(p.name)));
   let drafts = [], busy = false, gone = false;
   const urls = [];

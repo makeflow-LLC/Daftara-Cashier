@@ -8,7 +8,7 @@ import { app } from '../../core/app.js';
 export function renderCategories(el) {
   const list = h('div');
   async function paint() {
-    const [cats, products] = await Promise.all([app.products.categories(), app.products.list()]);
+    const [cats, products] = await Promise.all([app.products.categories(), app.products.list({ families: true })]);
     const count = new Map();
     for (const p of products) if (p.category_id) count.set(p.category_id, (count.get(p.category_id) || 0) + 1);
     fill(list, cats.length
