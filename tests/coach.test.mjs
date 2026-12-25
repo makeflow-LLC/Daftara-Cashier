@@ -86,6 +86,8 @@ test('coach: spent questions silence it, unless the plan is unlimited', () => {
   assert.equal(quotaSpent({ left: 0, ai: false }), true);
   assert.equal(quotaSpent({ left: 0, ai: false }, true), false, 'اشترك بعد أن انتهت المجانية');
   assert.equal(quotaSpent({ left: 0, ai: true }, true), true, 'سقف الاستعمال العادل');
+  assert.equal(quotaSpent({ left: 0, ai: false, limit: 10 }, false, 30), false, 'أُعطي باقة بعد أن انتهت المجانية');
+  assert.equal(quotaSpent({ left: 0, ai: false, limit: 30 }, false, 30), true, 'انتهت الباقة نفسها');
 });
 
 test('context: the page the user asks from, and whose page it is', () => {

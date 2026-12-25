@@ -45,7 +45,7 @@ async function saveQuota(j) {
 }
 
 /** انتهت أسئلة المساعد لهذا اليوم؟ (كما قال الوسيط آخر مرة) */
-export async function spentToday() { return quotaSpent(await quota(), !!app.license?.aiOnUntil); }
+export async function spentToday() { return quotaSpent(await quota(), !!app.license?.aiOnUntil, app.license?.aiDaily || 0); }
 
 /** هل يعرض المساعد اقتراحاته الآن؟ لا، إن انتهت أسئلة اليوم، أو أوقفه المستخدم، أو لا إنترنت. */
 export async function canSuggest() { return !(await spentToday()) && aiAvailable(); }
@@ -105,7 +105,7 @@ export async function readImages(images, want = 'auto', more = {}) {
 }
 
 const ERRORS = {
-  'daily limit': 'انتهت أسئلة المساعد الذكي المجانية لليوم — الأسئلة المعتادة تُجاب من الجهاز حتى الغد.',
+  'daily limit': 'انتهت أسئلة المساعد الذكي لليوم — الأسئلة المعتادة تُجاب من الجهاز حتى الغد.',
   'too long': 'الطلب أطول مما أستطيع الآن — قسّمه لطلبات أقصر.',
   busy: 'المساعد مشغول الآن — حاول بعد قليل.',
   network: 'تعذّر الاتصال بالمساعد — تأكد من الإنترنت.',
