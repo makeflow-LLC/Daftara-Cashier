@@ -172,7 +172,7 @@ export const app = {
     app.media = createMedia(deps);
     app.loyalty = createLoyaltyRepo({ ...deps, getRules: () => loyaltyRules(app.shop?.settings, app.feature('loyalty')) });
     app.transfers = createTransferRepo({ ...deps, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
-    app.serials = createSerialRepo({ ...deps, clock });
+    app.serials = createSerialRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {} });
     app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty, transfers: app.transfers, serials: app.serials });
     app.customers = createCustomerRepo({ ...deps, transfers: app.transfers });
     app.custPrices = createCustomerPrices(deps);

@@ -7,8 +7,9 @@ import { input, button, money } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { searchProducts, normalizeArabic } from '../../domain/product.js';
-import { formatMoney, CURRENCIES } from '../../domain/currency.js';
+import { formatMoney, parseMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
+import { costInput } from './cost.js';
 import { readManualRow, manualTotal, suggestManual, cleanManualName } from '../../domain/manual.js';
 
 let draft = null; // سطور لم تُضف بعد (أُغلقت الورقة قبل «أضف»): تعود عند فتحها
@@ -16,9 +17,10 @@ let draft = null; // سطور لم تُضف بعد (أُغلقت الورقة ق
 /**
  * products: أصناف المحل. memory: [{ name, price }] ما كُتب من قبل. priceOf(product): سعره بعملة المحل أو null.
  * canPrice: يكتب أسعارًا من عنده (صلاحية الخصم وتغيير السعر) — بدونها يختار من أصنافه فقط وبسعرها.
- * onAdd(items): [{ name, qty, price, product|null }] — يرمي خطأ إن تعذّر، فتبقى الورقة مفتوحة.
+ * canCost: يرى التكلفة، فيكتبها للصنف غير المسجّل (بدونها يُحسب ثمنه بلا ربح). costOf(name, price): تكلفته المعروفة أو null.
+ * onAdd(items): [{ name, qty, price, product|null, cost (null = غير معروفة) }] — يرمي خطأ إن تعذّر، فتبقى الورقة مفتوحة.
  */
-export function openManual({ base = 'ILS', products = [], memory = [], priceOf, canPrice = true, prefill = '', onAdd, onClose = null }) {
+export function openManual({ base = 'ILS', products = [], memory = [], priceOf, canPrice = true, canCost = false, costOf = () => null, prefill = '', onAdd, onClose = null }) {
   const minor = CURRENCIES[base].minor;
   const priceText = (v) => formatDecimal(v, minor, { trim: true, group: false });
   const rows = [];
@@ -36,6 +38,8 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
       r.n.textContent = String(i + 1);
       fill(r.sum, x.empty || x.error ? h('span', { class: 'muted' }, '—') : money(x.total, base));
       r.del.hidden = rows.length === 1 && x.empty;
+      r.cost.el.hidden = !canCost || !canPrice || !!r.product || x.empty;
+      r.cost.sync();
     });
     const t = manualTotal(rows.map(read));
     fill(totalEl, h('span', null, t.count ? `${t.count} ${t.count === 1 ? 'سطر' : 'سطور'}` : 'المجموع'), money(t.total, base));
@@ -96,6 +100,7 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
     r.qty = input({ class: 'input mi-qty', dir: 'ltr', inputmode: 'decimal', value: '1', enterkeyhint: 'next', 'aria-label': 'الكمية' });
     r.price = input({ class: 'input mi-price', dir: 'ltr', inputmode: 'decimal', placeholder: '0', enterkeyhint: 'next', 'aria-label': 'سعر الواحدة' });
     r.price.readOnly = !canPrice;
+    r.cost = costInput({ base, canCost: true, name: () => cleanManualName(r.name.value), price: () => parseMoney(r.price.value || '', base), costOf, compact: true });
     r.sum = h('span', { class: 'mi-sum' });
     r.sug = h('div', { class: 'mi-sug', hidden: true });
     r.del = h('button', { class: 'icon-btn sm mi-del', type: 'button', 'aria-label': 'احذف السطر', onclick: () => removeRow(r) }, icon('trash', 18));
@@ -107,7 +112,8 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
         h('span', { class: 'mi-x' }, '×'),
         h('label', { class: 'mi-f' }, h('span', null, 'السعر'), r.price),
         h('span', { class: 'mi-x' }, '='),
-        r.sum));
+        r.sum),
+      r.cost.el);
     r.name.addEventListener('input', () => {
       if (r.product && normalizeArabic(r.name.value) !== normalizeArabic(r.product.name)) detach(r);
       paintSug(r); paintTotals();
@@ -126,9 +132,12 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
     });
     onEnter(r.name, () => { autoAttach(r); r.sug.hidden = true; paintTotals(); r.qty.focus(); });
     onEnter(r.qty, () => { if (r.price.readOnly) nextRow(r); else { r.price.focus(); r.price.select(); } });
-    onEnter(r.price, () => nextRow(r));
+    // التكلفة تُسأل إن لم تُعرف بعد؛ Enter فيها فارغة يكمل بلا تكلفة
+    onEnter(r.price, () => { if (!r.cost.el.hidden && !r.cost.input.value.trim()) r.cost.input.focus(); else nextRow(r); });
+    onEnter(r.cost.input, () => nextRow(r));
     if (values) {
       r.name.value = values.name || ''; r.qty.value = values.qty || '1'; r.price.value = values.price || '';
+      if (values.cost) r.cost.set(values.cost);
       const p = values.productId ? products.find((x) => x.id === values.productId) : null;
       if (p) { const typed = r.price.value; if (attach(r, p) && typed && canPrice) r.price.value = typed; }
     }
@@ -164,7 +173,9 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
       if (x.empty) continue;
       if (!r.product && !canPrice) { feedback.error(); toast(`«${cleanManualName(r.name.value)}» ليس من أصنافك — اختره من الاقتراحات تحت الاسم`, { kind: 'error', ms: 4500 }); r.name.focus(); return; }
       if (x.error) { feedback.error(); toast(x.error, { kind: 'error' }); (x.field === 'qty' ? r.qty : r.price).focus(); return; }
-      items.push({ name: x.name, qty: x.qty, price: x.price, product: r.product });
+      const c = r.product ? { cost: null } : r.cost.read();
+      if (c.error && canCost) { feedback.error(); toast(c.error, { kind: 'error' }); r.cost.input.focus(); return; }
+      items.push({ name: x.name, qty: x.qty, price: x.price, product: r.product, cost: c.cost ?? null });
     }
     if (!items.length) { feedback.error(); toast('اكتب اسم الصنف وسعره', { kind: 'error' }); rows[0].name.focus(); return; }
     busy = true;
@@ -178,7 +189,7 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
   const submit = button('أضف إلى الفاتورة', { block: true, size: 'lg', icon: 'check', onclick: save });
   const sheet = openSheet(() => h('form', { class: 'manual', novalidate: true, onsubmit: (e) => { e.preventDefault(); save(); } },
     h('p', { class: 'muted small mi-hint' }, canPrice
-      ? 'اكتب الاسم والكمية والسعر — بلا باركود. صنف من أصنافك؟ اختره من الاقتراحات فينقص مخزونه.'
+      ? 'اكتب الاسم والكمية والسعر، وكم كلّفك ليُحسب ربحك — بلا باركود. صنف من أصنافك؟ اختره من الاقتراحات فينقص مخزونه.'
       : 'اكتب اسم الصنف واختره من الاقتراحات، ثم الكمية.'),
     listEl,
     h('button', { class: 'chip chip-ghost mi-add', type: 'button', onclick: () => { const last = rows[rows.length - 1]; if (last && read(last).empty) last.name.focus(); else addRow(); } }, icon('plus', 16), 'سطر جديد'),
@@ -188,7 +199,7 @@ export function openManual({ base = 'ILS', products = [], memory = [], priceOf, 
     title: 'فاتورة يدوية',
     onClose: () => {
       if (!added) {
-        const keep = rows.filter((r) => !read(r).empty).map((r) => ({ name: r.name.value, qty: r.qty.value, price: r.price.value, productId: r.product ? r.product.id : null }));
+        const keep = rows.filter((r) => !read(r).empty).map((r) => ({ name: r.name.value, qty: r.qty.value, price: r.price.value, cost: r.cost.typed(), productId: r.product ? r.product.id : null }));
         draft = keep.length ? keep : null;
       }
       if (onClose) onClose();

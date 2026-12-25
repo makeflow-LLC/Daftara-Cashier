@@ -1,6 +1,7 @@
 // عدة محلات لصاحب واحد (نقي): قائمة محلات هذا الجهاز، وما يُنسخ إلى فرع جديد، وأرقام كل محل ومجموعها.
 // كل محل له قاعدة بيانات مستقلة على الجهاز (core/db.js) وجلسة مستقلة على الخادم، فلا يختلط محلان أبدًا.
 import { sum } from './money.js';
+import { missingCosts } from './costing.js';
 
 export const MAIN_DB = 'daftara-cashier';
 export const SHOPS_KEY = 'cashier-shops';
@@ -75,7 +76,7 @@ export function copyPlan({ categories = [], products = [], units = [], methods =
  * أرقام محل في فترة من سجلاته (كما يحسبها الخادم في cashier_group_summary): لمحل بياناته على هذا الجهاز ولا إنترنت.
  * customers و suppliers: معرّفات غير المحذوفين (Set).
  */
-export function shopNumbers({ invoices = [], payments = [], expenses = [], customerEntries = [], supplierEntries = [], customers = new Set(), suppliers = new Set(), from, to }) {
+export function shopNumbers({ invoices = [], payments = [], expenses = [], customerEntries = [], supplierEntries = [], customers = new Set(), suppliers = new Set(), lines = [], products = [], book, from, to }) {
   const inside = (at) => at >= from && at < to;
   const live = invoices.filter((i) => !i.deleted && i.status === 'final' && inside(i.created_at));
   const sales = live.filter((i) => i.type === 'sale'), back = live.filter((i) => i.type === 'sale_return');
@@ -86,10 +87,13 @@ export function shopNumbers({ invoices = [], payments = [], expenses = [], custo
     for (const e of rows) if (ids.has(e[key])) by.set(e[key], (by.get(e[key]) || 0) + e.amount);
     return sum([...by.values()], (v) => Math.max(0, v));
   };
-  const gain = (i) => i.total - (i.tax || 0) - (i.cost_total || 0);
+  const missing = missingCosts({ invoices: live, lines, products, book }).byInvoice; // ما بيع بلا تكلفة لا يُحسب كله ربحًا
+  const gain = (i) => i.total - (i.tax || 0) - (i.cost_total || 0) - (missing.get(i.id)?.cost || 0);
+  const unknown = (i) => missing.get(i.id)?.unknown || 0;
   return {
     sales: sum(sales, (i) => i.total), returns: sum(back, (i) => i.total), count: sales.length,
     profit: sum(sales, (i) => gain(i) - (i.fee_total || 0)) - sum(back, gain),
+    uncosted: sum(sales, unknown) - sum(back, unknown),
     credit: sum(sales, (i) => i.total - i.paid) - sum(back, (i) => i.total - i.paid),
     cash: net('cash'), app: net('transfer'),
     expenses: sum(expenses.filter((e) => !e.deleted && inside(e.spent_at)), (e) => e.amount),
@@ -98,7 +102,7 @@ export function shopNumbers({ invoices = [], payments = [], expenses = [], custo
   };
 }
 
-const KEYS = ['sales', 'returns', 'count', 'profit', 'credit', 'cash', 'app', 'expenses', 'owed', 'owing'];
+const KEYS = ['sales', 'returns', 'count', 'profit', 'uncosted', 'credit', 'cash', 'app', 'expenses', 'owed', 'owing'];
 /** مجموع المحلات، كل عملة وحدها (لا يُجمع شيكل مع دينار): [{ currency, shops, net, left (الربح بعد المصاريف), ... }]. */
 export function groupTotals(rows) {
   const by = new Map();

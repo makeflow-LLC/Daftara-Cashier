@@ -166,7 +166,7 @@ export function renderShops(el) {
       }) });
       return h('div', null,
         s.source === 'none' ? null : h('div', { class: 'card rep-sum' },
-          kv('المبيعات', s.sales), kv('مرتجعات', -s.returns, !!s.returns), h('div', { class: 'rc-kv' }, h('span', null, 'الربح'), secretMoney(s.profit, cur)), kv('المصاريف', -s.expenses, !!s.expenses),
+          kv('المبيعات', s.sales), kv('مرتجعات', -s.returns, !!s.returns), h('div', { class: 'rc-kv' }, h('span', null, 'الربح'), secretMoney(s.profit, cur)), kv('مبيعات بلا تكلفة (ليست في الربح)', s.uncosted, !!s.uncosted), kv('المصاريف', -s.expenses, !!s.expenses),
           kv('قبض نقدًا', s.cash), kv('قبض بالتطبيق', s.app, !!s.app), kv('آجل', s.credit, !!s.credit),
           kv('ديون له عند الزبائن', s.owed, !!s.owed), kv('عليه للتجار', s.owing, !!s.owing)),
         s.last_sale ? h('p', { class: 'muted small' }, 'آخر بيع: ', num(dateTimeText(s.last_sale))) : null,

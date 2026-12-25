@@ -41,6 +41,7 @@ export const ACTIONS = [
   { id: 'accounting', label: 'المحاسبة', long: 'المحاسبة والشيكات', icon: 'scale', tone: 'green', path: '/accounting', perm: ['cash'], feature: 'accounting', keys: 'شيك سند صناديق قائمه دخل' },
   { id: 'warehouses', label: 'المخازن', long: 'المخازن والنقل', icon: 'warehouse', tone: 'blue', path: '/inventory/warehouses', perm: ['purchases'], keys: 'مستودع نقل' },
   { id: 'offers', label: 'العروض', long: 'العروض والخصومات', icon: 'tag', tone: 'green', path: '/offers', perm: ['products'], pin: true, keys: 'خصم تخفيض' },
+  { id: 'today-prices', label: 'أسعار اليوم', icon: 'edit', tone: 'amber', path: '/products/today', perm: ['products'], pin: true, keys: 'دجاج لحوم لحمه خضار فواكه سمك تكلفه يوميه سعر متغير بورصه' },
   { id: 'prices', label: 'تحديث الأسعار', icon: 'tag', tone: 'pink', path: '/tools/prices', perm: ['products'], keys: 'رفع تخفيض نسبه' },
   { id: 'labels', label: 'ملصقات الباركود', icon: 'scan', tone: 'violet', path: '/tools/labels', perm: ['products'], keys: 'طباعه ليبل ستيكر' },
   { id: 'import', label: 'استيراد من Excel', icon: 'clipboard', tone: 'blue', path: '/tools/import', perm: ['products'], keys: 'اكسل ملف نقل اصناف' },

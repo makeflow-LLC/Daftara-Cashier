@@ -54,6 +54,7 @@ export function renderTools(el) {
       row({ icon: 'camera', title: 'صوّر الرف', sub: 'صورة للرف تُدخل أصنافه بأسمائها وصورها', onclick: go('/products/shelf') }),
       row({ icon: 'sparkles', title: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، سوبرماركت، عطارة، قرطاسية… اختر ما تبيعه', onclick: go('/products/starter') }),
       row({ icon: 'clipboard', title: 'استيراد أصناف من Excel', sub: 'ارفع ملف أصنافك (‎.xlsx أو ‎.xls أو CSV) فتدخل كلها مرة واحدة', onclick: go('/tools/import') }),
+      row({ icon: 'edit', title: 'أسعار اليوم', sub: 'ما تتغير تكلفته كل يوم: دجاج، لحوم، خضار', onclick: go('/products/today') }),
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),
       app.feature('labels') ? row({ icon: 'scan', title: 'ملصقات الباركود', sub: 'ورقة A4 للطباعة للأصناف بلا باركود', onclick: go('/tools/labels') }) : null,
       row({ icon: 'receipt', title: 'تصدير الأصناف إلى Excel', sub: 'كل الأصناف بأسعارها ومخزونها', onclick: exportProducts }))),

@@ -12,7 +12,7 @@ import { createCustomerRepo } from '../src/features/customers/repo.js';
 import { createInventoryRepo } from '../src/features/inventory/repo.js';
 import { createExpenseRepo } from '../src/features/expenses/repo.js';
 import { createAccountingRepo } from '../src/features/accounting/repo.js';
-import { makeLine } from '../src/domain/cart.js';
+import { makeLine, makeCustomLine } from '../src/domain/cart.js';
 import { makeClock } from '../src/domain/merge.js';
 import { trialBalance, incomeStatement, balanceSheet, balances } from '../src/domain/accounting.js';
 import {
@@ -198,4 +198,23 @@ test('drift: a record that lands in a closed year from another device is reporte
   assert.deepEqual(info.drift, []);
   const b = await t.accounting.books();
   assert.deepEqual(closingDrift(null, {}, b.chart), []);
+});
+
+test('sales without a cost: a year closed before this rule keeps its figures, a year closed after it holds them apart', async () => {
+  const t = await setup();
+  const hand = (at) => t.sales.checkout({ lines: [makeCustomLine({ name: 'دجاجة', amount: 1800, key: 'k' })], payments: [{ kind: 'cash', method_id: t.cashMethod.id, amount: 1800 }], ...(at ? { at } : {}) });
+  await hand(daysAgo(40)); await hand();
+  const end = dayEnd(dayAgo(10));
+  const net = (b, range) => incomeStatement(b.entries, b.chart, range).net;
+  let b = await t.accounting.books();
+  assert.deepEqual([net(b, { to: end }), net(b, { from: end })], [0, 0], 'neither sale is counted as profit');
+  await t.accounting.closeYear(dayAgo(10));
+  assert.deepEqual((await t.accounting.closings())[0].drift, []);
+  // إقفال من نسخة أقدم: صورته بلا الحساب، وربحه يومها كان الثمن كله
+  const [c] = t.settings.closings;
+  t.settings.closings = [{ ...c, snap: { drawer: 1800, sales: -1800 } }];
+  t.accounting.invalidate();
+  b = await t.accounting.books();
+  assertBalanced(b);
+  assert.deepEqual([net(b, { to: end }), net(b, { from: end })], [1800, 0]);
 });

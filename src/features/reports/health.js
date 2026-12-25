@@ -30,7 +30,7 @@ export async function loadHealth(now = new Date()) {
   const dead = app.can('purchases') ? (await app.inventory.assistant({ now: now.getTime() })).dead : [];
   const mg = showProfit ? margins(curR.best) : { best: [], thin: [] };
   const compare = monthCompare(curR, prevR, { newCustomers, showProfit });
-  const tips = healthTips({ compare, rhythm: rh, lapsed, dead, margins: mg, showProfit }, { currency: app.shop?.base_currency || 'ILS' });
+  const tips = healthTips({ compare, rhythm: rh, lapsed, dead, margins: mg, uncosted: curR.uncosted, showProfit }, { currency: app.shop?.base_currency || 'ILS' });
   return { compare, rhythm: rh, lapsed, dead, margins: mg, tips, showProfit, cur: curR, prev: prevR };
 }
 

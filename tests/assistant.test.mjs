@@ -179,6 +179,12 @@ test('the assistant explains the features of 1.58–1.62 when asked in everyday 
   assert.ok(searchHelp('كيف أضيف زبون جديد؟').topics.length > 0); // «جديد» وحدها لا تخطف السؤال
 });
 
+test('the assistant explains why the profit looks wrong and how to set a missing cost', () => {
+  for (const q of ['ليش الربح عندي أكبر من الحقيقة؟', 'الربح غلط', 'مبيعات بلا تكلفة']) assert.equal(searchHelp(q).topics[0]?.id, 'costs', q);
+  for (const q of ['سعر الدجاج بتغير كل يوم', 'كيف أغير تكلفة الخضار كل يوم؟']) assert.equal(searchHelp(q).topics[0]?.id, 'today-prices', q);
+  assert.match(searchHelp('شو الجديد بالتطبيق؟').faq[0].a, /كم كلّفك/);
+});
+
 test('context tells the model which optional features are on and that the question was spoken', () => {
   const t = contextText({ now: new Date(2026, 11, 16, 9, 5), features: ['التقسيط', 'الطلبيات'], voice: true });
   assert.match(t, /ميزات مفعّلة في المحل: التقسيط، الطلبيات\./);

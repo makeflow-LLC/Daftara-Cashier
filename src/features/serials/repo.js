@@ -2,13 +2,14 @@
 // والسؤال «هذا الجهاز لمن بِيع؟». الحكم للسطور لا لما تعرضه الشاشة: الفحص داخل المعاملة نفسها.
 import { foldUnit, foldUnits, unitKey, normalizeSerial, checkSerial, invoiceSerials, entriesFromInvoices, GONE_TEXT, SERIAL_NOTE_MAX } from '../../domain/serials.js';
 import { netLineTotals } from '../../domain/cart.js';
+import { missingCosts, costBook } from '../../domain/costing.js';
 import { taxShare, taxOnTop } from '../../domain/tax.js';
 import { costValue, fineCost, lineBaseCost, signedQty, knownCostFields, knownFine } from '../../domain/stock.js';
 import { isModel } from '../../domain/variants.js';
 import { derivedUuid } from '../../core/ids.js';
 import { rowsBy } from '../../core/db.js';
 
-export function createSerialRepo({ db, store, clock }) {
+export function createSerialRepo({ db, store, clock, getSettings = () => ({}) }) {
   const later = (last, now) => (last && !(last < now) ? new Date(Date.parse(last) + 1).toISOString() : now);
 
   async function entriesOf(productId, serial) {
@@ -222,8 +223,10 @@ export function createSerialRepo({ db, store, clock }) {
           const net = netLineTotals(i, lines)[k];
           const tax = taxShare(i.tax || 0, net, (i.subtotal || 0) - (i.discount || 0));
           const top = taxShare(taxOnTop(i), net, (i.subtotal || 0) - (i.discount || 0));
-          const cost = costValue(lines[k].qty, fineCost(lines[k].unit_cost, lines[k].cost_milli));
-          Object.assign(sale, { price: net + top, cost, profit: net + top - tax - cost });
+          // جهاز بيع بلا تكلفة: من بطاقة صنفه، وإلا ربحه غير معروف (domain/costing.js)
+          const x = missingCosts({ invoices: [i], lines, products: [await db.products.get(unit.product_id)].filter(Boolean), book: costBook(getSettings()) }).byLine.get(lines[k]);
+          const cost = x ? x.cost : costValue(lines[k].qty, fineCost(lines[k].unit_cost, lines[k].cost_milli));
+          Object.assign(sale, { price: net + top }, x && x.unknown ? {} : { cost, profit: net + top - tax - cost });
         }
       }
       return { unit, product: await db.products.get(unit.product_id), sale, buy: unit.buy ? events.find((e) => e.id === unit.buy.id) : null, events };

@@ -101,7 +101,7 @@ export function lapsedCustomers(invoices, customers, { now = Date.now(), minVisi
 }
 
 /** هامش الربح بنقاط الأساس (10000 = 100%) أو null. */
-export const marginBp = (it) => (it.amount > 0 ? Math.round((it.profit / it.amount) * 10000) : null);
+export const marginBp = (it) => { const known = it.amount - (it.uncosted || 0); return known > 0 ? Math.round((it.profit / known) * 10000) : null; }; // بلا ما لا تُعرف تكلفته
 
 /**
  * الأصناف من buildReport(...).best: الأربح (بالمبلغ) والأضعف ربحًا (هامش تحت 5% أو خسارة) بين ما يُباع فعلًا.
@@ -140,6 +140,7 @@ export function healthTips(h, { currency = 'ILS' } = {}) {
     const x = h.margins.thin[0];
     tips.push({ tone: 'warn', text: x.profit < 0 ? `«${x.name}» يُباع بخسارة (${m(x.profit)} هذا الشهر) — راجع سعره أو تكلفته.` : `«${x.name}» ربحه ${pctText(x.margin)} فقط من سعره — راجع سعر البيع.`, route: '/products' });
   }
+  if (h.showProfit && h.uncosted > 0) tips.push({ tone: 'warn', text: `مبيعات بـ ${m(h.uncosted)} هذا الشهر بلا تكلفة مسجّلة، فلم تُحسب في الربح — حدّد تكلفتها.`, route: '/reports/costs' });
   if (h.dead && h.dead.length) {
     const value = h.dead.reduce((a, d) => a + d.value, 0);
     tips.push({ tone: 'warn', text: `${itemsText(h.dead.length)} لم تُبع منذ شهرين وفيها ${m(value)} من رأس مالك — اعمل عليها عرضًا أو أرجعها للتاجر.`, route: '/offers' });
