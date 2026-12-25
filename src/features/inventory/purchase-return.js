@@ -16,6 +16,8 @@ import { purchaseReturnTax, purchaseBase } from '../../domain/inventory.js';
 import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { showReceipt } from '../sale/receipt.js';
+import { unitChips } from '../serials/ui.js';
+import { lineSerials } from '../../domain/serials.js';
 
 const when = (iso, year = false) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', ...(year ? { year: '2-digit' } : {}), hour: '2-digit', minute: '2-digit' });
 
@@ -28,6 +30,13 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
   const picks = new Map(rows.map((r) => [r.line.id, 0]));
   // الموجود من كل صنف بوحدة سطره: لا يُعاد ما بِيع
   const left = new Map(stock);
+  // أجهزة بأرقامها: يُختار أيها يعود للتاجر (الموجود منها فقط)
+  const chips0 = new Map();
+  for (const r of rows) {
+    const list = [];
+    for (const u of lineSerials(invoice, r.line)) if ((await app.serials.find(u.n, r.line.product_id)).some((x) => x.serial === u.n && x.status === 'in')) list.push(u);
+    if (list.length) chips0.set(r.line.id, { list, ...unitChips(list, (set) => { const had = chips0.get(r.line.id); picks.set(r.line.id, Math.max(0, Math.min(maxOf(r), picks.get(r.line.id) + (set.size - had.n) * QTY_SCALE))); had.n = set.size; paintRows(); }), n: 0 });
+  }
   const maxOf = (r) => {
     const have = Math.floor(((left.get(r.line.product_id) || 0) * QTY_SCALE) / r.line.unit_factor);
     const measured = unitOf(r.line.unit).measured && r.line.unit_factor === QTY_SCALE;
@@ -52,7 +61,8 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
       const have = packToBase(max, r.line.unit_factor) < packToBase(r.returnable, r.line.unit_factor);
       return h('div', { class: `row ${max ? '' : 'row-muted'}` },
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.line.name),
-          h('span', { class: 'row-sub' }, 'اشتريت ', num(formatQty(r.bought)), r.returned ? [' — أعدت ', num(formatQty(r.returned))] : null, have && r.returnable ? [' — الموجود ', num(formatQty(max))] : null)),
+          h('span', { class: 'row-sub' }, 'اشتريت ', num(formatQty(r.bought)), r.returned ? [' — أعدت ', num(formatQty(r.returned))] : null, have && r.returnable ? [' — الموجود ', num(formatQty(max))] : null),
+          max && chips0.has(r.line.id) ? chips0.get(r.line.id).el : null),
         max ? h('div', { class: 'stepper' },
           h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => { picks.set(r.line.id, Math.max(0, q - step)); paintRows(); } }, icon('minus', 18)),
           h('span', { class: 'stepper-val num' }, formatQty(q)),
@@ -85,8 +95,11 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
     body, totalEl, chips, note,
     button('سجّل المرتجع', { block: true, size: 'lg', icon: 'check', onclick: async () => {
       if (busy) return;
-      const chosen = rows.filter((r) => picks.get(r.line.id) > 0).map((r) => ({ line: r.line, qty: picks.get(r.line.id) }));
+      const chosen = rows.filter((r) => picks.get(r.line.id) > 0).map((r) => ({ line: r.line, qty: picks.get(r.line.id), serials: chips0.has(r.line.id) ? [...chips0.get(r.line.id).chosen] : [] }));
       if (!chosen.length) { feedback.error(); toast('اختر صنفًا واحدًا على الأقل', { kind: 'error' }); return; }
+      // ما يعود أكثر مما اشتُري بلا أرقام ← لا بد من تحديد الجهاز
+      const vague = rows.find((r) => { const c = chips0.get(r.line.id); const q = picks.get(r.line.id); return c && q && (q !== c.chosen.size * QTY_SCALE) && (q < c.chosen.size * QTY_SCALE || q - c.chosen.size * QTY_SCALE > maxOf(r) - c.list.length * QTY_SCALE); });
+      if (vague) { feedback.error(); toast(`اختر أرقام الأجهزة التي تعيدها من «${vague.line.name}»`, { kind: 'error', ms: 4500 }); return; }
       busy = true;
       try {
         const r = await app.inventory.returnPurchase(invoice.id, chosen, refund);

@@ -466,6 +466,16 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 
 ## Loyalty points, staff commission and sales targets (1.28.0)
 
+- **Serial numbers (IMEI)** — feature flag `serials` (on by default for phone shops), then per product
+  (`products.track_serial`, `warranty_months`). Append-only table `serial_entries` (migration `0026`): `opening`, `purchase`,
+  `sale`, `sale_return`, `sale_void`, `purchase_return`, `purchase_void`, `damage`, `remove`, `info`. A unit's state is replayed
+  from its rows (`src/domain/serials.js` `foldUnit`), so two tills selling the same phone offline keep both sales and
+  `conflict` is set; there is deliberately no unique constraint. `features/serials/repo.js` writes inside the sale, return
+  and purchase transactions (`onSale` refuses a unit that is not in the shop). The numbers are also copied to
+  `invoices.notes.serials` (`{ position: [{ n, n2?, w? }] }`): printed, searched, and used by `find()` when the rows have not
+  arrived. A serial line sells at the unit's own cost, the stock average is left alone, and accounting's
+  stock-difference matching absorbs the gap. Numbers never change the quantity. Not tracked: which warehouse a unit is in;
+  a quote does not keep the number. Screens: `/serials`, sheets in `features/serials/ui.js`.
 - **Loyalty points** — feature flag `loyalty` (on by default for grocery, clothing, pharmacy and «other»; the
   programme itself starts when the owner turns it on). Rules in `shop.settings.loyalty`
   `{ on, spend, per, worth, min }`: every `spend` (minor units) earns a point, every `per` points are worth `worth` off.

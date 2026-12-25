@@ -51,6 +51,11 @@ export async function renderProductForm(el, params) {
   const low = input({ value: formatQty(p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE), dir: 'ltr', inputmode: 'decimal' });
   const expiry = input({ type: 'date', value: p.expiry_date || '', dir: 'ltr' });
   const note = input({ value: p.note || '', maxlength: 200 });
+  // رقم لكل جهاز (IMEI) وأشهر ضمانه: للجوالات والأجهزة (الإعدادات ← الميزات)
+  let trackSerial = !!p.track_serial;
+  const warranty = input({ value: p.warranty_months ? String(p.warranty_months) : '', dir: 'ltr', inputmode: 'numeric', maxlength: 3, placeholder: 'بلا ضمان' });
+  const warrantyField = field('أشهر الضمان', warranty, 'يُكتب على فاتورة الجهاز تاريخ انتهاء ضمانه.');
+  warrantyField.hidden = !trackSerial;
   const scaleOn = !!app.shop?.settings?.scale?.enabled;
   const scaleCode = input({ value: p.scale_code || '', dir: 'ltr', inputmode: 'numeric', maxlength: 6, placeholder: 'مثال: 123' });
   const margin = h('div', { class: 'field-hint margin-hint' });
@@ -364,6 +369,9 @@ export async function renderProductForm(el, params) {
     if (sellV === null) local.sell_price = 'اكتب سعر البيع';
     if (costV === null) local.cost_price = 'سعر التكلفة غير صحيح';
     if (qtyV === null) local.qty = 'الكمية غير صحيحة';
+    const months = warranty.value.trim() ? Number(normalizeBarcode(warranty.value)) : null;
+    if (f.serials && trackSerial && months !== null && !(Number.isSafeInteger(months) && months >= 0 && months <= 120)) { feedback.error(); toast('أشهر الضمان رقم حتى 120', { kind: 'error' }); warranty.focus(); return; }
+    if (f.serials && trackSerial && unitId !== 'piece') { feedback.error(); toast('«رقم لكل جهاز» لصنف يُباع بالقطعة', { kind: 'error', ms: 4500 }); return; }
     const wholeR = wsOn ? (whole.value.trim() ? cleanWholesale(parseMoney(whole.value, currency) ?? -1) : { value: null }) : null;
     if (wholeR && wholeR.error) local.wholesale_price = wholeR.error;
     let sellP = sellV, costP = costV, costFineP = null, qtyP = qtyV, packsOut = f.units ? packs : null;
@@ -418,6 +426,7 @@ export async function renderProductForm(el, params) {
         ...(wholeP === undefined ? {} : { wholesale_price: wholeP }),
         low_stock: lowV, track_expiry: !!(f.expiry && expiry.value), expiry_date: f.expiry && expiry.value ? expiry.value : null,
         is_quick: isQuick, note: note.value.trim() || null,
+        ...(f.serials ? { track_serial: trackSerial, warranty_months: trackSerial ? months || null : null } : {}),
         ...(scaleOn || editing?.scale_code ? { scale_code: scaleCode.value.trim() || null } : {}),
       }, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing });
       for (const c of newImages) await app.media.addProductImage(product.id, c);
@@ -485,6 +494,9 @@ export async function renderProductForm(el, params) {
         h('div', { class: 'field-hint' }, 'فاتورة الجملة تبيعه بهذا السعر. فارغ = بسعر المفرق')) : null,
       h('div', { class: 'qty-pair' }, h('div', null, h('label', { class: 'field' }, qtyLabel, qty), errorEl('qty')), looseField),
       pieceHint,
+      f.serials ? h('div', null, h('div', { class: 'list' }, switchRow({ title: 'رقم خاص لكل جهاز (IMEI أو S/N)', sub: 'للجوالات والأجهزة: تعرف كل جهاز لمن بِيع ومتى', checked: trackSerial, onchange: (v) => { trackSerial = v; warrantyField.hidden = !v; } })),
+        warrantyField,
+        editing && editing.track_serial ? button('أرقام الأجهزة الموجودة', { kind: 'outline', block: true, icon: 'phone', onclick: () => navigate(`/serials?product=${editing.id}`) }) : null) : null,
       linkBox,
       advToggle,
       adv,

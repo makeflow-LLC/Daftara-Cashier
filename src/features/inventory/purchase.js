@@ -25,6 +25,8 @@ import { localDay } from '../../domain/offers.js';
 import { openPhotoReader } from '../ask/reader.js';
 import { reviewInvoice, takeWaiting, INVOICE_READER } from './read-invoice.js';
 import { showReceipt } from '../sale/receipt.js';
+import { collectSerials } from '../serials/ui.js';
+import { normalizeSerial } from '../../domain/serials.js';
 
 export async function renderPurchase(el, params) {
   const base = app.shop?.base_currency || 'ILS';
@@ -34,6 +36,11 @@ export async function renderPurchase(el, params) {
   let scanner = null;
   let photo = null;
   let alive = true;
+  // أرقام الأجهزة (IMEI): الصنف المعلَّم تُمسح أرقام ما وصل منه بعد كميته، وتُحفظ مع الفاتورة
+  const serialsOn = app.feature('serials');
+  const isTracked = (l) => serialsOn && !l.unit_id && !!products.find((p) => p.id === l.product_id)?.track_serial;
+  const sheetCam = { off: async () => { if (scanner) { await scanner.stop(); scanner = null; } }, on: () => { if (alive) startCam(); } };
+  const missing = () => draft.lines.reduce((a, l) => a + (isTracked(l) ? Math.max(0, Math.round(l.qty / QTY_SCALE) - (l.serials || []).length) : 0), 0);
   // أين تدخل البضاعة: المحل (null) أو مخزن خارجي — يظهر الاختيار فقط إن كان للمحل مخازن
   const warehouses = await app.inventory.warehouses();
   let dest = params.to && warehouses.some((w) => w.id === params.to) ? params.to : null;
@@ -65,13 +72,28 @@ export async function renderPurchase(el, params) {
       h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة التاجر', onclick: () => { draft.supplier = null; changed(); } }, icon('x', 16))) : null);
     fill(listEl, draft.lines.length ? h('div', { class: 'list cart-list' }, ...draft.lines.map((l, i) => h('button', { class: 'row row-tap cart-line', type: 'button', onclick: () => editLine(i) },
       h('span', { class: 'cl-main' }, h('span', { class: 'row-title' }, l.name),
-        h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ' × ', num(formatMoney(l.unit_cost, base)))),
+        h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ' × ', num(formatMoney(l.unit_cost, base))),
+        isTracked(l) || (l.serials && l.serials.length) ? h('span', { class: 'cl-note' }, icon('phone', 13), `الأرقام ${(l.serials || []).length} من ${formatQty(l.qty)}`) : null),
       h('span', { class: 'cl-total' }, money(lineAmount(l.unit_cost, l.qty), base)))))
       : emptyState('truck', 'امسح البضاعة التي وصلت', 'لكل صنف: الكمية وتكلفة الشراء. المخزون يزيد تلقائيًا.'));
     fill(totalEl, h('div', { class: 'pt-main' }, money(purchaseTotal(draft.lines), base)), h('div', { class: 'pt-sub' }, `${draft.lines.length} صنف`));
     saveBtn.disabled = !draft.lines.length;
     readBox.classList.toggle('small', !!draft.lines.length);
     photoBtn.classList.toggle('on', !!photo);
+  }
+
+  /** يمسح أرقام أجهزة السطر. أرقام أكثر من الكمية ← الكمية تصير بعددها. */
+  async function scanSerials(key) {
+    const l = draft.lines.find((x) => x.key === key);
+    if (!l) return;
+    const others = new Set(draft.lines.filter((x) => x.key !== key).flatMap((x) => (x.serials || []).flatMap((u) => [u.n, u.n2])));
+    const list = await collectSerials({ ...products.find((p) => p.id === l.product_id), name: l.name }, { want: Math.round(l.qty / QTY_SCALE), have: l.serials || [], cam: sheetCam });
+    if (!list) return;
+    const twice = list.find((u) => others.has(u.n) || (u.n2 && others.has(u.n2)));
+    if (twice) { feedback.error(); toast(`الرقم ${twice.n} في سطر آخر من الفاتورة — لم يُضف`, { kind: 'error', ms: 5000 }); }
+    const ok = list.filter((u) => u !== twice);
+    draft.lines = draft.lines.map((x) => (x.key === key ? { ...x, serials: ok, qty: Math.max(x.qty, ok.length * QTY_SCALE) } : x));
+    changed();
   }
 
   function editLine(i, isNew = false) {
@@ -87,11 +109,16 @@ export async function renderPurchase(el, params) {
         if (!qty || qty <= 0 || cost === null || cost < 0) { feedback.error(); toast('تحقق من الكمية والتكلفة', { kind: 'error' }); return; }
         draft.lines = draft.lines.map((x, j) => (j === i ? { ...x, qty, unit_cost: cost } : x));
         close(); changed();
+        const now = draft.lines[i];
+        const have = (now.serials || []).length * QTY_SCALE;
+        if (have > qty) toast('الأرقام أكثر من الكمية — احذف رقم ما لم يصل', { kind: 'info', ms: 4500 });
+        if (isTracked(now) && (isNew || have > qty || (qty !== l.qty && have < qty))) scanSerials(now.key);
       },
     },
       h('div', { class: 'grid-2' }, field(l.unit_id ? `كم ${l.unit}؟` : 'الكمية', q), field(l.unit_id ? `تكلفة ${l.unit.startsWith('ال') ? l.unit : `ال${l.unit}`}` : 'تكلفة الواحدة', c)),
       l.unit_id ? h('p', { class: 'muted small' }, `${l.unit} = ${formatQty(l.factor)} ${unitOf('piece').short} — المخزون يزيد بالقطع تلقائيًا`) : null,
       button('تم', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+      isTracked(l) && !isNew ? button(`أرقام الأجهزة (${(l.serials || []).length})`, { kind: 'outline', block: true, icon: 'phone', onclick: () => { close(); scanSerials(l.key); } }) : null,
       button('أزل من الفاتورة', { kind: 'text', onclick: () => { draft.lines = draft.lines.filter((_, j) => j !== i); close(); changed(); } }),
     ), { title: l.name, onClose: () => { if (scanner) scanner.resume(); } });
     setTimeout(() => q.focus(), 150);
@@ -115,10 +142,24 @@ export async function renderPurchase(el, params) {
     if (hit) return addProduct(hit.product, hit.pack);
     // باركود غير مسجّل: غالبًا كرتونة لصنف مسجّل بالحبة (أو العكس) — نسأل قبل إنشاء صنف مكرر
     if (products.length) {
-      unknownBarcode(code, { context: 'purchase', onNew: () => newProduct(code), onDone: async () => { products = await app.products.list(); onCode(code); } });
+      unknownBarcode(code, { context: 'purchase', onNew: () => newProduct(code), onDone: async () => { products = await app.products.list(); onCode(code); }, onSerial: serialsOn ? (p) => addSerial(p, code) : null });
       return;
     }
     newProduct(code);
+  }
+
+  /** مُسح رقم جهاز قبل صنفه: يدخل سطر صنفه (أو يزيده واحدًا) ومعه رقمه. */
+  async function addSerial(product, code) {
+    products = await app.products.list();
+    const n = normalizeSerial(code);
+    if ((await app.serials.find(n)).some((u) => u.status === 'in')) { feedback.error(); toast(`الرقم ${n} مسجّل لجهاز في المحل`, { kind: 'error', ms: 4500 }); return; }
+    if (draft.lines.some((l) => (l.serials || []).some((u) => u.n === n || u.n2 === n))) { feedback.error(); toast('هذا الرقم في الفاتورة', { kind: 'error' }); return; }
+    const line = purchaseLine(product, {});
+    const i = draft.lines.findIndex((l) => l.key === line.key);
+    if (i < 0) { addProduct(product); draft.lines = draft.lines.map((l) => (l.key === line.key ? { ...l, serials: [{ n }] } : l)); } else {
+      draft.lines = draft.lines.map((l, j) => (j === i ? { ...l, serials: [...(l.serials || []), { n }], qty: Math.max(l.qty, ((l.serials || []).length + 1) * QTY_SCALE) } : l));
+    }
+    changed();
   }
 
   function newProduct(code) {
@@ -230,6 +271,7 @@ export async function renderPurchase(el, params) {
     const paintDest = () => fill(destChips, h('span', { class: 'muted small' }, 'تدخل البضاعة إلى:'),
       ...[{ id: null, name: 'المحل' }, ...warehouses].map((w) => h('button', { class: `chip ${dest === w.id ? 'on' : ''}`, type: 'button', onclick: () => { dest = w.id; paintDest(); } }, w.name)));
     if (warehouses.length) paintDest();
+    const lack = missing();
     openSheet((close) => {
       async function save(paid) {
         if (busy) return;
@@ -253,6 +295,7 @@ export async function renderPurchase(el, params) {
         totalBox, taxCfg ? taxChips : null,
         draft.supplier ? h('div', { class: 'pay-cust' }, icon('truck', 18), h('span', null, draft.supplier.name)) : null,
         warehouses.length ? destChips : null,
+        lack ? h('p', { class: 'muted small' }, `${lack === 1 ? 'جهاز واحد' : `${lack} من الأجهزة`} بلا رقم — احفظ الآن إن شئت، وسجّل الرقم لاحقًا من «أرقام الأجهزة».`) : null,
         h('div', { class: 'pay-methods' },
           h('button', { class: 'pay-method pay-cash', type: 'button', onclick: () => save('cash') }, icon('cash', 26), h('span', null, 'دفعت نقدًا')),
           h('button', { class: 'pay-method pay-credit', type: 'button', onclick: () => save('credit') }, icon('truck', 26), h('span', null, 'على الحساب'))),

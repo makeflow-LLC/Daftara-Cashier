@@ -54,5 +54,7 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(7).stores({ loyalty_entries: 'id, customer_id, invoice_id' });
   // 8: سجل العمليات يُقرأ بالإجراء وبالسجل المعني (كبر مع سجل التعديلات)
   db.version(8).stores({ audit_log: 'id, created_at, action, entity_id' });
+  // 9: أرقام الأجهزة (IMEI والأرقام التسلسلية)
+  db.version(9).stores({ serial_entries: 'id, product_id, serial, serial2, invoice_id' });
   return db;
 }

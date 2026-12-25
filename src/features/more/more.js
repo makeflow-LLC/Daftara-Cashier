@@ -50,6 +50,7 @@ export function renderMore(el) {
       tile('receipt', 'الفواتير', 'blue', go('/invoices')),
       tile('star', 'نقاط الولاء', 'amber', go('/loyalty'), app.feature('loyalty') && can('reports')),
       tile('star', 'العروض', 'green', go('/offers'), can('products')),
+      tile('phone', 'أرقام الأجهزة', 'violet', go('/serials'), app.feature('serials')),
       tile('undo', 'مرتجع وتبديل', 'amber', go('/sale/returns'), can('returns')),
       ordersTile,
       quotesTile,

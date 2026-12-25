@@ -3,7 +3,8 @@ import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
 import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
 import { signedQty, stockLevel, stockValue, stockCost, fineCost, costFields, knownCostFields, costValue, packCost, lineBaseCost, COST_SCALE, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
-import { returnableLines, lineRefund } from './cart.js';
+import { returnableLines, lineRefund, buildNotes } from './cart.js';
+import { serialLinesProblem, lineSerials } from './serials.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS, DEAD_STOCK_DAYS } from './features.js';
 import { netOfTax, taxShare, taxOn } from './tax.js';
 
@@ -49,6 +50,8 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     if (!Number.isSafeInteger(l.qty) || l.qty <= 0) throw new Error(`كمية «${l.name}» غير صحيحة`);
     if (!Number.isSafeInteger(l.unit_cost) || l.unit_cost < 0) throw new Error(`تكلفة «${l.name}» غير صحيحة`);
   }
+  const twice = serialLinesProblem(entered);
+  if (twice) throw new Error(twice);
   // الضريبة: البضاعة تدخل المخزون بتكلفتها قبل الضريبة، والضريبة تُسترد من ضريبة المبيعات. total = ما يُدفع للتاجر
   const px = purchaseTax(entered, tax);
   const lines = px.lines;
@@ -59,6 +62,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'purchase', env.seq), seq: env.seq, type: 'purchase', status: 'final',
     supplier_id: supplierId, branch_id: branchId || null, currency: env.currency || 'ILS', subtotal, discount: 0, total, tax: px.tax, cost_total: subtotal, fee_total: 0,
     paid: paid === 'cash' ? total : 0, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
+    notes: buildNotes(null, entered),
   };
   // مجموع السطور = صافي الفاتورة تمامًا: في الأسعار الشاملة يُوزَّع الصافي على السطور (تقريب تكلفة الوحدة ثم ضربها
   // بالكمية يبتعد عنه)، فالمرتجع الجزئي يردّ حصته الصحيحة لا أكثر
@@ -110,7 +114,7 @@ export function purchaseReturnTax(original, originalLines, net, prior = {}) {
 }
 
 /**
- * مرتجع شراء من فاتورة: picks = [{ line, qty }] (الكمية بالألف بوحدة السطر).
+ * مرتجع شراء من فاتورة: picks = [{ line, qty, serials? }] (الكمية بالألف بوحدة السطر، وserials أرقام الأجهزة المعادة).
  * refund: 'credit' يُخصم مما عليك للتاجر (يلزم تاجر) | 'cash' ردّ لك ثمنها نقدًا (يدخل الدرج).
  * البضاعة تخرج من حيث دخلت (المحل أو المخزن) بتكلفة شرائها. stockOf(product_id) → الموجود بالوحدة الأساسية (اختياري).
  * env: { newId, now, prefix, seq, cashSessionId, cashMethodId, deviceId, stockOf }
@@ -149,6 +153,16 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
     subtotal: net, discount: 0, total, tax, cost_total: net, fee_total: 0, paid: cash,
     note: `مرتجع من ${original.number}`, device_id: env.deviceId ?? null, created_at: env.now,
   };
+  // الأجهزة المعادة بأرقامها: من أرقام هذا السطر، ولا أكثر من كميته
+  const serials = {};
+  chosen.forEach((p, i) => {
+    if (!p.serials || !p.serials.length) return;
+    const mine = lineSerials(original, p.line);
+    const list = p.serials.map((n) => mine.find((u) => u.n === n));
+    if (list.some((u) => !u) || list.length * QTY_SCALE > p.qty) throw new Error(`«${p.line.name}»: أرقام الأجهزة لا تطابق ما تعيده`);
+    serials[lines[i].position] = list;
+  });
+  if (Object.keys(serials).length) invoice.notes = { serials };
   const movements = lines.map((l) => ({
     id: env.newId(), product_id: l.product_id, branch_id: original.branch_id || null, type: 'purchase_return', qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)),
     ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,

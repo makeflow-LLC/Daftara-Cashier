@@ -6,6 +6,7 @@ import { signedQty, knownFine, fineCost, costFields, costValue, packCost, lineBa
 import { formatInvoiceNumber } from './numbering.js';
 import { taxOn, returnTax } from './tax.js';
 import { wholesaleOf } from './wholesale.js';
+import { serialsOf, serialLinesProblem, lineSerials } from './serials.js';
 
 // ---------- السطور ----------
 /**
@@ -175,13 +176,17 @@ export const LINE_NOTE_MAX = 100;
 const tidy = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max).trim() || null;
 export const cleanMemo = (v) => tidy(v, MEMO_MAX);
 export const cleanLineNote = (v) => tidy(v, LINE_NOTE_MAX);
-/** ما يُحفظ في invoices.notes: { memo?, lines?: { موضع السطر: ملاحظته } } أو null إن لا ملاحظات. */
-export function buildNotes(memo, lines) {
+/**
+ * ما يُحفظ في invoices.notes: { memo?, lines?: { موضع السطر: ملاحظته }, serials?: { موضع السطر: [أجهزته] } } أو null.
+ * at: وقت البيع، يُحسب منه انتهاء ضمان الجهاز (domain/serials.js).
+ */
+export function buildNotes(memo, lines, at = null) {
   const m = cleanMemo(memo);
   const by = {};
   lines.forEach((l, i) => { const n = cleanLineNote(l.note); if (n) by[i] = n; });
   const has = Object.keys(by).length > 0;
-  return m || has ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}) } : null;
+  const serials = serialsOf(lines, at);
+  return m || has || serials ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}), ...(serials ? { serials } : {}) } : null;
 }
 export const invoiceMemo = (invoice) => cleanMemo(invoice?.notes?.memo);
 /** ملاحظة سطر محفوظ من فاتورته، أو null. */
@@ -222,6 +227,8 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     assertInt(l.qty, 'qty'); assertInt(l.unit_price, 'unit_price'); assertInt(l.discount || 0, 'discount');
     if (l.qty <= 0 || l.unit_price < 0 || (l.discount || 0) < 0) throw new Error(`سطر «${l.name}» غير صحيح`);
   }
+  const twice = serialLinesProblem(lines);
+  if (twice) throw new Error(twice);
   if (discount && discount.value) assertInt(discount.value, 'discount');
   const pre = cartTotals(lines, discount, 0, tax);
   const err = validatePayment(pre.total, payments, customerId);
@@ -248,7 +255,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     note: cleanNote(note),
     contact_phone: cleanContact(contact).phone,
     contact_address: cleanContact(contact).address,
-    notes: buildNotes(memo, lines),
+    notes: buildNotes(memo, lines, replaces ? replaces.created_at : stamp),
     device_id: env.deviceId ?? null,
     created_at: replaces ? replaces.created_at : stamp,
     // المعدَّلة تبقى باسم من باعها (تقرير «حسب الموظف»)؛ من عدّلها مكتوب في سجل العمليات
@@ -400,6 +407,9 @@ export function buildReturn(original, originalLines, picks, refund, env) {
     subtotal: net, discount: 0, total, tax, cost_total: cost, fee_total: 0, paid: split.cash,
     note: `مرتجع من ${original.number}`, device_id: env.deviceId ?? null, created_at: env.now,
   };
+  // أرقام الأجهزة المرتجعة تنتقل إلى فاتورة المرتجع
+  const back = lines.filter((l) => lineSerials(original, l).length);
+  if (back.length) invoice.notes = { serials: Object.fromEntries(back.map((l) => [l.position, lineSerials(original, l)])) };
   const movements = lines.filter((l) => l.product_id).map((l) => ({
     id: env.newId(), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
     ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
@@ -467,6 +477,7 @@ export function cartFromInvoice(invoice, lines) {
       product_id: l.product_id, unit_id: l.unit_id, name: l.name, unit: l.unit || 'piece',
       factor: l.unit_factor || QTY_SCALE, qty: l.qty, unit_price: l.unit_price, unit_cost: l.unit_cost || 0, cost_milli: l.cost_milli ?? null, discount: l.discount || 0,
       ...(lineNote(invoice, l) ? { note: lineNote(invoice, l) } : {}),
+      ...(lineSerials(invoice, l).length ? { serial: lineSerials(invoice, l)[0] } : {}),
     })),
     discount: invoice.discount > 0 ? { type: 'amount', value: invoice.discount } : null,
     memo: invoiceMemo(invoice),

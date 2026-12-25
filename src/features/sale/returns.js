@@ -17,12 +17,15 @@ import { formatMoney } from '../../domain/currency.js';
 import { app } from '../../core/app.js';
 import { showReceipt } from './receipt.js';
 import { navigate } from '../../core/router.js';
+import { lineSerials, normalizeSerial, invoiceSerials } from '../../domain/serials.js';
+import { scanOnce } from '../../ui/scanner.js';
 
-export function renderReturns(el) {
-  const q = input({ type: 'search', placeholder: 'رقم الفاتورة أو اسم الزبون', autocomplete: 'off' });
+export function renderReturns(el, params = {}) {
+  const q = input({ type: 'search', placeholder: app.feature('serials') ? 'رقم الفاتورة أو الزبون أو رقم الجهاز' : 'رقم الفاتورة أو اسم الزبون', autocomplete: 'off' });
   const list = h('div');
   let sales = [];
   let customers = new Map();
+  let found = null; // فاتورة جهاز كُتب رقمه، ولو كانت أقدم من القائمة
 
   async function load() {
     sales = await app.sales.recentSales(200);
@@ -33,7 +36,9 @@ export function renderReturns(el) {
     const v = q.value.trim();
     const nq = normalizeArabic(v);
     const nameOf = (s) => customers.get(s.customer_id)?.name || s.note || '';
-    const items = (v ? sales.filter((s) => matchesInvoiceNumber(s.number, v) || (nq && !/^\d+$/.test(nq) && normalizeArabic(nameOf(s)).includes(nq))) : sales).slice(0, 60);
+    const sn = normalizeSerial(v);
+    const bySerial = (s) => sn.length >= 4 && invoiceSerials(s).some((u) => u.n.includes(sn) || (u.n2 && u.n2.includes(sn)));
+    const items = (v ? sales.filter((s) => s.id === found?.id || bySerial(s) || matchesInvoiceNumber(s.number, v) || (nq && !/^\d+$/.test(nq) && normalizeArabic(nameOf(s)).includes(nq))) : sales).slice(0, 60);
     fill(list, items.length ? isWide() ? dataTable({
       rows: items,
       onRow: (s) => openInvoice(s.id),
@@ -53,9 +58,19 @@ export function renderReturns(el) {
       money(s.total, s.currency))))
       : emptyState('receipt', v ? 'لا فاتورة بهذا الرقم أو الاسم' : 'لا مبيعات بعد', 'المرتجع يكون من فاتورة بيع سابقة.'));
   }
-  q.addEventListener('input', paint);
+  q.addEventListener('input', async () => {
+    paint();
+    const sn = normalizeSerial(q.value);
+    found = null;
+    if (!app.feature('serials') || sn.length < 8) return;
+    const u = (await app.serials.find(sn)).find((x) => x.sale);
+    if (!u || normalizeSerial(q.value) !== sn) return;
+    found = await app.db.invoices.get(u.sale.invoice_id);
+    if (found && !sales.some((s) => s.id === found.id)) sales = [found, ...sales];
+    paint();
+  });
 
-  async function openInvoice(id) {
+  async function openInvoice(id, serial = null) {
     const { invoice, lines, rows, creditLeft, prior } = await app.sales.returnable(id);
     const cust = invoice.customer_id ? customers.get(invoice.customer_id) : null;
     const cur = invoice.currency;
@@ -63,6 +78,22 @@ export function renderReturns(el) {
     const picks = new Map(rows.map((r) => [r.line.id, 0]));
     const totalEl = h('div', { class: 'ret-total' });
     const body = h('div');
+    // فاتورة عليها أرقام أجهزة: امسح ما أعاده الزبون — المطابق يُختار وحده، وغيره ليس من هذه الفاتورة
+    const withSerials = rows.some((r) => lineSerials(invoice, r.line).length);
+    const verdict = h('p', { class: 'ret-note', hidden: true, 'aria-live': 'polite' });
+    const matched = new Set();
+    async function checkDevice(raw) {
+      const n = normalizeSerial(raw);
+      if (!n) return;
+      const row = rows.find((r) => lineSerials(invoice, r.line).some((u) => u.n === n || u.n2 === n));
+      const say = (ok, text) => { verdict.hidden = false; verdict.className = `ret-note ${ok ? 'ret-note-ok' : 'ret-note-bad'}`; fill(verdict, icon(ok ? 'check' : 'alert', 18), h('span', null, text)); if (ok) feedback.ok(); else feedback.error(); };
+      if (row && !row.returnable) return say(false, 'هذا الجهاز رُجع من قبل');
+      if (row) { matched.add(row.line.id); picks.set(row.line.id, row.returnable); paintRows(); return say(true, `الجهاز نفسه الذي بِيع في هذه الفاتورة: ${row.line.name}`); }
+      const other = (await app.serials.find(n)).find((u) => u.sale);
+      const inv = other ? await app.db.invoices.get(other.sale.invoice_id) : null;
+      return say(false, inv ? `ليس جهاز هذه الفاتورة — بِيع في الفاتورة ${inv.number}` : 'هذا الجهاز لم يُبَع في هذه الفاتورة — لا تُرجعه عليها');
+    }
+    const snIn = input({ dir: 'ltr', class: 'input serial-input', placeholder: 'امسح رقم الجهاز المرتجع أو اكتبه', autocomplete: 'off', 'aria-label': 'رقم الجهاز المرتجع', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = snIn.value; snIn.value = ''; checkDevice(v); } } });
     // فاتورة آجلة ما زال منها دين: المرتجع ينزل من دين الزبون أولًا (كما دُفعت)، وإلا يُرد نقدًا
     let refund = creditLeft > 0 ? 'auto' : 'cash';
     const refundChips = h('div', { class: 'chips' });
@@ -85,7 +116,8 @@ export function renderReturns(el) {
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.line.name),
             // الكمية المبيعة مع وحدتها وسعر الواحدة — «بيع 600» وحدها تُقرأ سعرًا لا كمية
             h('span', { class: 'row-sub' }, 'بيع ', num(formatQty(r.sold)), ` ${unitOf(r.line.unit).short} × `, num(formatMoney(r.line.unit_price, cur)),
-              r.returned ? [' — رُجع ', num(formatQty(r.returned))] : null)),
+              r.returned ? [' — رُجع ', num(formatQty(r.returned))] : null),
+            ...lineSerials(invoice, r.line).map((u) => h('span', { class: 'cl-note' }, icon(matched.has(r.line.id) ? 'check' : 'phone', 13), num(u.n2 ? `${u.n} / ${u.n2}` : u.n)))),
           r.returnable ? h('div', { class: 'stepper' },
             h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => { picks.set(r.line.id, Math.max(0, qn - stepSize)); paintRows(); } }, icon('minus', 18)),
             h('span', { class: 'stepper-val num' }, formatQty(qn)),
@@ -115,12 +147,14 @@ export function renderReturns(el) {
     }
     paintRows();
     paintRefund();
-    let busy = false;
+    let busy = false, asked = false;
     // exchange: بعد تسجيل المرتجع تُفتح شاشة البيع وللزبون رصيده، فيدفع الفرق فقط (أو يُرد له الباقي)
     async function save(close, exchange) {
       if (busy) return;
       const chosen = rows.filter((r) => picks.get(r.line.id) > 0).map((r) => ({ line: r.line, qty: picks.get(r.line.id) }));
       if (!chosen.length) { feedback.error(); toast('اختر صنفًا واحدًا على الأقل', { kind: 'error' }); return; }
+      // جهاز اختير بلا مسح رقمه: تأكيد واحد بضغطة ثانية
+      if (!asked && chosen.some((r) => lineSerials(invoice, r.line).length && !matched.has(r.line.id))) { asked = true; feedback.error(); toast('قارن رقم الجهاز بالمكتوب على الفاتورة، ثم اضغط مرة أخرى للتسجيل', { kind: 'info', ms: 5000 }); return; }
       busy = true;
       try {
         const r = await app.sales.processReturn(invoice.id, chosen, refund);
@@ -141,14 +175,16 @@ export function renderReturns(el) {
       } catch (e) { busy = false; feedback.error(); toast(e.message, { kind: 'error' }); }
     }
     openSheet((close) => h('div', null,
+      withSerials ? h('div', null, h('div', { class: 'input-row' }, snIn, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'امسح رقم الجهاز', onclick: async () => { const c = await scanOnce('امسح رقم الجهاز المرتجع'); if (c) checkDevice(c); } }, icon('scan'))), verdict) : null,
       h('p', { class: 'muted' }, 'اختر ما يرجعه الزبون:'),
       body, totalEl, refundChips, refundNote,
       button('سجّل المرتجع', { block: true, size: 'lg', icon: 'check', onclick: () => save(close, false) }),
       button('بدّل ببضاعة أخرى', { kind: 'outline', block: true, icon: 'swap', onclick: () => save(close, true) }),
       h('p', { class: 'muted small' }, 'التبديل: يُسجَّل المرتجع ثم تفتح شاشة البيع، ويدفع الزبون فرق السعر فقط.'),
     ), { title: `مرتجع من ${invoice.number}${cust ? ` — ${cust.name}` : ''}` });
+    if (serial) checkDevice(serial); else if (withSerials) setTimeout(() => snIn.focus(), 150);
   }
 
   el.append(header('مرتجع وتبديل', { back: true }), h('div', { class: 'page' }, h('div', { class: 'search-row' }, icon('search', 20), q), list));
-  load();
+  load().then(() => { if (params.invoice) { history.replaceState(null, '', '#/sale/returns'); openInvoice(params.invoice, params.serial || null); } });
 }

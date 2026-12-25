@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -138,6 +138,8 @@ create table if not exists public.cashier_products (
   cost_milli    bigint,                                -- التكلفة نفسها بأجزاء الأغورة؛ null = بلا كسر (0022)
   sell_price    bigint not null default 0,
   wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
+  track_serial  boolean not null default false,       -- لكل قطعة منه رقم خاص: IMEI أو رقم تسلسلي (0026)
+  warranty_months integer,                            -- أشهر الضمان المكتوبة على فاتورة الجهاز؛ null = بلا (0026)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
   low_stock     bigint,                               -- حدّ التنبيه بالألف؛ null = الافتراضي
   track_expiry  boolean not null default false,
@@ -2524,5 +2526,71 @@ grant execute on function public.cashier_phone_send(uuid), public.cashier_phone_
 -- ملاحظات الأصناف على الفاتورة لا على سطورها: السطور إضافة فقط لا يُعاد رفعها، والفاتورة تُرفع من جديد وحدها بعد تحديث الخادم.
 -- آمن لإعادة التشغيل.
 alter table public.cashier_invoices add column if not exists notes jsonb;
+
+-- ===== 0026_serials.sql =====
+-- أرقام الأجهزة (IMEI والأرقام التسلسلية). آمن لإعادة التشغيل.
+-- الباركود يعرّف الموديل، والرقم يعرّف الجهاز نفسه. كل ما يحدث له سطر يُضاف ولا يُعدَّل، وحاله يُحسب من سطوره
+-- (src/domain/serials.js). لا قيد فريد على الرقم عمدًا: جهازا كاشير باعا القطعة نفسها بلا إنترنت يُرفع بيعهما كلاهما فيظهر الخطأ.
+-- ورقم الجهاز يُنسخ على الفاتورة: cashier_invoices.notes = {"serials": {"0": [{"n": "رقمه", "n2": "الثاني", "w": "نهاية الضمان"}]}}.
+
+alter table public.cashier_products add column if not exists track_serial boolean not null default false;
+alter table public.cashier_products add column if not exists warranty_months integer;
+
+create table if not exists public.cashier_serial_entries (
+  id uuid primary key, shop_id uuid not null references public.cashier_shops(id) on delete cascade,
+  product_id uuid not null,
+  serial text not null check (length(serial) between 4 and 40),
+  serial2 text check (serial2 is null or length(serial2) <= 40),   -- IMEI الشريحة الثانية
+  type text not null check (type in ('opening', 'purchase', 'sale', 'sale_return', 'sale_void', 'purchase_return', 'purchase_void', 'damage', 'remove', 'info')),
+  invoice_id uuid,                                -- الفاتورة التي كتبت السطر
+  ref_id uuid,                                    -- الفاتورة التي يعكسها (مرتجع أو إلغاء)
+  position smallint,                              -- موضع سطره في الفاتورة
+  cost bigint, price bigint,                      -- تكلفة هذا الجهاز وسعره الخاص؛ null = كما هو
+  note text check (note is null or length(note) <= 200),
+  warranty_until date,
+  device_id uuid, created_by uuid,
+  created_at timestamptz not null default now(), server_seq bigint, server_at timestamptz
+);
+create index if not exists cashier_serial_entries_serial on public.cashier_serial_entries (shop_id, serial);
+
+do $$
+declare
+  t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_serial_entries', 'append')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop trigger if exists sync_stamp on public.%I', t.tbl);
+    execute format('create trigger sync_stamp before insert or update on public.%I
+                    for each row execute function public.cashier_sync_stamp(%L)', t.tbl, t.mode);
+    execute format('drop trigger if exists sync_head on public.%I', t.tbl);
+    execute format('create trigger sync_head after insert or update on public.%I
+                    for each row execute function public.cashier_sync_head()', t.tbl);
+    execute format('create index if not exists %I on public.%I (shop_id, server_seq)', t.tbl || '_pull', t.tbl);
+    execute format('alter table public.%I enable row level security', t.tbl);
+    execute format('revoke all on public.%I from anon', t.tbl);
+    execute format('grant select, insert on public.%I to authenticated', t.tbl);
+    execute format('drop policy if exists member_select on public.%I', t.tbl);
+    execute format('create policy member_select on public.%I for select to authenticated
+                    using (public.cashier_is_member(shop_id))', t.tbl);
+  end loop;
+end $$;
+
+-- الكتابة تشترط الترخيص كباقي جداول المحل (0003)
+do $$
+declare t record;
+begin
+  for t in
+    select * from (values
+      ('cashier_serial_entries', 'append')
+    ) as x(tbl, mode)
+  loop
+    execute format('drop policy if exists member_insert on public.%I', t.tbl);
+    execute format('create policy member_insert on public.%I for insert to authenticated
+                    with check (public.cashier_can_write(shop_id))', t.tbl);
+  end loop;
+end $$;
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

@@ -2,6 +2,7 @@
 import { normalizeArabic, searchProducts } from './product.js';
 import { ACTIONS, allowedAction } from './actions.js';
 import { matchesInvoiceNumber } from './numbering.js';
+import { normalizeSerial, invoiceSerials } from './serials.js';
 
 const words = (q) => normalizeArabic(q).split(' ').filter(Boolean);
 const digitsOf = (s) => normalizeArabic(s).replace(/\D/g, '').replace(/^0+/, '');
@@ -51,7 +52,15 @@ export function findAll(query, data = {}, ctx = {}, limit = 5) {
   const actions = findActions(query, ctx, limit);
   // رقم فاتورة: فيه رقم، ولا يشبه رقم جوال أو باركود
   const invoices = /\d/.test(q) && q.replace(/\D/g, '').length <= 7 ? (data.invoices || []).filter((i) => i.number && matchesInvoiceNumber(i.number, query)).slice(0, limit) : [];
+  // رقم جهاز (IMEI) كُتب كله أو آخره: من أرقام الفواتير نفسها
+  const sn = normalizeSerial(query);
+  const devices = [];
+  if (sn.length >= 5 && /\d/.test(sn)) {
+    const seen = new Set();
+    for (const i of data.invoices || []) for (const u of invoiceSerials(i)) if (!seen.has(u.n) && (u.n.includes(sn) || (u.n2 && u.n2.includes(sn)))) { seen.add(u.n); devices.push({ id: u.n, serial: u.n, serial2: u.n2 || null }); }
+  }
   return [
+    { kind: 'serial', items: devices.slice(0, limit), s: 5 },
     { kind: 'action', items: actions, s: best(actions, (a) => a.label) },
     { kind: 'customer', items: customers, s: best(customers, (c) => c.name) + 0.4 },
     { kind: 'supplier', items: suppliers, s: best(suppliers, (c) => c.name) + 0.3 },

@@ -21,7 +21,8 @@ export const TABLES = [
   { name: 'products', remote: 'cashier_products', mode: 'lww', columns: {
     id: null, shop_id: null, name: '', barcode: null, internal_code: false, category_id: null, unit: 'piece',
     cost_price: 0, cost_milli: null, sell_price: 0, wholesale_price: null, currency: 'ILS', low_stock: null, track_expiry: false, expiry_date: null,
-    is_quick: false, quick_sort: 0, parent_id: null, variant: null, note: null, scale_code: null, ...LWW } },
+    is_quick: false, quick_sort: 0, parent_id: null, variant: null, note: null, scale_code: null,
+    track_serial: false, warranty_months: null, ...LWW } },
   { name: 'product_units', remote: 'cashier_product_units', mode: 'lww', columns: {
     id: null, shop_id: null, product_id: null, name: '', factor: 1000, barcode: null, sell_price: null, wholesale_price: null, ...LWW } },
   { name: 'product_images', remote: 'cashier_product_images', mode: 'lww', columns: {
@@ -96,12 +97,15 @@ export const TABLES = [
   { name: 'loyalty_entries', remote: 'cashier_loyalty_entries', mode: 'append', columns: {
     id: null, shop_id: null, customer_id: null, type: 'adjust', points: 0, amount: 0, invoice_id: null,
     note: null, device_id: null, created_by: null, ...APPEND } },
+  { name: 'serial_entries', remote: 'cashier_serial_entries', mode: 'append', columns: {
+    id: null, shop_id: null, product_id: null, serial: '', serial2: null, type: 'opening', invoice_id: null, ref_id: null, position: null,
+    cost: null, price: null, note: null, warranty_until: null, device_id: null, created_by: null, ...APPEND } },
 ];
 
 /** جداول تُدمج حقلًا حقلًا حين يُعدَّل السجل على جهازين (domain/merge.js mergeRow). */
 export const MERGED = new Set(['products', 'product_units']);
 /** أعمدة أُضيفت إلى جداول الدمج بعد إصدارها الأول: خادم لم يُحدَّث يرجعها فارغة. */
-export const LATE_COLUMNS = { products: ['scale_code', 'wholesale_price', 'cost_milli'], product_units: ['wholesale_price'] };
+export const LATE_COLUMNS = { products: ['scale_code', 'wholesale_price', 'cost_milli', 'track_serial', 'warranty_months'], product_units: ['wholesale_price'] };
 
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.name, t]));
 export const SYNCED = TABLES.map((t) => t.name);

@@ -6,6 +6,7 @@ import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
 import { normalizeArabic } from './product.js';
 import { invoiceMemo, lineNote } from './cart.js';
+import { lineSerials, serialsLine, invoiceSerials, normalizeSerial } from './serials.js';
 
 /**
  * دعوة لمتجر المحل على رفّ تُطبع أسفل الفاتورة والسند (رمز QR + الرابط): الزبون يمسحها فيتصفح الأصناف ويطلب من جواله.
@@ -80,13 +81,19 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
       name: l.name,
       calc: `${formatQty(l.qty)} × ${formatMoney(l.unit_price, cur, { symbol: false })}${l.discount ? ` − ${formatMoney(l.discount, cur, { symbol: false })}` : ''}`,
       total: m(l.total),
-      ...(lineNote(invoice, l) ? { note: lineNote(invoice, l) } : {}),
+      ...rowNote(invoice, l),
     })),
     totals,
     memo: invoiceMemo(invoice),
     foot: invoice.type === 'sale' && !voided ? 'شكرًا لتعاملكم معنا' : '',
     promo: invoice.type === 'sale' && !voided ? storePromo(shop) : null,
   };
+}
+
+/** ما يُطبع تحت اسم الصنف: رقم جهازه وضمانه، ثم ملاحظته. */
+function rowNote(invoice, l) {
+  const text = [serialsLine(lineSerials(invoice, l)), lineNote(invoice, l)].filter(Boolean).join(' — ');
+  return text ? { note: text } : {};
 }
 
 /** الاسم المكتوب على فاتورة بيع لزبون عابر (بلا حساب)، أو ''. */
@@ -189,6 +196,7 @@ export function invoiceText(model) {
  */
 export function filterInvoices(invoices, { query = '', type = '', from = null } = {}, { customerNames = new Map(), supplierNames = new Map(), productHits = new Set() } = {}) {
   const q = normalizeArabic(query);
+  const serial = normalizeSerial(query);
   return invoices.filter((i) => {
     if (i.deleted) return false;
     if (type === 'void' ? !isVoid(i) : isVoid(i)) return false;
@@ -202,6 +210,8 @@ export function filterInvoices(invoices, { query = '', type = '', from = null } 
     const digits = String(query).replace(/\D/g, '');
     if (digits.length >= 3 && i.contact_phone && String(i.contact_phone).replace(/\D/g, '').includes(digits)) return true;
     if (i.notes && [i.notes.memo, ...Object.values(i.notes.lines || {})].some((n) => n && normalizeArabic(n).includes(q))) return true;
+    // رقم الجهاز (IMEI) المكتوب على الفاتورة
+    if (serial.length >= 4 && invoiceSerials(i).some((u) => u.n.includes(serial) || (u.n2 && u.n2.includes(serial)))) return true;
     return !!i.contact_address && normalizeArabic(i.contact_address).includes(q);
   }).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 }

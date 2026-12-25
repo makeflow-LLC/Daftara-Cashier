@@ -19,10 +19,11 @@ import { productMenu } from '../products/menu.js';
 import { showReceipt } from '../sale/receipt.js';
 import { openAssistant, canAsk } from '../ask/ask.js';
 import { canSuggest } from '../ask/agent.js';
+import { openSerial } from '../serials/ui.js';
 import { actionCtx, runAction, openCustomer } from '../actions.js';
 
 const RECENT = 'cashier-found'; // آخر ما فُتح من البحث على هذا الجهاز [{ kind, id }]
-const TITLES = { action: 'شاشات وأعمال', customer: 'الزبائن', supplier: 'التجار', product: 'الأصناف', invoice: 'الفواتير' };
+const TITLES = { action: 'شاشات وأعمال', customer: 'الزبائن', supplier: 'التجار', product: 'الأصناف', serial: 'أجهزة برقمها', invoice: 'الفواتير' };
 const readRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]') || []; } catch { return []; } };
 const remember = (kind, id) => { try { localStorage.setItem(RECENT, JSON.stringify(pushRecent(readRecent(), { kind, id }))); } catch { /* وضع خاص */ } };
 
@@ -66,6 +67,7 @@ export function openSearch() {
         go(kind, x.id, () => (app.can('products') && !readOnly ? navigate(`/products/edit?id=${x.id}`) : productMenu(x.id))),
         app.can('sell') && !readOnly ? act('بِعه', go(kind, x.id, () => navigate(`/sale?add=${x.id}`))) : null);
     }
+    if (kind === 'serial') return line(h('span', { class: 'row-ic' }, icon('phone', 22)), num(x.serial), 'افتح بطاقة الجهاز: لمن بِيع ومتى', null, () => { feedback.tap(); close(); openSerial(x.serial); });
     return line(h('span', { class: 'row-ic' }, icon(x.type === 'purchase' ? 'truck' : 'receipt', 22)), [`${INVOICE_TITLES[x.type] || 'فاتورة'} `, num(x.number)], [num(dateTimeText(x.created_at)), x.status === 'void' ? ' · ملغاة' : ''], money(x.total, x.currency),
       go(kind, x.id, () => showReceipt(x.id, { doneLabel: 'إغلاق', doneIcon: 'x', manage: true })));
   }
