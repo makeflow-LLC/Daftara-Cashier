@@ -1,11 +1,12 @@
 // بيانات الأصناف على الجهاز: قراءة، بحث بالباركود، حفظ (مع حركة المخزون وسجل الأسعار والعبوات) — في معاملة واحدة.
 // مستقلة عن الواجهة فتُختبر وحدها (tests/products.test.mjs).
-import { signedQty, avgFields, costFields, fineCost, revalueMovements } from '../../domain/stock.js';
+import { signedQty, avgFields, costFields, fineCost, knownFine, revalueMovements } from '../../domain/stock.js';
 import { normalizeBarcode, internalBarcode, isInternalBarcode, isAcceptableBarcode, isShareableBarcode, validateProduct, validatePack } from '../../domain/product.js';
 import { normalizeScaleCode, parseScaleBarcode, scaleQuantity } from '../../domain/scale.js';
 import { mainPack } from '../../domain/units.js';
 import { linkPlan } from '../../domain/link.js';
 import { sameValue } from '../../domain/merge.js';
+import { isModel, isVariant, foldFamilies, sortVariants, cleanValues, modelProblem, newVariants, droppedVariants, variantProduct, followModel, splitStock } from '../../domain/variants.js';
 import { markExisting } from '../../domain/starter.js';
 import { uuid } from '../../core/ids.js';
 
@@ -15,16 +16,140 @@ export function createProductRepo({ db, store, getContext }) {
     return new Map(rows.map((s) => [s.product_id, s]));
   }
 
+  const fail = (errors) => Object.assign(new Error(Object.values(errors)[0]), { errors });
+
+  /** يتحقق من حقول الصنف وباركوداته قبل الكتابة. يرجع { data, warnings } أو يرمي خطأ فيه errors. */
+  async function prepare(input, { packs, was }) {
+    const data = { ...input, barcode: input.barcode ? normalizeBarcode(input.barcode) : null, name: String(input.name || '').trim() };
+    if ('scale_code' in input) data.scale_code = input.scale_code ? normalizeScaleCode(input.scale_code) : null;
+    data.cost_milli = costFields(fineCost(data.cost_price, data.cost_milli)).cost_milli;
+    const current = was && data.id ? await db.products.get(data.id) : null;
+    if (current) {
+      const same = (k) => sameValue(data[k], was[k]);
+      const costSame = same('cost_price') && same('cost_milli'); // التكلفة وكسرها معًا
+      for (const k of Object.keys(data)) if (k in current && (k === 'cost_price' || k === 'cost_milli' ? costSame : same(k))) data[k] = current[k];
+    }
+    const v = validateProduct(data);
+    if (input.scale_code && !data.scale_code) { v.ok = false; v.errors.scale_code = 'رقم الميزان أرقام فقط (حتى 6)'; }
+    if (!v.ok) throw Object.assign(new Error('invalid'), { errors: v.errors });
+    if (data.scale_code) {
+      const dup = await repo.findByScaleCode(data.scale_code);
+      if (dup && dup.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { scale_code: `رقم الميزان مسجّل لـ «${dup.name}»` } });
+    }
+    if (data.barcode) {
+      const dup = await repo.findByCode(data.barcode);
+      if (dup && dup.product.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { barcode: `هذا الباركود مسجّل لـ «${dup.product.name}»` } });
+    }
+    // باركود واحد لا يكون للقطعة وللعبوة معًا (ولا لعبوتين): الماسح لن يعرف أيهما يبيع
+    const packCodes = (packs || (data.id ? (await db.product_units.where('product_id').equals(data.id).toArray()).filter((u) => !u.deleted) : []))
+      .map((pk) => normalizeBarcode(pk.barcode)).filter(Boolean);
+    if ((data.barcode && packCodes.includes(data.barcode)) || new Set(packCodes).size !== packCodes.length) {
+      throw Object.assign(new Error('duplicate'), { errors: { packs: 'باركود القطعة وباركود العبوة لا يكونان نفس الرقم' } });
+    }
+    for (const pk of packs || []) {
+      const err = validatePack(pk);
+      if (err) throw Object.assign(new Error('invalid pack'), { errors: { packs: err } });
+      if (pk.barcode) {
+        const dup = await repo.findByCode(pk.barcode);
+        if (dup && dup.product.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { packs: `باركود العبوة مسجّل لـ «${dup.product.name}»` } });
+      }
+    }
+    return { data, warnings: v.warnings };
+  }
+
+  /** يكتب الصنف وما يتبعه (سجل السعر، حركة الكمية، إعادة تقييم التكلفة، العبوات) داخل معاملة مفتوحة. */
+  async function writeRow(w, data, before, { qty = null, packs = null, was = null }) {
+    const isNew = !before;
+    const p = await w.put('products', data);
+    const fine = fineCost(p.cost_price, p.cost_milli);
+    const costs = costFields(fine);
+    // سجل الأسعار
+    if (!isNew && (before.sell_price !== p.sell_price || before.cost_price !== p.cost_price)) {
+      await w.append('price_history', {
+        product_id: p.id, old_sell: before.sell_price, new_sell: p.sell_price,
+        old_cost: before.cost_price, new_cost: p.cost_price, reason: 'manual',
+      });
+    }
+    // المخزون: حركة لا رقم
+    if (qty !== null && Number.isSafeInteger(qty)) {
+      if (isNew) {
+        // كمية سالبة (بِيع منه قبل تسجيله) تبقى سالبة: تسوية لا رصيد افتتاحي
+        if (qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), ...costs, note: 'رصيد افتتاحي' });
+        else if (qty < 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty, unit_cost: null, note: 'رصيد افتتاحي' });
+      } else {
+        const s = await db.stock.get(p.id);
+        const diff = qty - (s?.qty ?? 0);
+        if (diff !== 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty: diff, ...costs, note: 'تعديل من بطاقة الصنف' });
+      }
+    }
+    // التكلفة عُدّلت يدويًا والبضاعة موجودة: نعيد تقييم المخزون بها (خروج ثم دخول بنفس الكمية)،
+    // فيصير متوسط التكلفة = ما كتبه صاحب المحل، ويُحسب ربح البيع القادم به.
+    if (!isNew && fine > 0 && fineCost(before.cost_price, before.cost_milli) !== fine) {
+      for (const m of revalueMovements(await db.stock.get(p.id), fine)) await w.append('movements', { product_id: p.id, ...m });
+    }
+    // العبوات
+    if (packs) {
+      const existing = await db.product_units.where('product_id').equals(p.id).toArray();
+      const keep = new Set();
+      const opened = new Map((was?.units || []).map((u) => [u.id, u]));
+      const samePack = (a, b) => ['factor', 'barcode', 'sell_price', 'wholesale_price'].every((k) => sameValue(a[k] || null, b[k] || null)) && a.name.trim() === b.name.trim();
+      for (const pk of packs) {
+        if (opened.has(pk.id) && samePack(pk, opened.get(pk.id))) { keep.add(pk.id); continue; }
+        const u = await w.put('product_units', {
+          id: pk.id, product_id: p.id, name: pk.name.trim(), factor: pk.factor,
+          barcode: pk.barcode ? normalizeBarcode(pk.barcode) : null, sell_price: pk.sell_price ?? null, wholesale_price: pk.wholesale_price ?? null, deleted: false,
+        });
+        keep.add(u.id);
+      }
+      for (const u of existing) if (!u.deleted && !keep.has(u.id) && (!was || opened.has(u.id))) await w.remove('product_units', u.id);
+    }
+    // الكتالوج المشترك: باركود حقيقي + اسم فقط (يُرفع لاحقًا مع المزامنة)
+    if (p.barcode && isShareableBarcode(p.barcode) && (isNew || before.name !== p.name || before.barcode !== p.barcode)) {
+      const q = (await db.meta.get('catalogQueue'))?.value || [];
+      q.push({ barcode: p.barcode, name: p.name });
+      await db.meta.put({ key: 'catalogQueue', value: q.slice(-500) });
+    }
+    return p;
+  }
+
+  /** تغيير الموديل يصل إلى مقاساته: الاسم والتصنيف دائمًا، والسعر لمن كان بسعر الموديل. */
+  async function passDown(w, before, after, kids) {
+    for (const k of kids) {
+      const ch = k.deleted ? null : followModel(k, before, after);
+      if (ch) await writeRow(w, { ...k, ...ch }, k, {});
+    }
+  }
+
+  async function modelBlocked(p) {
+    if (!p || p.deleted) return 'الصنف غير موجود';
+    if (isVariant(p)) return 'هذا مقاس من موديل — أضف المقاسات من بطاقة موديله';
+    if (p.scale_code) return 'لهذا الصنف رقم في الميزان — المقاسات لما يُباع بلا ميزان';
+    if ((await db.product_units.where('product_id').equals(p.id).toArray()).some((u) => !u.deleted)) return 'لهذا الصنف كرتونة أو عبوة — احذفها من بطاقته أولًا';
+    if ((await db.wh_stock.where('product_id').equals(p.id).toArray()).some((s) => s.qty > 0)) return 'منه بضاعة في المخزن — انقلها إلى المحل أولًا، ثم وزّعها على المقاسات';
+    if (p.track_serial && (await db.serial_entries.where('product_id').equals(p.id).count())) return 'لهذا الصنف أرقام أجهزة مسجّلة — أنشئ موديلًا جديدًا بدل تحويله';
+    if ((await db.movements.where('product_id').equals(p.id).toArray()).some((m) => m.expiry_date)) return 'لهذا الصنف تواريخ صلاحية بالدفعات — أنشئ موديلًا جديدًا بدل تحويله';
+    return null;
+  }
+
+  const kidsOf = (id) => db.products.where('parent_id').equals(id).toArray();
+  /** موديل حُذف مع مقاساته: التراجع يعيد ما حُذف معه لا ما حُذف قبله. */
+  const removedWith = new Map();
+
   const repo = {
-    async list() {
+    /**
+     * الأصناف التي تُباع بكمياتها. الموديل (domain/variants.js) ليس منها: مقاساته وألوانه أصناف بأسمائها.
+     * families: الموديل سطر واحد وتحته kids بمجموع كمياتها. models: القائمة نفسها ومعها سطور الموديلات.
+     */
+    async list({ families = false, models = false } = {}) {
       const [products, stock, units] = await Promise.all([db.products.toArray(), stockMap(), db.product_units.toArray()]);
       // العبوة الرئيسية لكل صنف (الكرتونة): للعرض «1 كرتونة و22 قطعة» وللبيع والشراء بالكرتونة
       const byProduct = new Map();
       for (const u of units) { if (!u.deleted) byProduct.set(u.product_id, [...(byProduct.get(u.product_id) || []), u]); }
-      return products
-        .filter((p) => !p.deleted)
+      const all = products
+        .filter((p) => !p.deleted && (families || models || !isModel(p)))
         .map((p) => ({ ...p, qty: stock.get(p.id)?.qty ?? 0, ...avgFields(stock.get(p.id), p), pack: mainPack(byProduct.get(p.id)) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      return families ? foldFamilies(all) : all;
     },
 
     async get(id) {
@@ -35,8 +160,11 @@ export function createProductRepo({ db, store, getContext }) {
         db.product_images.where('product_id').equals(id).toArray(),
         db.stock.get(id),
       ]);
+      const parent = p.parent_id ? await db.products.get(p.parent_id) : null;
       return {
         ...p,
+        ...(isModel(p) ? { kids: await repo.variants(id) } : {}),
+        ...(parent && !parent.deleted ? { parent } : {}),
         qty: s?.qty ?? 0,
         ...avgFields(s, p),
         units: units.filter((u) => !u.deleted),
@@ -44,7 +172,15 @@ export function createProductRepo({ db, store, getContext }) {
       };
     },
 
-    /** يجد الصنف (أو عبوته) بالباركود. يرجع {product, pack} أو null. */
+    /** مقاسات موديل وألوانه بكمياتها، بترتيب قوائمه. */
+    async variants(modelId) {
+      const model = await db.products.get(modelId);
+      const kids = (await kidsOf(modelId)).filter((k) => !k.deleted);
+      const stock = await db.stock.bulkGet(kids.map((k) => k.id));
+      return sortVariants(model, kids.map((k, i) => ({ ...k, qty: stock[i]?.qty ?? 0, ...avgFields(stock[i], k) })));
+    },
+
+    /** يجد الصنف (أو عبوته) بالباركود. يرجع {product, pack} أو null. الموديل يرجع نفسه: الشاشة تسأل أي مقاس. */
     async findByCode(raw) {
       const code = normalizeBarcode(raw);
       if (!code) return null;
@@ -101,99 +237,66 @@ export function createProductRepo({ db, store, getContext }) {
      *   was      — الصنف كما فُتحت بطاقته (repo.get): ما لم يغيّره فيها لا يُكتب، فلا يرجع سعر أو عبوة تغيّرا بعد فتحها
      * يرجع {product} أو يرمي خطأ فيه errors.
      */
-    async save(input, { qty = null, packs = null, was = null } = {}) {
-      const data = { ...input, barcode: input.barcode ? normalizeBarcode(input.barcode) : null, name: String(input.name || '').trim() };
-      if ('scale_code' in input) data.scale_code = input.scale_code ? normalizeScaleCode(input.scale_code) : null;
-      data.cost_milli = costFields(fineCost(data.cost_price, data.cost_milli)).cost_milli;
-      const current = was && data.id ? await db.products.get(data.id) : null;
-      if (current) {
-        const same = (k) => sameValue(data[k], was[k]);
-        const costSame = same('cost_price') && same('cost_milli'); // التكلفة وكسرها معًا
-        for (const k of Object.keys(data)) if (k in current && (k === 'cost_price' || k === 'cost_milli' ? costSame : same(k))) data[k] = current[k];
-      }
-      const v = validateProduct(data);
-      if (input.scale_code && !data.scale_code) { v.ok = false; v.errors.scale_code = 'رقم الميزان أرقام فقط (حتى 6)'; }
-      if (!v.ok) throw Object.assign(new Error('invalid'), { errors: v.errors });
-      if (data.scale_code) {
-        const dup = await repo.findByScaleCode(data.scale_code);
-        if (dup && dup.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { scale_code: `رقم الميزان مسجّل لـ «${dup.name}»` } });
-      }
-      if (data.barcode) {
-        const dup = await repo.findByCode(data.barcode);
-        if (dup && dup.product.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { barcode: `هذا الباركود مسجّل لـ «${dup.product.name}»` } });
-      }
-      // باركود واحد لا يكون للقطعة وللعبوة معًا (ولا لعبوتين): الماسح لن يعرف أيهما يبيع
-      const packCodes = (packs || (data.id ? (await db.product_units.where('product_id').equals(data.id).toArray()).filter((u) => !u.deleted) : []))
-        .map((pk) => normalizeBarcode(pk.barcode)).filter(Boolean);
-      if ((data.barcode && packCodes.includes(data.barcode)) || new Set(packCodes).size !== packCodes.length) {
-        throw Object.assign(new Error('duplicate'), { errors: { packs: 'باركود القطعة وباركود العبوة لا يكونان نفس الرقم' } });
-      }
-      for (const pk of packs || []) {
-        const err = validatePack(pk);
-        if (err) throw Object.assign(new Error('invalid pack'), { errors: { packs: err } });
-        if (pk.barcode) {
-          const dup = await repo.findByCode(pk.barcode);
-          if (dup && dup.product.id !== data.id) throw Object.assign(new Error('duplicate'), { errors: { packs: `باركود العبوة مسجّل لـ «${dup.product.name}»` } });
-        }
-      }
-
+    async save(input, opts = {}) {
+      const { packs = null, was = null } = opts;
+      const { data, warnings } = await prepare(input, { packs, was });
       const before = data.id ? await db.products.get(data.id) : null;
-      const isNew = !before;
-      const ctx = getContext();
       const product = await store.write(async (w) => {
-        const p = await w.put('products', data);
-        const fine = fineCost(p.cost_price, p.cost_milli);
-        const costs = costFields(fine);
-        // سجل الأسعار
-        if (!isNew && (before.sell_price !== p.sell_price || before.cost_price !== p.cost_price)) {
-          await w.append('price_history', {
-            product_id: p.id, old_sell: before.sell_price, new_sell: p.sell_price,
-            old_cost: before.cost_price, new_cost: p.cost_price, reason: 'manual',
-          });
-        }
-        // المخزون: حركة لا رقم
-        if (qty !== null && Number.isSafeInteger(qty)) {
-          if (isNew) {
-            // كمية سالبة (بِيع منه قبل تسجيله) تبقى سالبة: تسوية لا رصيد افتتاحي
-            if (qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), ...costs, note: 'رصيد افتتاحي' });
-            else if (qty < 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty, unit_cost: null, note: 'رصيد افتتاحي' });
-          } else {
-            const s = await db.stock.get(p.id);
-            const diff = qty - (s?.qty ?? 0);
-            if (diff !== 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty: diff, ...costs, note: 'تعديل من بطاقة الصنف' });
-          }
-        }
-        // التكلفة عُدّلت يدويًا والبضاعة موجودة: نعيد تقييم المخزون بها (خروج ثم دخول بنفس الكمية)،
-        // فيصير متوسط التكلفة = ما كتبه صاحب المحل، ويُحسب ربح البيع القادم به.
-        if (!isNew && fine > 0 && fineCost(before.cost_price, before.cost_milli) !== fine) {
-          for (const m of revalueMovements(await db.stock.get(p.id), fine)) await w.append('movements', { product_id: p.id, ...m });
-        }
-        // العبوات
-        if (packs) {
-          const existing = await db.product_units.where('product_id').equals(p.id).toArray();
-          const keep = new Set();
-          const opened = new Map((was?.units || []).map((u) => [u.id, u]));
-          const samePack = (a, b) => ['factor', 'barcode', 'sell_price', 'wholesale_price'].every((k) => sameValue(a[k] || null, b[k] || null)) && a.name.trim() === b.name.trim();
-          for (const pk of packs) {
-            if (opened.has(pk.id) && samePack(pk, opened.get(pk.id))) { keep.add(pk.id); continue; }
-            const u = await w.put('product_units', {
-              id: pk.id, product_id: p.id, name: pk.name.trim(), factor: pk.factor,
-              barcode: pk.barcode ? normalizeBarcode(pk.barcode) : null, sell_price: pk.sell_price ?? null, wholesale_price: pk.wholesale_price ?? null, deleted: false,
-            });
-            keep.add(u.id);
-          }
-          for (const u of existing) if (!u.deleted && !keep.has(u.id) && (!was || opened.has(u.id))) await w.remove('product_units', u.id);
-        }
-        // الكتالوج المشترك: باركود حقيقي + اسم فقط (يُرفع لاحقًا مع المزامنة)
-        if (p.barcode && isShareableBarcode(p.barcode) && (isNew || before.name !== p.name || before.barcode !== p.barcode)) {
-          const q = (await db.meta.get('catalogQueue'))?.value || [];
-          q.push({ barcode: p.barcode, name: p.name });
-          await db.meta.put({ key: 'catalogQueue', value: q.slice(-500) });
-        }
+        const p = await writeRow(w, data, before, opts);
+        if (isModel(before)) await passDown(w, before, p, await kidsOf(p.id));
         return p;
       });
-      return { product, isNew, warnings: v.warnings, deviceId: ctx.deviceId };
+      return { product, isNew: !before, warnings, deviceId: getContext().deviceId };
     },
+
+    /**
+     * يحفظ موديلًا بمقاساته وألوانه في معاملة واحدة (domain/variants.js). input: حقول الموديل (id للتعديل، أو صنف موجود يصير موديلًا).
+     *   sizes, colors  القوائم كاملة، بترتيبها
+     *   qty            { variantKey: كمية } للمقاسات الجديدة: رصيدها الافتتاحي (أو نصيبها من مخزون الصنف الذي صار موديلًا)
+     *   codes          true = باركود داخلي لكل مقاس جديد بلا باركود
+     * ما أُزيل من القوائم يُحذف مقاسه إن كانت كميته صفرًا، وإلا رُفض الحفظ.
+     * يرجع { product, isNew, added, removed, lost (كمية لم تُوزَّع) }.
+     */
+    async saveModel(input, { sizes = [], colors = [], qty = {}, codes = false, was = null } = {}) {
+      const lists = { sizes: cleanValues(sizes), colors: cleanValues(colors) };
+      const wrong = modelProblem(lists);
+      if (wrong) throw fail({ variants: wrong });
+      const old = input.id ? await db.products.get(input.id) : null;
+      const converting = !!old && !isModel(old);
+      const stock = old ? await db.stock.get(old.id) : null;
+      if (converting) { const why = await modelBlocked(old); if (why) throw fail({ variants: why }); }
+      const { data, warnings } = await prepare(input, { packs: null, was });
+      const kids = old ? await kidsOf(old.id) : [];
+      const gone = droppedVariants({ ...lists, kids });
+      const left = await db.stock.bulkGet(gone.map((k) => k.id));
+      const full = gone.find((k, i) => (left[i]?.qty || 0) !== 0);
+      if (full) throw fail({ variants: `«${full.name}» فيه كمية — صفّرها أو بِعها قبل حذف مقاسه أو لونه` });
+      const inWh = new Set((await db.wh_stock.toArray()).filter((s) => s.qty > 0).map((s) => s.product_id));
+      const stored = gone.find((k) => inWh.has(k.id));
+      if (stored) throw fail({ variants: `«${stored.name}» منه في المخزن — انقله قبل حذف مقاسه أو لونه` });
+      const fresh = newVariants({ ...lists, before: old && !converting ? old.variant : null, kids, qty });
+      const made = new Map();
+      if (codes) for (const f of fresh) if (!f.old?.barcode) made.set(f.key, await repo.nextInternalBarcode());
+      const { variant, expiry_date, ...own } = data;
+      const product = await store.write(async (w) => {
+        const p = await writeRow(w, { ...own, parent_id: null, variant: lists, scale_code: null, ...(converting || !old ? { expiry_date: null } : { expiry_date: old.expiry_date }) }, old, {});
+        for (const k of gone) await w.remove('products', k.id);
+        await passDown(w, converting ? null : old, p, kids.filter((k) => !gone.includes(k)));
+        const rows = [];
+        for (const f of fresh) {
+          const base = { ...variantProduct(p, f.v), expiry_date: expiry_date || null };
+          const code = f.old?.barcode && !(await repo.findByCode(f.old.barcode)) ? f.old.barcode : made.get(f.key) || null;
+          const row = await writeRow(w, { ...base, ...(f.old ? { id: f.old.id, deleted: false } : {}), barcode: code, internal_code: !!code && isInternalBarcode(code) }, f.old, {});
+          rows.push({ product_id: row.id, qty: f.qty });
+        }
+        const split = splitStock({ productId: p.id, stock: converting ? stock : null, fine: knownFine(converting ? stock : null, p), rows });
+        for (const m of split.movements) await w.append('movements', m);
+        return { p, lost: split.lost };
+      });
+      return { product: product.p, isNew: !old, added: fresh.length, removed: gone.length, lost: product.lost, warnings };
+    },
+    /** سبب يمنع تحويل صنف موجود إلى موديل، أو null. */
+    async modelBlocked(id) { return modelBlocked(await db.products.get(id)); },
 
     /**
      * أصناف جاهزة اختارها صاحب المحل (domain/starter.js) — كلها في معاملة واحدة. ما عنده صنف بنفس اسمه لا يُضاف.
@@ -283,11 +386,30 @@ export function createProductRepo({ db, store, getContext }) {
       return repo.save(rest, { packs });
     },
 
-    remove(id) {
-      return store.remove('products', id);
+    /** حذف موديل يحذف مقاساته معه، والتراجع يعيدها. */
+    async remove(id) {
+      const kids = (await kidsOf(id)).filter((k) => !k.deleted);
+      if (!kids.length) return store.remove('products', id);
+      return store.write(async (w) => {
+        for (const k of kids) await w.remove('products', k.id);
+        removedWith.set(id, kids.map((k) => k.id));
+        return w.remove('products', id);
+      });
     },
-    restore(id) {
-      return store.patch('products', id, { deleted: false });
+    async restore(id) {
+      const kids = removedWith.get(id) || [];
+      return store.write(async (w) => {
+        for (const k of kids) await w.patch('products', k, { deleted: false });
+        return w.patch('products', id, { deleted: false });
+      });
+    },
+    /** «هذا الباركود لمقاس من موديل»: يُكتب على المقاس. لا يستبدل باركودًا حقيقيًا. */
+    async setCode(id, raw) {
+      const p = await db.products.get(id);
+      const code = normalizeBarcode(raw);
+      if (!p || p.deleted) throw new Error('الصنف غير موجود');
+      if (p.barcode && p.barcode !== code && !isInternalBarcode(p.barcode)) throw new Error(`«${p.name}» له باركود آخر: ${p.barcode}`);
+      return (await repo.save({ ...p, barcode: code, internal_code: isInternalBarcode(code) })).product;
     },
 
     // ---------- التصنيفات ----------

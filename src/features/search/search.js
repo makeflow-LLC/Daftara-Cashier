@@ -125,7 +125,7 @@ export function openSearch() {
   if (isWide()) setTimeout(() => q.focus(), 60);
   paintIdle();
   if (canAsk()) canSuggest().then((yes) => { asks = yes; if (yes && open === sheet && q.value.trim()) paint(); });
-  Promise.all([app.customers.list(), app.can('purchases') ? app.inventory.suppliers() : [], app.products.list()])
+  Promise.all([app.customers.list(), app.can('purchases') ? app.inventory.suppliers() : [], app.products.list({ families: true }).then((l) => l.flatMap((p) => [p, ...(p.kids || [])]))])
     .then(([c, s, p]) => { data.customers = c; data.suppliers = s; data.products = p; if (open === sheet) paint(); });
 }
 

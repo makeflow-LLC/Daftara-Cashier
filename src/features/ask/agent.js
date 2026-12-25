@@ -26,7 +26,7 @@ export async function aiAvailable({ force = false } = {}) {
 
 /** أسماء الميزات الاختيارية المفعّلة في المحل (ليعرف المساعد ما المتاح). */
 function featureNames() {
-  const names = { orders: 'الطلبيات', quotes: 'عروض الأسعار', installments: 'التقسيط', loyalty: 'نقاط الولاء', serials: 'أرقام الأجهزة (IMEI)', accounting: 'المحاسبة والشيكات', wholesale: 'سعر الجملة' };
+  const names = { orders: 'الطلبيات', quotes: 'عروض الأسعار', installments: 'التقسيط', loyalty: 'نقاط الولاء', serials: 'أرقام الأجهزة (IMEI)', variants: 'المقاسات والألوان', expiry: 'تواريخ الانتهاء', accounting: 'المحاسبة والشيكات', wholesale: 'سعر الجملة' };
   return Object.keys(names).filter((k) => app.feature(k)).map((k) => names[k]);
 }
 

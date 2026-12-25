@@ -9,6 +9,7 @@ import { feedback } from '../../ui/feedback.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal, normalizeDigits } from '../../domain/money.js';
 import { QTY_SCALE, mainPack, packQtyText } from '../../domain/units.js';
+import { isVariant } from '../../domain/variants.js';
 import { app } from '../../core/app.js';
 import { pickProduct } from '../inventory/hub.js';
 import { checkSerial } from '../../domain/serials.js';
@@ -36,12 +37,21 @@ export function unknownBarcode(code, { context = 'sale', onNew, onDone, onSerial
       if (!p) return;
       try { await ensureTracked(p); await onSerial(p); } catch (e) { feedback.error(); toast(e.message, { kind: 'error', ms: 5000 }); }
     }) : null;
+    // ملابس بباركود المصنع: لكل مقاس باركوده
+    const size = app.feature('variants') ? opt('tag', 'مقاس أو لون من موديل مسجّل', 'اختر المقاس فيُحفظ هذا الباركود له', async () => {
+      const p = await pickProduct({ title: 'أي موديل ومقاس؟' });
+      if (!p) return;
+      try {
+        if (!isVariant(p)) throw new Error(`«${p.name}» ليس مقاسًا من موديل`);
+        await app.products.setCode(p.id, code); feedback.ok(); toast(`صار باركود «${p.name}»`, { kind: 'ok' }); if (onDone) onDone();
+      } catch (e) { feedback.error(); toast(e.message, { kind: 'error', ms: 5000 }); }
+    }) : null;
     // 15 رقمًا = IMEI على الأغلب: خياره أولًا
     const imei = device && /^\d{15}$/.test(c.serial);
     const rest = context === 'purchase' ? [box, piece, fresh] : [piece, box, fresh];
     return h('div', null,
       h('p', { class: 'muted' }, 'الباركود ', h('b', { class: 'num' }, code), ' غير مسجّل. ما هو؟'),
-      h('div', { class: 'list' }, ...(imei ? [device, ...rest] : [...rest, device]).filter(Boolean)),
+      h('div', { class: 'list' }, ...(imei ? [device, size, ...rest] : [size, ...rest, device]).filter(Boolean)),
       h('p', { class: 'muted small' }, 'الحبة والكرتونة صنف واحد: المخزون بالحبة، وبيع كرتونة ينقص 24 حبة وحده.'));
   }, { title: 'باركود جديد' });
 }

@@ -4,7 +4,7 @@
 
 export const FEATURES = Object.freeze({
   units:        { name: 'البيع بالمتر والوزن والعبوات', hint: 'متر، كيلو، أوقية، غرام، لتر، وكرتونة = عدة قطع' },
-  expiry:       { name: 'تواريخ الانتهاء', hint: 'تنبيه قبل انتهاء الصلاحية بـ 30 يومًا' },
+  expiry:       { name: 'تواريخ الانتهاء', hint: 'تاريخ لكل دفعة تشتريها، وكم بقي من كل تاريخ، وتنبيه قبل الانتهاء بـ 30 يومًا' },
   images:       { name: 'صور الأصناف', hint: 'صورة للصنف تظهر في البيع والقوائم' },
   multiCurrency:{ name: 'عملات إضافية', hint: 'دولار ودينار بسعر صرف تحدده أنت' },
   splitPayment: { name: 'تقسيم الدفع', hint: 'جزء نقدًا وجزء تحويل أو آجل' },
@@ -18,6 +18,7 @@ export const FEATURES = Object.freeze({
   loyalty:      { name: 'نقاط الولاء', hint: 'الزبون يجمع نقاطًا مع كل شراء ويصرفها خصمًا' },
   orders:       { name: 'دفتر الطلبيات', hint: 'طلبية تُستلم الآن وتُسلَّم لاحقًا: تفاصيلها وعربونها وموعدها، ومتابعتها حتى التسليم — للمطابع والخياطة والصيانة' },
   serials:      { name: 'أرقام الأجهزة (IMEI والسيريال)', hint: 'رقم خاص لكل جهاز من الموديل نفسه: تعرف لمن بِيع ومتى وممّن اشتريته، ويُكتب مع الضمان على الفاتورة — للجوالات والأجهزة' },
+  variants:     { name: 'المقاسات والألوان', hint: 'تيشيرت بثلاثة ألوان وأربعة مقاسات = موديل واحد، ولكل مقاس ولون كميته وباركوده — للملابس والأحذية' },
   accounting:   { name: 'المحاسبة والصناديق والشيكات', hint: 'سندات قبض وصرف، خزنة وحسابات بنك، شيكات بمواعيدها، وميزان المراجعة للمحاسب' },
 });
 
@@ -25,7 +26,7 @@ export const SHOP_TYPES = Object.freeze({
   grocery:     { name: 'بقالة وسوبرماركت', icon: 'basket',
                  on: ['units', 'expiry', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'wholesale', 'loyalty'] },
   clothing:    { name: 'ملابس وأحذية', icon: 'shirt',
-                 on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'installments', 'loyalty'] },
+                 on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'installments', 'loyalty', 'variants'] },
   fabrics:     { name: 'أقمشة', icon: 'ruler',
                  on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders', 'quotes'] },
   accessories: { name: 'جوالات وإكسسوارات', icon: 'phone',

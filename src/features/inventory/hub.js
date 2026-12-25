@@ -9,6 +9,11 @@ import { feedback } from '../../ui/feedback.js';
 import { scanOnce } from '../../ui/scanner.js';
 import { suggestedOrderQty, reorderText, stockWorth } from '../../domain/inventory.js';
 import { searchProducts } from '../../domain/product.js';
+import { isModel, searchFamilies, familyText } from '../../domain/variants.js';
+import { dayText } from '../../domain/lots.js';
+import { EXPIRY_WARNING_DAYS } from '../../domain/features.js';
+import { pickVariant } from '../products/variants.js';
+import { lotRow, lotSheet } from './expiry.js';
 import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { stockCost } from '../../domain/stock.js';
 import { whatsappLink } from '../../domain/ledger.js';
@@ -30,7 +35,7 @@ const TABS = [
   { key: 'dead', label: 'راكد', hint: 'لم يُبع منها شيء منذ 60 يومًا' },
 ];
 
-/** اختيار صنف بالبحث أو المسح (للتالف). */
+/** اختيار صنف بالبحث أو المسح (للتالف والجرد والمخزن…). الموديل يسأل بعده: أي مقاس؟ */
 export function pickProduct({ title = 'اختر الصنف' } = {}) {
   return new Promise((resolve) => {
     let chosen = null;
@@ -39,15 +44,15 @@ export function pickProduct({ title = 'اختر الصنف' } = {}) {
     const list = h('div', { class: 'list picker-list' });
     openSheet((close) => {
       const pick = (p) => { chosen = p; close(); };
-      const paint = () => fill(list, ...searchProducts(all, q.value, 30).map((p) => h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(p) },
-        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), h('span', { class: 'muted small' }, num(formatQty(p.qty))))));
+      const paint = () => fill(list, ...searchFamilies(all, q.value, 30).map((p) => h('button', { class: 'row row-tap', type: 'button', onclick: () => pick(p) },
+        productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name), p.kids ? h('span', { class: 'row-sub' }, familyText(p)) : null), h('span', { class: 'muted small' }, num(formatQty(p.qty))))));
       q.addEventListener('input', paint);
-      app.products.list().then((l) => { all = l; paint(); });
+      app.products.list({ families: true }).then((l) => { all = l; paint(); });
       return h('div', null,
         h('div', { class: 'input-row sheet-search' }, h('div', { class: 'search-row', style: { flex: '1' } }, icon('search', 20), q),
           h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'امسح', onclick: async () => { const c = await scanOnce(); const hit = c && await app.products.findByCode(c); if (hit) pick({ ...hit.product, qty: (await app.db.stock.get(hit.product.id))?.qty ?? 0 }); else if (c) toast('باركود غير مسجّل', { kind: 'error' }); } }, icon('scan'))),
         list);
-    }, { title, onClose: () => resolve(chosen) });
+    }, { title, onClose: async () => resolve(chosen && isModel(chosen) ? await pickVariant(chosen, { price: false }) : chosen) });
   });
 }
 
@@ -80,8 +85,9 @@ export function openReorder(list) {
 export function renderInventory(el, params) {
   let alerts = { all: [], out: [], low: [], expiring: [], dead: [] };
   // «كل الأصناف» أولًا: من أضاف بضاعة يجدها هنا بكميتها (لا في التنبيهات فقط). ?tab=alerts يفتح أول تنبيه فيه أصناف
-  let tab = params.tab === 'alerts' || params.reorder ? 'out' : 'all';
+  let tab = params.tab === 'expiring' && app.feature('expiry') ? 'expiring' : params.tab === 'alerts' || params.reorder ? 'out' : 'all';
   let query = '';
+  let lots = [];               // دفعات تنتهي قريبًا: الصنف بتاريخين سطران
   let whQty = new Map();
   let whNames = new Map();
   const search = input({ type: 'search', placeholder: 'ابحث في المخزون بالاسم أو الباركود', autocomplete: 'off', oninput: (e) => { query = e.target.value; paint(); } });
@@ -105,9 +111,16 @@ export function renderInventory(el, params) {
     act('warehouse', 'المخازن والنقل', () => navigate('/inventory/warehouses')));
 
   function paint() {
-    fill(chips, ...tabs.map((t) => h('button', { class: `chip ${tab === t.key ? 'on' : ''}`, type: 'button', onclick: () => { tab = t.key; paint(); } }, t.label, ' ', num(String(alerts[t.key].length)))));
+    fill(chips, ...tabs.map((t) => h('button', { class: `chip ${tab === t.key ? 'on' : ''}`, type: 'button', onclick: () => { tab = t.key; paint(); } }, t.label, ' ', num(String((t.key === 'expiring' ? lots : alerts[t.key]).length)))));
+    requestAnimationFrame(() => { if (tab !== 'all') chips.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); });
     searchRow.hidden = tab !== 'all';
     if (tab === 'all') { paintAll(); return; }
+    if (tab === 'expiring') {
+      fill(body, lots.length ? h('div', null, h('p', { class: 'muted small' }, 'تنتهي خلال 30 يومًا أو انتهت. اضغط الدفعة: ارمها، أعِدها للتاجر، أو صحّح تاريخها.'),
+        h('div', { class: 'list section' }, ...lots.map((x) => { const where = x.branch_id ? whNames.get(x.branch_id) || 'مخزن' : null; return lotRow(x, { where, onclick: () => lotSheet(x, { where, onChanged: load }) }); })))
+        : emptyState('check', 'لا شيء ينتهي قريبًا', 'اكتب تاريخ الانتهاء حين تشتري البضاعة، فننبهك قبله بـ 30 يومًا.'));
+      return;
+    }
     const items = alerts[tab];
     const t = tabs.find((x) => x.key === tab);
     const canOrder = (tab === 'out' || tab === 'low') && items.length;
@@ -116,8 +129,7 @@ export function renderInventory(el, params) {
       canOrder ? button('اطلب من التاجر عبر واتساب', { icon: 'truck', block: true, onclick: () => reorder([...alerts.out, ...alerts.low]) }) : null,
       items.length && isWide() ? stockTable(items, tab) : items.length ? h('div', { class: 'list section' }, ...items.map((p) => h('button', { class: 'row row-tap', type: 'button', onclick: () => navigate(`/products/edit?id=${p.id}`) },
         productThumb(p, 40),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name),
-          tab === 'expiring' ? h('span', { class: 'row-sub' }, 'ينتهي ', num(p.expiry_date)) : null),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)),
         h('span', { class: `stock-badge ${tab === 'out' ? 'stock-out' : tab === 'low' ? 'stock-low' : ''}` }, h('span', { class: 'num' }, formatQty(p.qty)), h('small', null, unitOf(p.unit).short)))))
         : emptyState('check', 'لا شيء هنا', 'كل شيء على ما يرام في هذا القسم.'));
   }
@@ -135,7 +147,6 @@ export function renderInventory(el, params) {
       columns: [
         { key: 'name', label: 'الصنف', grow: true, by: (p) => p.name, cell: (p) => h('span', { class: 'dt-name' }, productThumb(p, 36), h('span', null, p.name)) },
         { key: 'barcode', label: 'الباركود', by: (p) => p.barcode || '', cell: (p) => (p.barcode ? num(p.barcode) : h('span', { class: 'muted' }, '—')) },
-        kind === 'expiring' ? { key: 'exp', label: 'ينتهي', by: (p) => p.expiry_date || '', cell: (p) => num(p.expiry_date || '') } : null,
         whNames.size ? { key: 'wh', label: 'في المخازن', cell: (p) => whText(p) || h('span', { class: 'muted' }, '—') } : null,
         seeCost ? { key: 'cost', label: 'التكلفة', num: true, by: (p) => p.avg_cost || 0, cell: (p) => (p.avg_cost ? money(p.avg_cost, p.currency) : h('span', { class: 'muted' }, '—')) } : null,
         seeCost ? { key: 'value', label: 'قيمة الموجود', num: true, by: value, cell: (p) => (value(p) ? money(value(p), p.currency) : h('span', { class: 'muted' }, '—')) } : null,
@@ -190,26 +201,33 @@ export function renderInventory(el, params) {
     // صنف بأرقام أجهزة: أي جهاز تلف؟
     const units = app.feature('serials') ? await app.serials.ofProduct(p.id, { only: 'in' }) : [];
     const pick = units.length ? unitChips(units, (set) => { q.value = String(set.size || 1); }) : null;
+    // صنف منه تاريخان أو أكثر: من أيهما؟ (بلا اختيار: المنتهي أولًا)
+    const dates = app.feature('expiry') ? (await app.inventory.productLots(p.id)).filter((l) => !l.branch_id) : [];
+    let date; // undefined = وحده
+    const dateChips = dates.length > 1 ? h('div', { class: 'chips' }) : null;
+    const paintDates = () => { if (dateChips) fill(dateChips, ...[{ auto: true }, ...dates].map((l) => { const v = l.auto ? undefined : l.undated ? null : l.date; return h('button', { class: `chip ${date === v ? 'on' : ''}`, type: 'button', onclick: () => { date = v; paintDates(); } }, l.auto ? 'الأقرب انتهاءً' : l.undated ? 'بلا تاريخ' : dayText(l.date), l.auto ? null : num(` (${formatQty(l.qty)})`)); })); };
+    paintDates();
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
         const qty = parseQty(q.value || '1');
         if (!qty || qty <= 0) { feedback.error(); return; }
-        try { await app.inventory.damage(p.id, qty, note.value.trim() || null, pick ? units.filter((u) => pick.chosen.has(u.serial)) : []); } catch (err) { feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error', ms: 5000 }); return; }
+        try { await app.inventory.damage(p.id, qty, note.value.trim() || null, pick ? units.filter((u) => pick.chosen.has(u.serial)) : [], { date }); } catch (err) { feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error', ms: 5000 }); return; }
         feedback.ok(); close();
         toast(`سُجّل تالف: ${formatQty(qty)} من «${p.name}»`, { kind: 'ok' });
       },
-    }, pick ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'أي جهاز تلف؟'), pick.el) : null, field(`الكمية التالفة (${unitOf(p.unit).name})`, q), field('السبب', note), button('سجّل التالف', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: p.name });
+    }, pick ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'أي جهاز تلف؟'), pick.el) : null, dateChips ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'ينتهي في'), dateChips) : null, field(`الكمية التالفة (${unitOf(p.unit).name})`, q), field('السبب', note), button('سجّل التالف', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: p.name });
     setTimeout(() => q.focus(), 150);
   }
 
   async function load() {
     const products = await app.inventory.productsWithStock();
     alerts = { ...(await app.inventory.alerts({ expiry: app.feature('expiry') })), all: [...products].sort((a, b) => a.name.localeCompare(b.name, 'ar')) };
+    lots = app.feature('expiry') ? await app.inventory.expiries({ products, days: EXPIRY_WARNING_DAYS }) : [];
     const whs = await app.inventory.warehouses();
     whNames = new Map(whs.map((w) => [w.id, w.name]));
     whQty = whs.length ? await app.inventory.warehouseQty() : new Map();
-    if (tab !== 'all' && !alerts[tab].length) tab = (tabs.find((t) => t.key !== 'all' && alerts[t.key].length) || tabs[0]).key;
+    if (tab !== 'all' && tab !== 'expiring' && !alerts[tab].length) tab = (tabs.find((t) => t.key !== 'all' && alerts[t.key].length) || tabs[0]).key;
     const { cost, sell, above } = stockWorth(products);
     const gap = above.reduce((a, x) => a + x.gap, 0);
     fill(valueEl, app.can('see_cost') ? h('div', { class: 'stats inv-value' },

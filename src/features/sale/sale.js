@@ -11,7 +11,7 @@ import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
 import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice, weighedLine, fractionOf, cleanMemo, cleanLineNote, MEMO_MAX, LINE_NOTE_MAX } from '../../domain/cart.js';
 import { uuid } from '../../core/ids.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
-import { searchProducts, normalizeBarcode, salesRank } from '../../domain/product.js';
+import { normalizeBarcode, salesRank } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES, productInBase } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
@@ -23,6 +23,9 @@ import { taxConfig } from '../../domain/tax.js';
 import { openPay } from './pay.js';
 import { openManual } from './manual.js';
 import { productMenu } from '../products/menu.js';
+import { pickVariant } from '../products/variants.js';
+import { isModel, foldFamilies, searchFamilies, familyText } from '../../domain/variants.js';
+import { dayText } from '../../domain/lots.js';
 import { withPrice } from '../products/first-price.js';
 import { needsPrice } from '../../domain/starter.js';
 import { onLongPress } from '../../ui/longpress.js';
@@ -67,7 +70,10 @@ export function renderSale(el, params = {}) {
   const takenSerials = () => new Set(cart.lines.flatMap((l) => (l.serial ? [l.serial.n, l.serial.n2].filter(Boolean) : [])));
   // كاميرا الورقة وكاميرا البيع لا تعملان معًا
   const sheetCam = { off: async () => { if (scanner) { await scanner.stop(); scanner = null; } }, on: () => { if (cameraOn && el.isConnected) startCam(); } };
-  let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
+  let products = null;          // كما تُعرض (الموديل سطر وتحته kids). تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
+  let flat = [];                // ما يُباع فعلًا: كل مقاس صنف
+  let expiry = new Map();       // تواريخ الصلاحية: Map(product_id → ملخص دفعاته في المحل)
+  const warned = new Set();
   let byId = new Map();         // للعروض على التصنيفات
   let scanner = null;
   let cameraOn = readPref();
@@ -189,7 +195,7 @@ export function renderSale(el, params = {}) {
 
   // العروض تُحسب من جديد مع كل تغيير: السطور كما في السلة + خصم العرض (domain/offers.js)
   function priced() {
-    return applyOffers(cart.lines, app.shop?.settings?.offers, { today: localDay(), categoryOf: (id) => byId.get(id)?.category_id || null, currency: base });
+    return applyOffers(cart.lines, app.shop?.settings?.offers, { today: localDay(), categoryOf: (id) => byId.get(id)?.category_id || null, parentOf: (id) => byId.get(id)?.parent_id || null, currency: base });
   }
 
   function paint() {
@@ -326,7 +332,7 @@ export function renderSale(el, params = {}) {
   }
 
   /** السعر على زر البيع وفي نتائج البحث؛ وصنف لم يُكتب سعره بعد يقول ذلك بدل «0.00». */
-  const priceTag = (p) => (needsPrice(p) && !shownPrice(p) ? h('span', { class: 'muted small' }, 'اكتب سعره') : money(shownPrice(p), p.currency));
+  const priceTag = (p) => (p.kids && p.sell_min !== p.sell_max ? h('span', null, 'من ', money(p.sell_min, p.currency)) : needsPrice(p) && !shownPrice(p) ? h('span', { class: 'muted small' }, 'اكتب سعره') : money(shownPrice(p), p.currency));
 
   function lineRow(l, i) {
     const measured = unitOf(l.unit).measured && !l.unit_id;
@@ -481,6 +487,9 @@ export function renderSale(el, params = {}) {
 
   /** known: جهاز مُسح رقمه نفسه { serial… }، فلا يُسأل عنه. */
   async function addProduct(found, pack0 = null, known = null) {
+    // موديل (تيشيرت): أي مقاس ولون؟ ثم يُباع كأي صنف
+    if (isModel(found)) { const v = await pickVariant(found); if (v) addProduct(v, null, known); return; }
+    expiryNote(found);
     const product0 = await withPrice(found, pack0); // صنف بلا سعر: يُسأل عنه مرة ويُحفظ
     if (!product0) return;
     if (product0.sell_price !== found.sell_price) loadProducts();
@@ -503,6 +512,15 @@ export function renderSale(el, params = {}) {
     cart.lines = addLine(cart.lines, line);
     changed();
     if (s && s.qty - (pack ? pack.factor : QTY_SCALE) < 0) toast(`تنبيه: مخزون «${product.name}» لا يكفي`, { kind: 'info' });
+  }
+
+  /** ما على الرف منتهٍ؟ تنبيه واحد لكل صنف (لا يمنع البيع: قد يكون التاريخ كُتب خطأ). */
+  function expiryNote(p) {
+    const x = expiry.get(p.id);
+    if (!x || !(x.expired > 0) || warned.has(p.id)) return;
+    warned.add(p.id);
+    if (x.rest <= 0) feedback.error();
+    toast(x.rest <= 0 ? `انتبه: «${p.name}» انتهت صلاحيته في ${dayText(x.expired_date)}` : `انتبه: ${formatQty(x.expired)} من «${p.name}» انتهت في ${dayText(x.expired_date)} — تأكد من التاريخ`, { kind: x.rest <= 0 ? 'error' : 'info', ms: 5000 });
   }
 
   // صنف يُوزن: الوزن (أو عدة أوزان تُجمع)، وسعر اليوم للوحدة، وخصم بالمبلغ — والمجموع يُحسب وأنت تكتب
@@ -635,6 +653,7 @@ export function renderSale(el, params = {}) {
   let sold = null;              // Map(product_id → مرات بيعه في 60 يومًا) للترتيب
   let sel = -1;                 // السطر المحدد بالأسهم (الحاسوب)
   let touchedAt = 0;            // آخر لمسة داخل القائمة: لا تُغلق بخروج المؤشر من الخانة
+  // مقاسات الموديل تُجمع مبيعاتها له (searchFamilies)
   const rank = (p) => (sold ? sold.get(p.id) || 0 : 0);
   const keep = (e) => e.preventDefault(); // الضغط على شريط التصنيفات لا يُخرج المؤشر من البحث (لوحة المفاتيح تبقى)
   const closeResults = () => { results.hidden = true; browse = false; sel = -1; };
@@ -643,7 +662,7 @@ export function renderSale(el, params = {}) {
     if (!products || (!q && !browse)) { results.hidden = true; return; }
     if (resCat && !cats.some((c) => c.id === resCat)) resCat = null;
     const pool = resCat ? products.filter((p) => p.category_id === resCat) : products;
-    const hits = searchProducts(pool, q, 40, rank);
+    const hits = searchFamilies(pool, q, 40, rank);
     results.hidden = false;
     const pick = (p, pack = null) => { search.value = ''; closeResults(); addProduct(p, pack); };
     const chip = (id, label) => h('button', { class: `chip ${resCat === id ? 'on' : ''}`, type: 'button', onpointerdown: keep, onmousedown: keep, onclick: () => { resCat = id; sel = -1; paintResults(); search.focus(); } }, label);
@@ -656,7 +675,7 @@ export function renderSale(el, params = {}) {
           h('button', { class: 'pick-btn', type: 'button', onclick: () => pick(p) }, h('small', null, unitOf(p.unit).name), money(shownPrice(p), p.currency)),
           h('button', { class: 'pick-btn pick-pack', type: 'button', onclick: () => pick(p, p.pack) }, h('small', null, p.pack.name), money(shownPrice(p, p.pack), p.currency)))
         : h('button', { class: `row row-tap ${n === sel ? 'on' : ''}`, type: 'button', dataset: { hit: '1' }, onclick: () => pick(p) },
-          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name)), priceTag(p)),
+          productThumb(p, 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, p.name), p.kids ? h('span', { class: 'row-sub' }, familyText(p)) : null), priceTag(p)),
       () => { closeResults(); search.blur(); productMenu(p.id, { onChanged: loadProducts }); }))
         : null,
       // لا صنف بهذا الاسم: يدخل الفاتورة بيدك باسمه (اكتب سعره فقط)
@@ -690,7 +709,7 @@ export function renderSale(el, params = {}) {
     // رقم تسلسلي فيه حروف (S/N)
     if (serialsOn && /\d/.test(q) && /^[0-9A-Za-z\-./]{4,}$/.test(q) && await addBySerial(q)) { search.value = ''; closeResults(); return; }
     const pool = resCat && products ? products.filter((p) => p.category_id === resCat) : products;
-    const hits = pool ? searchProducts(pool, q, 1, rank) : [];
+    const hits = pool ? searchFamilies(pool, q, 1, rank) : [];
     if (hits[0]) { search.value = ''; closeResults(); addProduct(hits[0]); }
     else if (products && app.can('discount')) { search.value = ''; closeResults(); openManualSheet(q); }
   });
@@ -698,9 +717,12 @@ export function renderSale(el, params = {}) {
   search.addEventListener('focus', paintResults);
 
   async function loadProducts() {
-    products = await app.products.list();
-    byId = new Map(products.map((p) => [p.id, p]));
-    const used = new Set(products.map((p) => p.category_id).filter(Boolean));
+    const list = await app.products.list({ models: true });
+    byId = new Map(list.map((p) => [p.id, p]));
+    flat = list.filter((p) => !isModel(p));
+    products = foldFamilies(list);
+    if (app.feature('expiry')) app.inventory.expiryState().then((m) => { expiry = m; }).catch(() => {});
+    const used = new Set(list.map((p) => p.category_id).filter(Boolean));
     cats = used.size ? (await app.products.categories()).filter((c) => used.has(c.id)) : [];
     paintQuick();
     paint();
@@ -715,7 +737,7 @@ export function renderSale(el, params = {}) {
   // تصير شبكة كبيرة بجانب السلة، مع تصنيفات للتصفية. الزر الأخير يضيف زرًا جديدًا.
   async function paintQuick() {
     if (!app.feature('quickItems') || !products) { quickWrap.hidden = true; return; }
-    const all = products.filter((p) => p.is_quick).sort((a, b) => (a.quick_sort - b.quick_sort) || a.name.localeCompare(b.name, 'ar'));
+    const all = products.flatMap((p) => [p, ...(p.kids || [])]).filter((p) => p.is_quick).sort((a, b) => (a.quick_sort - b.quick_sort) || a.name.localeCompare(b.name, 'ar'));
     const catIds = [...new Set(all.map((p) => p.category_id).filter(Boolean))];
     const cats = catIds.length ? (await app.products.categories()).filter((c) => catIds.includes(c.id)) : [];
     if (quickCat && !cats.some((c) => c.id === quickCat)) quickCat = null;
@@ -755,7 +777,7 @@ export function renderSale(el, params = {}) {
   // ---------- فاتورة يدوية ----------
   // الأصناف تُكتب سطرًا سطرًا: صنف مسجّل (بسعره ومخزونه) أو اسم وسعر من عند البائع (لا يمسّ المخزون).
   async function openManualSheet(prefill = '') {
-    if (!products) products = await app.products.list();
+    if (!products) flat = await app.products.list();
     const memory = (await app.meta.get('sale:manualItems', [])) || [];
     const priceOf = (p) => {
       const r = productInBase(p, { base, rates: app.shop?.settings?.rates });
@@ -765,7 +787,7 @@ export function renderSale(el, params = {}) {
     };
     if (scanner) scanner.pause();
     openManual({
-      base, products, memory, priceOf, prefill, canPrice: app.can('discount'),
+      base, products: flat, memory, priceOf, prefill, canPrice: app.can('discount'),
       onAdd: async (items) => {
         let lines = cart.lines;
         for (const it of items) {
@@ -1117,6 +1139,17 @@ export function renderSale(el, params = {}) {
     if (cart.lines.length) { await app.sales.hold(serialize(), cart.customer ? cart.customer.name : cart.name || null); paintHeld(); toast('عُلّقت السلة الجارية — تجدها في «معلّقة»', { kind: 'info', ms: 3500 }); }
     cart = { ...empty(), lines: c.lines, name: c.name, raff: c.raff, discount: c.discount };
     changed();
+    // موديل بمقاسات: المتجر لا يذكر المقاس — نسأل، والسعر كما رآه الزبون
+    for (const [i, x] of (c.choose || []).entries()) {
+      const p = await app.db.products.get(x.product_id);
+      const k = p && await pickVariant(p, { title: `${x.name} × ${formatQty(x.qty)} — أي مقاس؟` });
+      const conv = k && inBase(k);
+      if (!conv) { toast(`«${x.name}» لم يُضف — اسأل الزبون عن مقاسه ثم أضفه`, { kind: 'info', ms: 6000 }); continue; }
+      const s = await app.db.stock.get(k.id);
+      const line = makeLine(conv.product, { qty: x.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null });
+      cart.lines = [...cart.lines, { ...line, unit_price: x.price, key: `${k.id}:raffv${i}:custom` }];
+      changed();
+    }
     if (c.unpriced.length) toast(`«${c.unpriced[0]}»${c.unpriced.length > 1 ? ` و${c.unpriced.length - 1} غيره` : ''}: سعره عند الطلب — أضفه بسعره`, { kind: 'info', ms: 6000 });
   }
 
@@ -1153,7 +1186,7 @@ export function renderSale(el, params = {}) {
     // قادم من بطاقة الجهاز («بِعه الآن»)
     if (params.serial) { history.replaceState(null, '', '#/sale'); addBySerial(params.serial, params.product || null); }
     // قادم من البحث الشامل («بِعه»): الصنف يدخل السلة مباشرة
-    if (params.add) { history.replaceState(null, '', '#/sale'); const p = products.find((x) => x.id === params.add); if (p) addProduct(p); }
+    if (params.add) { history.replaceState(null, '', '#/sale'); const p = byId.get(params.add); if (p) addProduct(p); }
     if (params.manual) { history.replaceState(null, '', '#/sale'); openManualSheet(); }
   }, 0);
   // الحاسوب: قارئ باركود USB بدل الكاميرا، والمؤشر في البحث جاهز للكتابة

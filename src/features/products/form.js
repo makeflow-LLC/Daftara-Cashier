@@ -18,6 +18,9 @@ import { uuid } from '../../core/ids.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { compressImage, pickImage } from '../../core/media.js';
+import { isModel, isVariant, variantLabel } from '../../domain/variants.js';
+import { modelEditor } from './variants.js';
+import { lotsBox } from '../inventory/expiry.js';
 
 const moneyText = (minor, code = 'ILS') => (minor === null || minor === undefined ? '' : formatDecimal(minor, CURRENCIES[code].minor, { trim: true, group: false }));
 
@@ -61,6 +64,12 @@ export async function renderProductForm(el, params) {
   const margin = h('div', { class: 'field-hint margin-hint' });
   const catalogHint = h('div', { class: 'field-hint' });
   let isQuick = !!p.is_quick;
+  // المقاسات والألوان: الموديل بلا كمية ولا عبوات، ومقاساته أصناف تحته (domain/variants.js)
+  const parent = editing && isVariant(editing) ? editing.parent || null : null;
+  let modelOn = !!editing && isModel(editing);
+  const canModel = !parent && (modelOn || (!!f.variants && (!editing || !(await app.products.modelBlocked(editing.id)))));
+  const variants = canModel ? modelEditor({ model: modelOn ? editing : null, kids: editing?.kids || [], have: modelOn ? 0 : Math.max(0, editing?.qty || 0) }) : null;
+  if (parent) name.readOnly = true;
 
   // ---------- السعر لـ: قطعة أو عبوة (التاجر يفكر غالبًا بسعر الكرتونة) ----------
   const PACK_MODES = [
@@ -166,6 +175,16 @@ export async function renderProductForm(el, params) {
     looseLabel.textContent = `و${u.id === 'piece' ? 'كم قطعة' : `كم ${u.name}`} زيادة؟`;
     paintMargin();
   }
+  function setModel(on) {
+    if (on && mode !== 'piece') pickMode(PACK_MODES[0]);
+    modelOn = on;
+    form.classList.toggle('is-model', on);
+    variants.el.hidden = !on;
+    errorEl('variants').hidden = true;
+    // حدّ التنبيه لكل مقاس وحده: خمس قطع من كل مقاس كثير على محل ملابس
+    if (!editing && !low.dataset.typed) low.value = on ? '0' : formatQty(DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
+  }
+  low.addEventListener('input', () => { low.dataset.typed = '1'; });
   function convertFields(from, to) {
     const n = from !== 'piece' ? packCount() : null;
     const s = parseMoney(sell.value || '', currency), c = parseMoney(cost.value || '', currency);
@@ -414,10 +433,12 @@ export async function renderProductForm(el, params) {
         }
       }
     }
+    const vr = modelOn ? variants.read() : null;
+    if (vr && vr.error) local.variants = vr.error;
     if (Object.keys(local).length) { showErrors(local); feedback.error(); toast(Object.values(local)[0], { kind: 'error' }); return; }
     saving = true;
     try {
-      const { product, warnings } = await app.products.save({
+      const data = {
         ...(editing ? stripDerived(editing) : {}),
         id: editing?.id || undefined,
         name: name.value, barcode: codeP,
@@ -428,10 +449,13 @@ export async function renderProductForm(el, params) {
         is_quick: isQuick, note: note.value.trim() || null,
         ...(f.serials ? { track_serial: trackSerial, warranty_months: trackSerial ? months || null : null } : {}),
         ...(scaleOn || editing?.scale_code ? { scale_code: scaleCode.value.trim() || null } : {}),
-      }, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing });
+      };
+      const { product, warnings, added = 0, lost = 0 } = modelOn
+        ? await app.products.saveModel(data, { ...vr, was: editing })
+        : await app.products.save(data, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing });
       for (const c of newImages) await app.media.addProductImage(product.id, c);
       feedback.ok();
-      toast(editing ? 'حُفظ الصنف' : `أُضيف «${product.name}»`, { kind: 'ok' });
+      toast(`${editing ? 'حُفظ الصنف' : `أُضيف «${product.name}»`}${added ? ` — ${added} من المقاسات والألوان الجديدة` : ''}${lost ? ` — ${formatQty(lost)} لم تُوزَّع فسُجّلت نقصًا` : ''}`, { kind: 'ok', ms: lost ? 6000 : undefined });
       if (warnings[0]) setTimeout(() => toast(warnings[0], { kind: 'error' }), 2700);
       history.back();
     } catch (err) {
@@ -454,14 +478,14 @@ export async function renderProductForm(el, params) {
     f.multiCurrency ? currencyPicker(() => currency, (c) => { currency = c; paintMargin(); }) : null,
     f.units ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'يُباع بـ'), unitChips) : null,
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'التصنيف'), catChips),
-    scaleOn || editing?.scale_code ? h('div', null, field('رقم الصنف في الميزان', scaleCode, 'نفس الرقم (PLU) المبرمج في الميزان: ملصق الميزان يُقرأ بوزنه أو سعره'), errorEl('scale_code')) : null,
-    field('نبّهني عندما تقل الكمية عن', low),
-    f.units ? section('العبوات', packList, h('p', { class: 'muted small' }, 'المخزون يبقى بالقطعة: بيع كرتونة ينقص 24 قطعة تلقائيًا.'), errorEl('packs')) : null,
-    f.expiry ? field('تاريخ انتهاء الصلاحية', expiry, 'ننبهك قبل الانتهاء بـ 30 يومًا') : null,
+    scaleOn || editing?.scale_code ? h('div', { class: 'no-model' }, field('رقم الصنف في الميزان', scaleCode, 'نفس الرقم (PLU) المبرمج في الميزان: ملصق الميزان يُقرأ بوزنه أو سعره'), errorEl('scale_code')) : null,
+    field('نبّهني عندما تقل الكمية عن', low, parent ? null : canModel && modelOn ? 'لكل مقاس ولون وحده' : null),
+    f.units ? h('div', { class: 'no-model' }, section('العبوات', packList, h('p', { class: 'muted small' }, 'المخزون يبقى بالقطعة: بيع كرتونة ينقص 24 قطعة تلقائيًا.'), errorEl('packs'))) : null,
+    f.expiry ? h('div', { class: 'no-model' }, field('تاريخ انتهاء الصلاحية', expiry, 'لما عندك الآن بلا تاريخ. وما تشتريه بعد اليوم يُكتب تاريخه في فاتورة شرائه. ننبهك قبل الانتهاء بـ 30 يومًا')) : null,
     f.quickItems ? h('div', { class: 'list' }, switchRow({ title: 'زر في شاشة البيع', sub: 'للأصناف بلا باركود: خبز، أكياس، فكّة…', checked: isQuick, onchange: (v) => { isQuick = v; } })) : null,
     field('ملاحظة', note));
   // الحبة والكرتونة صنف واحد: ربط باركود الحبة، أو دمج صنف مكرر (أُدخلت الكرتونة والحبة صنفين)
-  const linkBox = editing && unitId === 'piece' ? h('div', { class: 'list section link-box' },
+  const linkBox = editing && unitId === 'piece' && !parent ? h('div', { class: 'list section link-box no-model' },
     h('button', { class: 'row row-tap', type: 'button', onclick: async () => { const code = await scanOnce('امسح باركود الحبة التي داخل الكرتونة'); if (code) linkSheet({ carton: editing, pieceBarcode: code, onDone: () => history.back() }); } },
       h('span', { class: 'row-ic' }, icon('scan', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'هذا كرتونة؟ اربط باركود الحبة التي بداخلها'), h('span', { class: 'row-sub' }, 'فيُباع بالحبة وبالكرتونة من صنف واحد')), icon('chevron', 20)),
     h('button', { class: 'row row-tap', type: 'button', onclick: () => mergeFrom(editing, () => history.back()) },
@@ -471,10 +495,14 @@ export async function renderProductForm(el, params) {
   if (hasAdvanced) advToggle.classList.add('open');
 
   // ---------- الرسم ----------
+  const form = h('form', { class: 'page product-form', onsubmit: save });
   el.append(
     header(editing ? 'تعديل الصنف' : 'صنف جديد', { back: true, actions: editing ? [iconButton('trash', 'حذف الصنف', remove)] : [] }),
-    h('form', { class: 'page product-form', onsubmit: save },
+    form);
+  form.append(...[
       f.images ? section(null, imgRow) : null,
+      parent ? h('button', { class: 'beta-banner helper-banner', type: 'button', onclick: () => navigate(`/products/edit?id=${parent.id}`) }, icon('tag', 24),
+        h('span', { class: 'row-main' }, h('strong', null, `${variantLabel(editing.variant)} من «${parent.name}»`), h('span', null, 'الاسم والتصنيف من الموديل — افتحه لبقية المقاسات')), icon('chevron', 20)) : null,
       field('اسم الصنف', name, null), errorEl('name'), catalogHint,
       h('div', { class: 'field' }, barcodeLabel,
         h('div', { class: 'input-row' }, barcode,
@@ -483,7 +511,9 @@ export async function renderProductForm(el, params) {
         errorEl('barcode'),
         h('button', { class: 'link-btn', type: 'button', onclick: async () => { barcode.value = await app.products.nextInternalBarcode(); } }, 'لا باركود له؟ ولّد باركودًا داخليًا'),
       ),
-      h('div', { class: 'field price-for' }, h('span', { class: 'field-label' }, 'السعر الذي ستكتبه لـ'), modeChips),
+      canModel && !(editing && isModel(editing)) ? h('div', { class: 'list' }, switchRow({ title: 'له مقاسات أو ألوان', sub: 'ملابس وأحذية: كمية وباركود لكل مقاس ولون', checked: false, onchange: setModel })) : null,
+      variants ? variants.el : null, errorEl('variants'),
+      h('div', { class: 'field price-for no-model' }, h('span', { class: 'field-label' }, 'السعر الذي ستكتبه لـ'), modeChips),
       packBox,
       h('div', { class: 'grid-2' },
         h('div', null, h('label', { class: 'field' }, sellLabel, sell), errorEl('sell_price')),
@@ -492,7 +522,8 @@ export async function renderProductForm(el, params) {
       margin,
       wsOn ? h('div', null, h('label', { class: 'field' }, wholeLabel, whole), errorEl('wholesale_price'),
         h('div', { class: 'field-hint' }, 'فاتورة الجملة تبيعه بهذا السعر. فارغ = بسعر المفرق')) : null,
-      h('div', { class: 'qty-pair' }, h('div', null, h('label', { class: 'field' }, qtyLabel, qty), errorEl('qty')), looseField),
+      h('div', { class: 'qty-pair no-model' }, h('div', null, h('label', { class: 'field' }, qtyLabel, qty), errorEl('qty')), looseField),
+      f.expiry && editing && !isModel(editing) ? lotsBox(editing) : null,
       pieceHint,
       f.serials ? h('div', null, h('div', { class: 'list' }, switchRow({ title: 'رقم خاص لكل جهاز (IMEI أو S/N)', sub: 'للجوالات والأجهزة: تعرف كل جهاز لمن بِيع ومتى', checked: trackSerial, onchange: (v) => { trackSerial = v; warrantyField.hidden = !v; } })),
         warrantyField,
@@ -501,8 +532,8 @@ export async function renderProductForm(el, params) {
       advToggle,
       adv,
       h('div', { class: 'sticky-save' }, button(editing ? 'حفظ التعديل' : 'حفظ الصنف', { type: 'submit', block: true, size: 'lg', icon: 'check' })),
-    ),
-  );
+  ].filter(Boolean));
+  if (variants) { variants.el.hidden = !modelOn; form.classList.toggle('is-model', modelOn); }
   // صنف سعّره التاجر بالكرتونة: يُفتح كما أدخله (سعر الكرتونة، وكم كرتونة وكم قطعة)، لا بسعر القطعة 3.33 وكمية 22
   if (editing) {
     const pk0 = mainPack(p.units);
@@ -550,6 +581,6 @@ function packWholesale(packs, name, count, value) {
 }
 
 function stripDerived(p) {
-  const { qty, avg_cost, avg_fine, units, images, ...rest } = p;
+  const { qty, avg_cost, avg_fine, units, images, kids, parent, ...rest } = p;
   return rest;
 }

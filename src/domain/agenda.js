@@ -57,7 +57,7 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
     const a = src.alerts || {};
     for (const p of cap(a.out || [])) out.push({ kind: 'out', key: `out:${p.id}`, icon: 'alert', title: p.name, sub: 'نفد من المخزون', tone: 'danger', days: null, route: '/inventory?tab=alerts' });
     for (const p of cap((a.low || []).filter((p) => !soonIds.has(p.id)))) out.push({ kind: 'low', key: `low:${p.id}`, icon: 'box', title: p.name, sub: 'المخزون منخفض', tone: 'warn', days: null, route: '/inventory?tab=alerts' });
-    for (const p of cap(a.expiring || [])) out.push({ kind: 'expiring', key: `exp:${p.id}`, icon: 'alert', title: p.name, sub: `ينتهي ${p.expiry_date}`, tone: 'warn', days: null, route: '/inventory?tab=alerts' });
+    for (const p of cap(a.expiring || [])) out.push({ kind: 'expiring', key: `exp:${p.id}`, icon: 'alert', title: p.name, sub: `${p.expiry_date < day ? 'انتهى' : 'ينتهي'} ${p.expiry_date}`, tone: 'warn', days: null, route: '/inventory?tab=expiring' });
   }
   return out;
 }

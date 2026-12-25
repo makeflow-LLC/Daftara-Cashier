@@ -309,6 +309,22 @@ set role anon;
 select pg_temp.check(not exists (select 1 from jsonb_array_elements(public.cashier_shop_catalog(:S1)->'products') p where not (p->>'available')::boolean), 'hide out of stock');
 select pg_temp.check(exists (select 1 from jsonb_array_elements(public.cashier_shop_catalog(:S1)->'products') p where p->>'name' = 'زيت'), 'in-stock item still shown');
 reset role;
+-- 0027: موديل بمقاساته — يظهر مرة واحدة، ومتوفر ما دام في أحدها كمية (ولو بِيع مقاس آخر بأكثر من الموجود)
+insert into cashier_products (id, shop_id, name, sell_price, variant) values ('00000000-0000-0000-0000-0000000027a1', :S1, 'تيشيرت', 5000, '{"sizes": ["S", "M"], "colors": []}') on conflict (id) do nothing;
+insert into cashier_products (id, shop_id, name, sell_price, parent_id, variant) values
+  ('00000000-0000-0000-0000-0000000027a2', :S1, 'تيشيرت — S', 5000, '00000000-0000-0000-0000-0000000027a1', '{"size": "S"}'),
+  ('00000000-0000-0000-0000-0000000027a3', :S1, 'تيشيرت — M', 5000, '00000000-0000-0000-0000-0000000027a1', '{"size": "M"}')
+on conflict (id) do nothing;
+set role anon;
+select pg_temp.check(not exists (select 1 from jsonb_array_elements(public.cashier_shop_catalog(:S1)->'products') p where p->>'name' like 'تيشيرت%'), 'model without stock: hidden with the rest');
+reset role;
+insert into cashier_inventory_movements (id, shop_id, product_id, type, qty) values
+  ('00000000-0000-0000-0000-0000000027b2', :S1, '00000000-0000-0000-0000-0000000027a2', 'sale', -9000),
+  ('00000000-0000-0000-0000-0000000027b3', :S1, '00000000-0000-0000-0000-0000000027a3', 'opening', 2000)
+on conflict (id) do nothing;
+set role anon;
+select pg_temp.check((select array_agg(p->>'name') from jsonb_array_elements(public.cashier_shop_catalog(:S1)->'products') p where p->>'name' like 'تيشيرت%') = array['تيشيرت'], 'catalog: the model once, available through its sizes');
+reset role;
 
 -- ===== 0009: وحدة الأوقية، وصورة الصنف في الكتالوج
 insert into cashier_products (id, shop_id, name, sell_price, unit) values ('00000000-0000-0000-0000-0000000000c4', :S1, 'زعتر', 500, 'ounce') on conflict (id) do nothing;

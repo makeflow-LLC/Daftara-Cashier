@@ -6,6 +6,7 @@
 import { unit as unitOf, QTY_SCALE } from './units.js';
 import { convertToBase, currency as currencyOf, productInBase } from './currency.js';
 import { makeLine, makeCustomLine } from './cart.js';
+import { isModel } from './variants.js';
 
 export const RAFF_ORIGIN = 'https://raffy.sbs';
 export const BATCH = 200;          // أصناف في الطلب الواحد (شبكة ضعيفة: طلبات صغيرة)
@@ -94,7 +95,7 @@ export function isPicked(config, productId) {
 export function desiredProducts({ products, qty = new Map(), categories = new Map(), images = new Map(), config, base = 'ILS', rates = {} }) {
   const out = [];
   for (const p of products) {
-    if (p.deleted || p.parent_id || !isPicked(config, p.id)) continue;
+    if (p.deleted || p.parent_id || !isPicked(config, p.id)) continue; // الموديل يُنشر مرة واحدة لا بكل مقاس
     const name = String(p.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
     const price = publicPrice(p, { base, rates });
     if (!name || price === null) continue;
@@ -165,17 +166,21 @@ export function orderLabel(order) {
  *   - صنف غير موجود في الكاشير (أضافه صاحب المتجر بيده، أو حُذف): سطر «مبلغ بلا صنف» باسمه.
  *   - «السعر عند الطلب»: لا يدخل السلة (يضيفه البائع بسعره)، ويُعدّ في unpriced.
  *   - رسوم التوصيل: سطر مبلغ باسم «توصيل».
+ *   - موديل بمقاسات وألوان: لا يدخل السلة حتى يُختار مقاسه، ويُعدّ في choose [{ product_id, name, qty, price }].
  * يرجع { lines, name, raff: { id, number }, discount (خصم الكوبون أو null), unpriced: [أسماء], unknown: عدد }.
  */
 export function orderCart(order, { productById = new Map(), avgCost = new Map(), avgFine = new Map(), base = 'ILS', rates = {} } = {}) {
   const lines = [];
   const unpriced = [];
+  const choose = [];
   let unknown = 0;
   (order.items || []).forEach((it, i) => {
     const qty = Math.max(1, Math.min(MAX_ORDER_QTY, Math.round(Number(it.qty) || 1)));
     if (it.price == null) { unpriced.push(it.name); return; }
     const price = toMinor(it.price, base);
     const p = it.ref ? productById.get(it.ref) : null;
+    // موديل بمقاسات: المتجر لا يعرف أي مقاس يريد الزبون — تسأل شاشة البيع عنه وتضيفه بسعر الطلب
+    if (p && !p.deleted && isModel(p)) { choose.push({ product_id: p.id, name: it.name, qty: qty * QTY_SCALE, price }); return; }
     if (p && !p.deleted) {
       // صنف مسعّر بعملة أخرى: تكلفته بالعملة الأساسية (السعر نفسه من الطلب)
       const conv = productInBase(p, { base, rates });
@@ -196,6 +201,7 @@ export function orderCart(order, { productById = new Map(), avgCost = new Map(),
     // خصم كوبون المتجر: خصم على الفاتورة بالمبلغ نفسه، فيطابق إجماليها ما رآه الزبون
     discount: toMinor(order.discount || 0, base) > 0 ? { type: 'amount', value: toMinor(order.discount, base) } : null,
     unpriced,
+    choose,
     unknown,
   };
 }

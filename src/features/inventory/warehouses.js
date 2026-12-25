@@ -12,6 +12,8 @@ import { searchProducts } from '../../domain/product.js';
 import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { formatDecimal } from '../../domain/money.js';
 import { dateTimeText } from '../../domain/invoice.js';
+import { isModel } from '../../domain/variants.js';
+import { pickVariant } from '../products/variants.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -228,8 +230,11 @@ export async function renderTransfer(el, params) {
 
   async function addByCode(code) {
     const hit = await app.products.findByCode(code);
-    const p = hit && source.find((x) => x.id === hit.product.id);
-    if (p) add(p); else { feedback.error(); toast(hit ? `«${hit.product.name}» غير موجود في ${nameOf(from)}` : 'باركود غير مسجّل', { kind: 'error' }); }
+    const at = new Map(source.map((x) => [x.id, x.qty]));
+    const found = hit && isModel(hit.product) ? await pickVariant(hit.product, { price: false, qtyOf: (id) => at.get(id) || 0 }) : hit && hit.product;
+    if (hit && !found) return;
+    const p = hit && source.find((x) => x.id === found.id);
+    if (p) add(p); else { feedback.error(); toast(hit ? `«${found.name}» غير موجود في ${nameOf(from)}` : 'باركود غير مسجّل', { kind: 'error' }); }
   }
 
   async function save() {

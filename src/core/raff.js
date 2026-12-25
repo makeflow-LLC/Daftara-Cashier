@@ -161,11 +161,14 @@ export function createRaff(app, {
     const [products, stock, cats, imgs] = await Promise.all([
       app.db.products.toArray(), app.db.stock.toArray(), app.db.categories.toArray(), app.db.product_images.toArray(),
     ]);
+    // الموديل متوفر ما دام فيه مقاس واحد: كميته مجموع مقاساته
+    const qty = new Map(stock.map((s) => [s.product_id, s.qty]));
+    for (const p of products) if (p.parent_id && !p.deleted) qty.set(p.parent_id, (qty.get(p.parent_id) || 0) + Math.max(0, qty.get(p.id) || 0));
     const images = new Map();
     for (const i of imgs.filter((x) => !x.deleted).sort((a, b) => b.position - a.position)) images.set(i.product_id, i.id);
     return desiredProducts({
       products,
-      qty: new Map(stock.map((s) => [s.product_id, s.qty])),
+      qty,
       categories: new Map(cats.filter((c) => !c.deleted).map((c) => [c.id, c.name])),
       images,
       config: raff.config,

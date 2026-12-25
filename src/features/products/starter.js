@@ -30,7 +30,7 @@ export async function renderStarter(el, params = {}) {
     h('p', { class: 'muted' }, 'اختر ما تبيعه، فتدخل أصنافه بأسمائها. تقدر تختار أكثر من نوع.'),
     presets, tiles, groups, foot));
 
-  const products = await app.products.list();
+  const products = await app.products.list({ models: true });
   const same = (ids) => ids.length === picked.size && ids.every((x) => picked.has(x));
   const chosen = () => items.filter((it) => !it.have && !off.has(it.key));
 
