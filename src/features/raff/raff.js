@@ -204,7 +204,7 @@ export function renderRaffProducts(el) {
     fill(more, rows.length > shown ? button(`اعرض المزيد (${rows.length - shown})`, { kind: 'outline', block: true, onclick: () => { shown += PAGE; paintList(); } }) : null);
   }
 
-  app.products.list().then((l) => { all = l.filter(publishable); paintMode(); paintList(); });
+  app.products.list({ families: true }).then((l) => { all = l.filter(publishable); paintMode(); paintList(); });
 }
 
 // ============ طلبات المتجر ============

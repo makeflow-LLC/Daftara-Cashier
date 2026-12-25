@@ -10,6 +10,9 @@ import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { pocketLines } from '../../domain/liquidity.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
+import { isModel, modelCost } from '../../domain/variants.js';
+import { EXPIRY_REF, cleanDay, pickLots, lotsByPlace, sortLots, expiryRows, expiringSoon, expirySummary } from '../../domain/lots.js';
+import { localDay } from '../../domain/offers.js';
 import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 export function createInventoryRepo({ db, store, getContext, clock, serials = null }) {
@@ -138,6 +141,9 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
             if (cost.cost_price !== p.cost_price) await w.append('price_history', { product_id: pid, old_sell: p.sell_price, new_sell: p.sell_price, old_cost: p.cost_price, new_cost: cost.cost_price, reason: 'purchase' });
             await w.put('products', { ...p, ...cost });
           }
+          // مقاس من موديل: تكلفته هي المقترحة للمقاسات التي تُضاف بعده
+          const model = cost && p.parent_id ? await db.products.get(p.parent_id) : null;
+          if (model && !model.deleted && cost.cost_price > 0 && model.cost_price !== cost.cost_price) await w.put('products', { ...model, ...modelCost(cost) });
         }
         await db.meta.delete('purchase:current');
         return { invoice: r.invoice, total: r.total };
@@ -411,7 +417,8 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
     async productsWithStock() {
       const [products, stock] = await Promise.all([db.products.toArray(), db.stock.toArray()]);
       const st = new Map(stock.map((s) => [s.product_id, s]));
-      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, tracked: st.has(p.id), ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
+      // الموديل ليس بضاعة: مقاساته هي الأصناف. يظهر فقط إن بقيت عليه كمية (باعه جهاز بإصدار أقدم) حتى تُصحَّح
+      return products.filter((p) => !p.deleted && !(isModel(p) && !st.get(p.id)?.qty)).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, tracked: st.has(p.id), ...avgFields(st.get(p.id), p), last_sale_at: st.get(p.id)?.last_sale_at ?? null }));
     },
     /** المباع من كل صنف منذ تاريخ (بالوحدة الأساسية وبالألف، بعد طرح المرتجع): Map(product_id → qty) */
     async soldSince(fromIso) {
@@ -430,20 +437,100 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       return { soon: reorderPlan(products, sold, { now }), dead: deadStock(products, { now }) };
     },
     async alerts({ expiry = true } = {}) {
-      return stockAlerts(await repo.productsWithStock(), { expiry });
+      const products = await repo.productsWithStock();
+      if (!expiry) return stockAlerts(products, { expiry });
+      // أقرب تاريخ من الدفعات (المحل والمخازن)، لا تاريخ البطاقة وحده؛ expiring_qty = ما ينتهي قريبًا منه
+      const near = expirySummary(await repo.expiries({ products }));
+      const dated = products.map((p) => { const x = near.get(p.id); return { ...p, expiry_date: x ? x.date : null, expiring_qty: x ? x.soon : 0 }; });
+      return stockAlerts(dated, { expiry });
+    },
+
+    // ---------- تواريخ الصلاحية بالدفعات (domain/lots.js) ----------
+    /** دفعات الأصناف التي لها حركات مؤرخة: Map(product_id → Map(branch_id أو '' → [{ date, qty, at }])). productId لصنف واحد. */
+    async lots(productId = null) {
+      const dated = productId
+        ? await db.movements.where('product_id').equals(productId).toArray()
+        : await db.movements.where('expiry_date').above('').toArray();
+      if (productId) return lotsByPlace(dated.some((m) => m.expiry_date) ? dated : []);
+      const ids = [...new Set(dated.map((m) => m.product_id))];
+      return ids.length ? lotsByPlace(await db.movements.where('product_id').anyOf(ids).toArray()) : new Map();
+    },
+    /** كل ما له تاريخ وفيه كمية، الأقرب أولًا: [{ p, branch_id, date, qty, days, undated }]. days: ما ينتهي خلالها فقط. */
+    async expiries({ products = null, days = null } = {}) {
+      const [ps, lots, shop, wh, branches] = await Promise.all([
+        products || repo.productsWithStock(), repo.lots(), db.stock.toArray(), db.wh_stock.toArray(), db.branches.toArray()]);
+      const gone = new Set(branches.filter((b) => b.deleted).map((b) => b.id));
+      const rows = expiryRows(ps, { lots, qty: [...shop, ...wh], today: localDay(new Date(clock())) }).filter((r) => !gone.has(r.branch_id));
+      return days === null ? rows : expiringSoon(rows, days);
+    },
+    /** ملخص صنف لشاشة البيع: Map(product_id → { date, expired (في المحل), expired_date, rest }). */
+    async expiryState() {
+      const stock = new Map((await db.stock.toArray()).map((s) => [s.product_id, s.qty]));
+      return expirySummary(await repo.expiries(), stock);
+    },
+    /** دفعات صنف واحد في كل أماكنه: [{ branch_id, date, qty, undated }]. بلا حركات مؤرخة: كميته بتاريخ بطاقته إن كُتب. */
+    async productLots(productId) {
+      const p = await db.products.get(productId);
+      const places = (await repo.lots(productId)).get(productId);
+      const out = [];
+      if (places) for (const [b, list] of places) for (const l of sortLots(list)) out.push({ branch_id: b || null, date: l.date || p.expiry_date || null, qty: l.qty, undated: !l.date });
+      else {
+        const [s, wh] = await Promise.all([db.stock.get(productId), db.wh_stock.where('product_id').equals(productId).toArray()]);
+        for (const x of [{ ...s, branch_id: null }, ...wh]) if (x.qty > 0) out.push({ branch_id: x.branch_id || null, date: p.expiry_date || null, qty: x.qty, undated: true });
+      }
+      return out;
+    },
+    /** كم بقي من تاريخ (date = null: ما بلا تاريخ) في مكان. */
+    async lotQty(productId, branchId, date) {
+      const places = (await repo.lots(productId)).get(productId);
+      if (places) return (places.get(branchId || '') || []).find((l) => (l.date || null) === (date || null))?.qty || 0;
+      if (date) return 0;
+      const s = branchId ? await db.wh_stock.get([branchId, productId]) : await db.stock.get(productId);
+      return s ? Math.max(0, s.qty) : 0;
+    },
+    /**
+     * تصحيح تاريخ كمية: من تاريخ إلى آخر (null = بلا تاريخ). خروج ودخول بالكمية والتكلفة نفسيهما، فلا يتغير المخزون ولا الدفاتر.
+     * يُستعمل أيضًا حين «ليست على الرف»: ما بِيع فعلًا كان من هذا التاريخ لا من غيره.
+     */
+    async redate(productId, { from = null, to = null, qty, branchId = null }) {
+      const a = from ? cleanDay(from) : null, b = to ? cleanDay(to) : null;
+      if ((from && !a) || (to && !b)) throw invalid({ date: 'التاريخ غير صحيح' });
+      if (a === b) throw invalid({ date: 'هذا هو التاريخ نفسه' });
+      if (!Number.isSafeInteger(qty) || qty <= 0) throw invalid({ qty: 'اكتب الكمية' });
+      const have = await repo.lotQty(productId, branchId, a);
+      if (qty > have) throw invalid({ qty: `الموجود بهذا التاريخ ${formatQty(have)} فقط` });
+      const [p, s] = await Promise.all([db.products.get(productId), branchId ? db.wh_stock.get([branchId, productId]) : db.stock.get(productId)]);
+      const now = clock(), ref = uuid();
+      const base = { product_id: productId, branch_id: branchId || null, ...knownCostFields(knownFine(s, p)), ref_type: EXPIRY_REF, ref_id: ref, note: 'تصحيح تاريخ الصلاحية' };
+      return store.write(async (w) => {
+        await w.append('movements', { ...base, type: 'transfer_out', qty: -qty, expiry_date: a, created_at: now });
+        await w.append('movements', { ...base, type: 'transfer_in', qty, expiry_date: b, created_at: new Date(Date.parse(now) + 1).toISOString() });
+        return ref;
+      });
+    },
+    /** فاتورة الشراء التي دخلت بها هذه الدفعة (الأحدث)، للمرتجع إلى التاجر. */
+    async lotPurchase(productId, date, branchId = null) {
+      const ms = (await db.movements.where('product_id').equals(productId).toArray())
+        .filter((m) => m.type === 'purchase' && m.ref_type === 'invoice' && (m.expiry_date || null) === (date || null) && (m.branch_id || null) === (branchId || null))
+        .sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
+      for (const m of ms) { const i = await db.invoices.get(m.ref_id); if (i && !i.deleted && i.status !== 'void') return i; }
+      return null;
     },
 
     // ---------- التالف ----------
     /** units: أجهزة تالفة بأرقامها (domain/serials.js) — تخرج مع كميتها. */
-    async damage(productId, qty, note = null, units = []) {
+    async damage(productId, qty, note = null, units = [], { date = undefined, branchId = null } = {}) {
       if (!Number.isSafeInteger(qty) || qty <= 0) throw invalid({ qty: 'اكتب الكمية التالفة' });
-      const s = await db.stock.get(productId);
+      const s = branchId ? await db.wh_stock.get([branchId, productId]) : await db.stock.get(productId);
       const p = await db.products.get(productId);
+      // date: من دفعة بعينها (null = ممّا بلا تاريخ). بلا تحديد: المنتهي أولًا (domain/lots.js)
+      const lot = date === undefined ? {} : { expiry_date: date || null, ...(date ? {} : { ref_type: EXPIRY_REF }) };
+      if (date !== undefined) { const have = await repo.lotQty(productId, branchId, date); if (qty > have) throw invalid({ qty: `الموجود بهذا التاريخ ${formatQty(have)} فقط` }); }
       // «9» بدل «5»: التالف لا يزيد على الموجود. محل لا يتابع كمية الصنف (صفر أو أقل) يسجّل ما تلف كما هو
       if (s && s.qty > 0 && qty > s.qty) throw invalid({ qty: `الموجود ${formatQty(s.qty)} فقط — صحّح الكمية بالجرد إن كان أكثر` });
       if (units.length * 1000 > qty) throw invalid({ qty: 'الأجهزة المختارة أكثر من الكمية' });
       if (serials && units.length) return serials.damage(productId, units, qty, note);
-      return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), ...knownCostFields(knownFine(s, p)), note });
+      return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), ...knownCostFields(knownFine(s, p)), ...lot, branch_id: branchId || null, note });
     },
 
     // ---------- المخازن الخارجية ----------
@@ -473,7 +560,7 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       if (!branchId) return repo.productsWithStock();
       const [products, stock] = await Promise.all([db.products.toArray(), db.wh_stock.where('branch_id').equals(branchId).toArray()]);
       const st = new Map(stock.map((s) => [s.product_id, s]));
-      return products.filter((p) => !p.deleted).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p) }));
+      return products.filter((p) => !p.deleted && !(isModel(p) && !st.get(p.id)?.qty)).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p) }));
     },
     /** كمية كل صنف في المخازن كلها: Map(product_id → [{ branch_id, qty }]) — لعرض «في المخزن 40» بجانب مخزون المحل. */
     async warehouseQty() {
@@ -509,11 +596,18 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       const full = [];
       for (const l of lines) {
         const [p, s] = await Promise.all([db.products.get(l.product_id), from ? db.wh_stock.get([from, l.product_id]) : db.stock.get(l.product_id)]);
-        full.push({ ...l, available: s ? Math.max(0, s.qty) : 0, ...costFields(knownFine(s, p)) });
+        const available = s ? Math.max(0, s.qty) : 0;
+        const row = { ...l, available, ...costFields(knownFine(s, p)) };
+        // بضاعة لها تواريخ: تُنقل بتواريخها، الأقرب انتهاءً أولًا
+        const lots = l.qty <= available ? (await repo.lots(l.product_id)).get(l.product_id)?.get(from || '') || [] : [];
+        const parts = pickLots(lots, l.qty, { day: localDay(new Date(clock())) }).filter((x) => x.date);
+        for (const x of parts) full.push({ ...row, qty: x.qty, expiry_date: x.date });
+        const rest = l.qty - parts.reduce((a, x) => a + x.qty, 0);
+        if (rest || !parts.length) full.push({ ...row, qty: rest });
       }
       const r = buildTransfer({ lines: full, from, to, note: note ? String(note).trim() || null : null }, { newId: uuid, now: clock() });
       await store.write(async (w) => { for (const m of r.movements) await w.append('movements', m); });
-      return { transferId: r.transferId, count: full.length };
+      return { transferId: r.transferId, count: new Set(full.map((l) => l.product_id)).size };
     },
     /** آخر عمليات النقل، مع أسماء الأصناف. */
     async transfers(limit = 30) {

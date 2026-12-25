@@ -4,6 +4,7 @@ import { stockLevel } from '../domain/stock.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD, EXPIRY_WARNING_DAYS } from '../domain/features.js';
 import { QTY_SCALE } from '../domain/units.js';
 import { salesPulse, PULSE_DAYS } from '../domain/pulse.js';
+import { isModel } from '../domain/variants.js';
 
 export function startOfDay(d = new Date()) {
   const x = new Date(d);
@@ -48,7 +49,7 @@ export async function stockAlerts(db, { expiry = false } = {}) {
   const out = [], low = [], expiring = [];
   const soon = new Date(Date.now() + EXPIRY_WARNING_DAYS * 86400000).toISOString().slice(0, 10);
   for (const p of products) {
-    if (p.deleted || p.parent_id) continue;
+    if (p.deleted || isModel(p)) continue;
     const q = qty.get(p.id) ?? 0;
     const lvl = stockLevel(q, p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
     if (lvl === 'out' && qty.has(p.id)) out.push(p);

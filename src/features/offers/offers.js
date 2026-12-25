@@ -163,7 +163,7 @@ export async function renderOffers(el, params = {}) {
     paintAll();
   }
 
-  [products, cats] = await Promise.all([app.products.list(), app.products.categories()]);
+  [products, cats] = await Promise.all([app.products.list({ models: true }), app.products.categories()]);
   paint();
   if (params.product) editOffer(null, { product: params.product });
 }

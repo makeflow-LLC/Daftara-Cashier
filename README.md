@@ -464,7 +464,7 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - Screens: `/quotes` (`src/features/quotes/quotes.js`), `/installments` (`src/features/installments/installments.js`),
   the receipt's «قسّط المبلغ الآجل», the customer page's plans section and the payment sheet's plan chips.
 
-## Cash and app balance (1.57.0)
+## Cash and app balance (1.58.0)
 
 - `/liquidity` (`src/features/liquidity/liquidity.js`), owner only. Cash and banking-app money are not worth the same: converting
   one into the other costs a commission. The owner writes the rate and counts both once; settings live in
@@ -483,6 +483,21 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 
 ## Loyalty points, staff commission and sales targets (1.28.0)
 
+- **Sizes and colours** — feature flag `variants` (on by default for clothing). `src/domain/variants.js`: a *model* is a product row
+  with `parent_id = null` and `variant = { sizes, colors }`; it never holds stock. Each size/colour is an ordinary product
+  (`parent_id` = model, `variant = { size, color }`, own barcode, price, movements), so sales, purchases and accounting need
+  nothing special. `products.list()` returns what can be sold (no models); `{ families: true }` folds sizes under their model
+  (`kids`, summed `qty`), `{ models: true }` returns both flat. `saveModel()` writes the model and its sizes in one transaction;
+  turning a stocked product into a model moves its stock with `ref_type = 'link'` (no journal entry). Price and category
+  changes on a model reach sizes still at the old value (`followModel`). Any screen that receives a product must handle a
+  model with `pickVariant()` (`features/products/variants.js`); `pickProduct()` already does. Raff and the WhatsApp catalog
+  publish the model once with the stock of its sizes (server side: `0027_catalog_variants.sql`).
+- **Expiry dates by batch** — feature flag `expiry`. `movements.expiry_date` is written on purchases (from `line.expiry`, kept in
+  `invoices.notes.expiry` as `{ position: date }`), their returns and voids, damage of a chosen batch and transfers. What is left of
+  each date is replayed from the movements (`src/domain/lots.js` `foldLots`: nearest date first, expired goods last for sales and
+  first for damage), so all tills agree without a new table. `redate()` moves a quantity between dates with a
+  `transfer_out`/`transfer_in` pair, `ref_type = 'expiry'`: no effect on stock or books. `products.expiry_date` is the date
+  of goods that have none of their own. Screens: `features/inventory/expiry.js`, tab `/inventory?tab=expiring`.
 - **Serial numbers (IMEI)** — feature flag `serials` (on by default for phone shops), then per product
   (`products.track_serial`, `warranty_months`). Append-only table `serial_entries` (migration `0026`): `opening`, `purchase`,
   `sale`, `sale_return`, `sale_void`, `purchase_return`, `purchase_void`, `damage`, `remove`, `info`. A unit's state is replayed

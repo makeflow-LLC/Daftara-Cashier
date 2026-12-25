@@ -39,7 +39,7 @@ export async function answer(question, now = new Date()) {
   const cur = app.shop?.base_currency || 'ILS';
   const m = (v) => formatMoney(v, cur);
   const [products, customers, suppliers] = await Promise.all([app.inventory.productsWithStock(), app.db.customers.toArray(), app.db.suppliers.toArray()]);
-  const live = (xs) => xs.filter((x) => !x.deleted && !x.parent_id);
+  const live = (xs) => xs.filter((x) => !x.deleted);
   const names = {
     products: live(products).map((p) => normalizeArabic(p.name)),
     customers: live(customers).map((c) => normalizeArabic(c.name)),

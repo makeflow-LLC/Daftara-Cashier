@@ -379,7 +379,7 @@ html.scanning-inline body .view{padding-bottom:0}
 .cart-list{margin:0}
 .cart-line{gap:var(--space-2);padding:6px var(--space-2) 6px var(--space-3);min-height:64px}
 .cl-main{flex:1;min-width:0;display:flex;flex-direction:column;text-align:right;padding:6px 0}
-.cl-main .row-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-main .row-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.35} /* سطران: نهاية الاسم هي المقاس واللون */
 .cl-disc{color:var(--danger-700)}
 .cl-note{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--brand-700);overflow-wrap:anywhere}
 .memo-chip{max-width:calc(100% - 2 * var(--space-4))}
@@ -2433,6 +2433,23 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .buyer-chip{padding-left:12px;background:var(--amber-100);color:var(--amber-700)}
 .ret-note-ok{background:var(--brand-100);color:var(--brand-700)}
 .ret-note-bad{background:var(--danger-100);color:var(--danger-700)}
+
+/* المقاسات والألوان */
+.vr-group{margin-bottom:var(--space-3)}
+.vr-color{margin:0 0 6px;font-size:15px}
+.vr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+.vr-btn,.vr-cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:64px;padding:8px 6px;border-radius:var(--radius-md);background:var(--neutral-200);text-align:center;overflow-wrap:anywhere}
+.vr-btn strong,.vr-cell strong{font-size:16px}
+.vr-btn span,.vr-btn small{font-size:13px;color:var(--color-muted)}
+.vr-btn:active{background:var(--brand-100)}
+.vr-btn.out strong{color:var(--color-muted)}
+.vr-btn.out span{color:var(--danger-700)}
+.vr-cell .input{width:100%;min-height:42px;padding:6px;text-align:center}
+.vr-total{margin:var(--space-2) 0 var(--space-3);text-align:center}
+.vr-ideas{margin-top:8px}
+.vr-editor .chip .ic,.vr-editor .chip svg{margin-right:4px}
+.product-form.is-model .no-model{display:none}
+.small.bad{color:var(--danger-700)}
 
 /* ===== ميزان الكاش والتطبيق ===== */
 .lq-pair{display:grid;grid-template-columns:1fr auto 1fr;align-items:stretch;gap:var(--space-2);margin-bottom:var(--space-3)}

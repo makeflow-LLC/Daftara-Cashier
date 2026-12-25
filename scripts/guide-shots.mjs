@@ -189,6 +189,30 @@ const weekOn = async () => {
 };
 const weekOff = async () => { const { app } = await import('/src/core/app.js'); await app.db.invoices.bulkDelete([0, 1, 2, 3, 4, 5, 6].map((i) => `week-${i}`)); };
 // محل جوالات: صنف بأرقام أجهزته، وجهاز منه بِيع لزبون
+// موديل بمقاساته وألوانه، وأصناف بتواريخ صلاحية
+const variantsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.updateShopSettings({ features: { ...app.features, variants: true } });
+  const { variantKey } = await import('/src/domain/variants.js');
+  const list = await app.products.list({ models: true });
+  let m = list.find((p) => p.name === 'تيشيرت قطن');
+  if (!m) {
+    const qty = {}; [['أسود', [4, 6, 5, 2]], ['أبيض', [3, 5, 0, 1]], ['كحلي', [2, 4, 3, 0]]].forEach(([color, q]) => ['S', 'M', 'L', 'XL'].forEach((size, i) => { qty[variantKey({ size, color })] = q[i] * 1000; }));
+    m = (await app.products.saveModel({ name: 'تيشيرت قطن', sell_price: 4500, cost_price: 2600 }, { sizes: ['S', 'M', 'L', 'XL'], colors: ['أسود', 'أبيض', 'كحلي'], qty, codes: true })).product;
+  }
+  return { ids: { model: m.id } };
+};
+const expiryDemo = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.updateShopSettings({ features: { ...app.features, expiry: true } });
+  await app.inventory.saveDraft({ lines: [], supplier: null });
+  if ((await app.inventory.expiries({ days: 30 })).length > 2) return;
+  const { purchaseLine, purchaseKey } = await import('/src/domain/inventory.js');
+  const all = await app.products.list();
+  const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA');
+  const line = (n, qty, d) => { const p = all.find((x) => x.name.startsWith(n)); const l = { ...purchaseLine(p, { qty: qty * 1000 }), expiry: day(d) }; return { ...l, key: purchaseKey(l) }; };
+  await app.inventory.savePurchase({ lines: [line('حليب', 6, 12), line('حليب', 24, 120), line('تونة', 10, 26), line('خبز', 5, 1)], paid: 'cash' });
+};
 const serialsOn = async () => {
   const { app } = await import('/src/core/app.js');
   await app.updateShopSettings({ features: { ...app.features, serials: true } });
@@ -255,6 +279,10 @@ const SHOTS = [
   { name: 'tax-settings', path: '/settings/tax', before: taxOn },
   { name: 'sale-manual', path: '/sale?manual=1', before: manualDraft, wait: 1100, steps: [{ type: 'أسمنت 50 كغم', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '4', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '25', wait: 120 }, { press: 'Enter', wait: 120 }, { type: 'حليب', wait: 120 }, { click: '.mi-sug:not([hidden]) .mi-opt', wait: 200 }, { type: '3', wait: 120 }, { press: 'Enter', wait: 120 }, { press: 'Enter', wait: 120 }, { type: 'رمل ناعم (كيس)', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '2.5', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '40', wait: 120 }] },
   { name: 'sale-direct', path: '/sale', before: directOn },
+  { name: 'variants', path: '/products/edit?id={model}', before: variantsOn, steps: [{ scroll: '.vr-editor' }], wait: 900 },
+  { name: 'variant-pick', path: '/sale', before: variantsOn, steps: [{ click: '.sale-search input' }, { type: 'تيشيرت' }, { press: 'Enter' }], wait: 700 },
+  { name: 'expiry', path: '/inventory?tab=expiring', before: expiryDemo, wait: 900 },
+  { name: 'expiry-purchase', path: '/inventory/purchase', before: expiryDemo, steps: [{ click: '.sale-search input' }, { type: 'حليب' }, { click: '.search-results .row' }], wait: 700 },
   { name: 'serials', path: '/serials', before: serialsOn },
   { name: 'serial-card', path: '/serials?check=490154203237518', before: serialsOn, wait: 1200 },
   { name: 'orders', path: '/orders', before: ordersOn },
@@ -317,7 +345,7 @@ try {
       const { app } = await import('/src/core/app.js');
       savePrefs({ ...readPrefs(), bubble: on }); app.bus.emit('coach');
     }, !!s.coach);
-    if (s.before) await page.evaluate(s.before);
+    if (s.before) Object.assign(ids, (await page.evaluate(s.before))?.ids); // before قد تضيف معرّفات للمسار
     await page.evaluate(() => { location.hash = '#/more'; }); // من صفحة أخرى دائمًا، فتُرسم الشاشة من جديد
     await idle(150);
     const path = s.path.replace(/\{(\w+)\}/g, (_, k) => ids[k] || '');

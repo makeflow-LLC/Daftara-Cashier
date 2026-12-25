@@ -54,7 +54,7 @@ export function createTools(ctx) {
   async function data() {
     if (!cache) {
       const [products, customers, suppliers] = await Promise.all([app.inventory.productsWithStock(), app.customers.list(), app.inventory.suppliers()]);
-      cache = { products: products.filter((p) => !p.deleted && !p.parent_id), customers, suppliers: suppliers.filter((s) => !s.deleted) };
+      cache = { products: products.filter((p) => !p.deleted), customers, suppliers: suppliers.filter((s) => !s.deleted) };
     }
     return cache;
   }

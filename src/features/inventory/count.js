@@ -10,6 +10,8 @@ import { listenKeyScanner } from '../../ui/keyscan.js';
 import { countSummary } from '../../domain/inventory.js';
 import { formatQty, parseQty, unit as unitOf } from '../../domain/units.js';
 import { formatMoney } from '../../domain/currency.js';
+import { isModel } from '../../domain/variants.js';
+import { pickVariant } from '../products/variants.js';
 import { app } from '../../core/app.js';
 import { pickProduct } from './hub.js';
 
@@ -64,7 +66,8 @@ export async function renderCount(el) {
   async function countCode(code) {
     const hit = await app.products.findByCode(code);
     if (!hit) { feedback.error(); toast('باركود غير مسجّل', { kind: 'error' }); return undefined; }
-    return ask(hit.product);
+    const p = isModel(hit.product) ? await pickVariant(hit.product, { price: false }) : hit.product;
+    return p ? ask(p) : undefined;
   }
 
   function scan() {

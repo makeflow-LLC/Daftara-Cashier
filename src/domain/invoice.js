@@ -6,6 +6,7 @@ import { formatQty } from './units.js';
 import { matchesInvoiceNumber } from './numbering.js';
 import { normalizeArabic } from './product.js';
 import { invoiceMemo, lineNote } from './cart.js';
+import { lineExpiry, dayText } from './lots.js';
 import { lineSerials, serialsLine, invoiceSerials, normalizeSerial } from './serials.js';
 
 /**
@@ -92,7 +93,7 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
 
 /** ما يُطبع تحت اسم الصنف: رقم جهازه وضمانه، ثم ملاحظته. */
 function rowNote(invoice, l) {
-  const text = [serialsLine(lineSerials(invoice, l)), lineNote(invoice, l)].filter(Boolean).join(' — ');
+  const text = [serialsLine(lineSerials(invoice, l)), lineExpiry(invoice, l) ? `ينتهي ${dayText(lineExpiry(invoice, l))}` : '', lineNote(invoice, l)].filter(Boolean).join(' — ');
   return text ? { note: text } : {};
 }
 
