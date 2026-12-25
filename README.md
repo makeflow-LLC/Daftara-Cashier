@@ -499,7 +499,7 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
-## Sales without a cost (1.63.0)
+## Sales without a cost (1.64.0)
 
 A line whose `unit_cost` is 0 means **"we do not know what it cost"**, never "it was free": typed by hand in «يدوي», an
 amount without a product, or a product without a cost price. Counting it as 0 made its whole price profit.
@@ -516,8 +516,8 @@ amount without a product, or a product without a cost price. Counting it as 0 ma
   stock is zero or negative.
 - Books: accounts `unrecorded` (3301) and `uncosted` (5105). A year closed before this rule (its snapshot has no `unrecorded`)
   keeps its figures.
-- Migration `0032_uncosted_sales.sql` applies the same rule to `cashier_group_summary` — **run `supabase/setup.sql` after
-  releasing 1.63.0**. Until then the app replaces the profit of the shops that are on the device with its own figure.
+- Migration `0033_uncosted_sales.sql` applies the same rule to `cashier_group_summary` — **run `supabase/setup.sql` after
+  releasing 1.64.0**. Until then the app replaces the profit of the shops that are on the device with its own figure.
 
 ## One invoice, two books (1.62.0)
 
@@ -668,6 +668,12 @@ amount without a product, or a product without a cost price. Counting it as 0 ma
   then returns `ai_code`, a `ma`/`ya` code signed for the calling device, and the app's `gate()` keeps it
   as the assistant code only (the subscription code is untouched). `cashier_admin_issue` (daftara
   `supabase/admin.sql`) also takes `monthly_ai` / `yearly_ai`.
+- **Daily package (1.63.0):** `cashier_admin_ai_daily(shop, daily, until)` (migration 0032) gives any shop, trial
+  included, its own number of questions a day: 11–200, `0` = no limit (200 per device, as subscribers), `null` =
+  remove; `until` is optional. The trial or subscription is untouched and no payment is recorded. `checkin` returns
+  the package in force as `ai_daily`; the proxy counts it per shop (`s:<shop>`), and each device keeps its 10 free
+  questions besides. The proxy caches «nothing» for 2 minutes only, so a new package works almost at once, also in
+  older app versions. **Run `supabase/setup.sql` after releasing 1.63.0.**
 - **Empty trial shops (1.33.0):** a shop created on this device (`settings.createdOnDevice`) is not sent to
   the server until it is used: the first sale invoice or 3 products (`worthUploading` in `sync/engine.js`;
   status `local`). Account, subscription, WhatsApp catalog and «زامن الآن» call `sync.run({ force: true })`
