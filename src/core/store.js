@@ -106,6 +106,11 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
       const key = [m.branch_id, m.product_id];
       const w = (await db.wh_stock.get(key)) || { qty: 0, avgCost: 0 };
       await db.wh_stock.put({ branch_id: m.branch_id, product_id: m.product_id, ...(whole || applyMovement(w, m)) });
+      // باعه المندوب: الصنف ليس راكدًا (آخر بيع للمحل كله)
+      if (m.type === 'sale') {
+        const shop = (await db.stock.get(m.product_id)) || { product_id: m.product_id, qty: 0, avgCost: 0, last_sale_at: null };
+        if (!shop.last_sale_at || m.created_at > shop.last_sale_at) await db.stock.put({ ...shop, last_sale_at: m.created_at });
+      }
       return;
     }
     const s = (await db.stock.get(m.product_id)) || { product_id: m.product_id, qty: 0, avgCost: 0, last_sale_at: null };

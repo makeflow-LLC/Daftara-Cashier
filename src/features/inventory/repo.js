@@ -563,6 +563,14 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       const st = new Map(stock.map((s) => [s.product_id, s]));
       return products.filter((p) => !p.deleted && !(isModel(p) && !st.get(p.id)?.qty)).map((p) => ({ ...p, qty: st.get(p.id)?.qty ?? 0, ...avgFields(st.get(p.id), p) }));
     },
+    /** كمية صنف وتكلفته حيث يبيع من يستعمل الجهاز: سيارته إن كان مندوبًا، وإلا المحل. */
+    async stockHere(productId) {
+      const place = getContext().place;
+      const s = await db.stock.get(productId);
+      if (!place) return s;
+      const w = await db.wh_stock.get([place, productId]);
+      return { ...(s || {}), ...(w && w.avgCost ? { avgCost: w.avgCost, avgFine: w.avgFine ?? null } : {}), product_id: productId, qty: w ? w.qty : 0 };
+    },
     /** كمية كل صنف في المخازن كلها: Map(product_id → [{ branch_id, qty }]) — لعرض «في المخزن 40» بجانب مخزون المحل. */
     async warehouseQty() {
       const out = new Map();

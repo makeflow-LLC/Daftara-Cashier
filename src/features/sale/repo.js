@@ -47,7 +47,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
     ]);
     const old = await backdatedLog(invoiceId);
     return {
-      invoice, lines: await currentLines(db, lines.sort((a, b) => (a.position || 0) - (b.position || 0)), { enteredAt: old?.created_at }), payments, entries: entries.filter((e) => e.invoice_id === invoiceId), returns,
+      invoice, lines: await currentLines(db, lines.sort((a, b) => (a.position || 0) - (b.position || 0)), { enteredAt: old?.created_at, branchId: invoice.branch_id || null }), payments, entries: entries.filter((e) => e.invoice_id === invoiceId), returns,
       backdated: !!old,
     };
   }
@@ -113,6 +113,8 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
           newId: uuid, now, prefix: ctx.prefix || 'A', seq,
           currency: sale.currency || (old ? old.invoice.currency : 'ILS'), cashSessionId, deviceId: ctx.deviceId,
           replaces: old ? old.invoice : null, at,
+          // المعدَّلة تبقى من مكانها الأول: مدير يصحّح فاتورة مندوب لا ينقل بضاعتها من المحل
+          branchId: old ? old.invoice.branch_id || null : ctx.place || null,
         });
         await writeAll(w, r);
         if (serials) await serials.onSale(w, r.invoice, r.lines); // جهاز بِيع من قبل يلغي البيع كله
@@ -225,7 +227,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
     /** سطور الفاتورة مع ما رُجع منها سابقًا وما يمكن إرجاعه. */
     async returnable(invoiceId) {
       const { invoice, lines: saved } = await repo.invoice(invoiceId);
-      const lines = await currentLines(db, saved, { enteredAt: (await backdatedLog(invoiceId))?.created_at });
+      const lines = await currentLines(db, saved, { enteredAt: (await backdatedLog(invoiceId))?.created_at, branchId: invoice.branch_id || null });
       const returns = await returnsOf(invoiceId);
       let prev = [];
       for (const r of returns) prev.push(...(await db.invoice_lines.where('invoice_id').equals(r.id).toArray()));
@@ -253,6 +255,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
         const seq = await nextSeq('sale_return');
         const r = buildReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
           newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes, rows,
+          branchId: ctx.place || null,
         });
         await writeAll(w, r);
         if (serials) await serials.onReturn(w, invoice, r.invoice, r.lines);

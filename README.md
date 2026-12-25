@@ -481,6 +481,24 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - The page, its reminder and the reports row are owner-only; nothing reaches receipts or the customer display, and no price changes.
   The vouchers and the commission expense of a conversion are ordinary records, visible to whoever has the cash permission.
 
+## Several shops and sales reps (1.61.0)
+
+- **One database per shop on the device.** The first shop keeps the database name `daftara-cashier`; every other shop gets
+  `daftara-cashier-<suffix>` with its own session, outbox and counters, so two shops can never mix. The list and the open one are in
+  localStorage `cashier-shops` (`core/shop-key.js`), rebuilt from the databases themselves if it is lost. Switching writes the active
+  name and reloads the page. Anything kept in localStorage per shop goes through `shopKey()`.
+- `core/shops.js` opens another shop in the background as a "side" app (no screens): to create it, log in to it, push what is still in
+  its outbox, or read its numbers. A new branch copies goods with ids derived from the new shop id (`copyPlan` in `domain/shops.js`),
+  never quantities, people or money.
+- **Group on the server** (migration `0030`): `cashier_group_*`. The first shop is the root. Only the root's account password opens the
+  group, once per device session; a branch's own password opens that branch alone. Joining and entering use short one-time tokens.
+  `cashier_group_summary` must mean the same as `shopNumbers` in `domain/shops.js`, which is used offline and on servers without `0030`.
+- A branch without its own account is not asked to create one (`meta group:root`), and can be left: it is reached again from the root.
+- Subscriptions are unchanged: each shop has its own.
+- **Sales rep**: staff role `rep`, and `place` on the member is a warehouse (the car). `ctx.place` puts that warehouse in
+  `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
+  invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
+
 ## Orders to suppliers and faster reports (1.60.0)
 
 - **Supplier order**: table `cashier_supplier_orders` (migration `0029`), numbered `A-B0001`, with its items as JSON. It is not a

@@ -27,6 +27,7 @@ export const PERM_KEYS = PERMISSIONS.map((p) => p.key);
 export const ROLES = Object.freeze({
   cashier: { name: 'كاشير', hint: 'يبيع فقط: لا أرباح ولا مجموع الديون ولا حذف', perms: ['sell'] },
   senior: { name: 'كاشير موثوق', hint: 'يبيع ويعطي خصمًا وآجلًا ومرتجعًا', perms: ['sell', 'discount', 'credit', 'returns'] },
+  rep: { name: 'مندوب مبيعات', hint: 'يبيع خارج المحل من بضاعة سيارته ويحصّل الديون — لا أرباح ولا مجموع الديون', perms: ['sell', 'credit'] },
   accountant: { name: 'محاسب', hint: 'الديون والصندوق والتقارير وتصحيح الفواتير — لا يبيع', perms: ['see_profit', 'credit', 'see_debts', 'invoices', 'purchases', 'cash', 'reports'] },
   viewer: { name: 'مراقب', hint: 'يرى المبيعات والديون والتقارير ولا يغيّر شيئًا', perms: ['see_profit', 'see_debts', 'reports'] },
   manager: { name: 'مدير', hint: 'كل شيء ما عدا الإعدادات', perms: PERM_KEYS.filter((k) => k !== 'settings') },
@@ -44,6 +45,9 @@ export function permsOf(user) {
   const own = Array.isArray(user.perms) ? user.perms : [];
   return (user.pv || 1) >= PERM_VERSION ? own : [...new Set([...own, ...LEGACY])];
 }
+
+/** من أين يبيع هذا الشخص؟ معرّف مخزن (سيارة المندوب)، أو null = من المحل. */
+export const placeOf = (user) => (user && !user.owner && user.place) || null;
 
 /** الدور الجاهز المطابق لهذه الصلاحيات تمامًا، أو 'custom'. */
 export function roleFor(perms) {

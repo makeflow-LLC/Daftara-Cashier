@@ -246,6 +246,39 @@ const duesOn = async () => {
   for (const [k, inv] of credit.entries()) if (days[k] !== undefined) await app.db.invoices.update(inv.id, { created_at: new Date(Date.now() - 20 * 86400000).toISOString() }).then(() => app.customers.setDue(inv.id, addDays(localDay(), days[k])));
   return list.length;
 };
+// مندوب حُمّلت سيارته وباع منها. ids.rep: معرّفه
+const repsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makePin } = await import('/src/domain/staff.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  const car = await app.inventory.saveWarehouse({ name: 'سيارة خالد' });
+  const rep = { id: 'rep-1', name: 'خالد', role: 'rep', active: true, place: car.id, pin: makePin('2468', 'r') };
+  const old = app.shop.settings.staff || {};
+  await app.updateShopSettings({ staff: { ...old, enabled: true, owner: old.owner || { name: 'أبو علي', pin: makePin('1234', 'a') }, members: [...(old.members || []).filter((m) => m.id !== rep.id), rep] } });
+  await app.setUser('owner');
+  const goods = (await app.inventory.stockAt(null)).filter((p) => p.qty > 13000 && p.sell_price > 0 && !p.track_serial).slice(0, 5);
+  await app.inventory.transfer({ from: null, to: car.id, lines: goods.map((p) => ({ product_id: p.id, name: p.name, qty: 12000 })) });
+  await app.setUser(rep.id);
+  const cash = (await app.db.payment_methods.toArray()).find((m) => m.kind === 'cash').id, who = (await app.customers.list())[0];
+  const sell = async (list, credit) => {
+    const lines = list.map(([p, q]) => makeLine(p, { qty: q * 1000, avgCost: p.cost_price })), total = lines.reduce((a, l) => a + Math.round((l.unit_price * l.qty) / 1000), 0);
+    await app.sales.checkout({ lines, customerId: credit ? who.id : null, payments: [credit ? { kind: 'credit', method_id: null, amount: total } : { kind: 'cash', method_id: cash, amount: total }] });
+  };
+  await sell([[goods[0], 6], [goods[1], 4]]); await sell([[goods[2], 5]]); await sell([[goods[3], 3]], true);
+  await app.setUser('owner');
+  return { ids: { rep: rep.id } };
+};
+// محل ثانٍ على الجهاز، ثم مجموعة من ثلاثة محلات كما تظهر مع الخادم
+const shopsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { mergeShops } = await import('/src/domain/shops.js');
+  const me = app.ctx.shopId, now = new Date().toISOString();
+  const row = (o) => ({ sales: 0, returns: 0, count: 0, profit: 0, credit: 0, cash: 0, app: 0, expenses: 0, owed: 0, owing: 0, last_sale: now, ...o });
+  const nums = { [me]: row({ sales: 324500, count: 86, profit: 61200, cash: 214500, app: 72000, credit: 38000 }), b: row({ sales: 187000, count: 51, profit: 33900, cash: 151000, app: 36000 }), c: row({ sales: 96000, count: 17, profit: 28800, cash: 80000, app: 16000 }) };
+  const remote = [[me, app.shop.name, true], ['b', 'فرع البلد', false], ['c', 'محل الملابس', false]].map(([id, name, root]) => ({ id, name, type: 'grocery', currency: 'ILS', root, phone: null, active: true }));
+  app.shops.state = async () => ({ open: true, account: true, branch: false, size: 3, shops: mergeShops(app.shops.registry, remote) });
+  app.shops.summary = async (st) => ({ at: now, rows: st.shops.map((s) => ({ ...s, ...nums[s.id], source: 'server' })) });
+};
 // طلبية لتاجر وصل بعضها. ids.supply: رقمها
 const supplyOn = async () => {
   const { app } = await import('/src/core/app.js');
@@ -324,6 +357,8 @@ const SHOTS = [
   { name: 'closing', path: '/accounting/closing', before: closingOn },
   // نظام الموظفين يبقى مفعّلًا بعد هاتين
   { name: 'drawers', path: '/cash', before: teamOn }, { name: 'trail', path: '/trail', before: teamOn },
+  { name: 'reps', path: '/reps', before: repsOn, wait: 900 }, { name: 'rep-day', path: '/reps?id={rep}', wait: 900 },
+  { name: 'shops', path: '/shops', before: shopsOn, wait: 900 }, { name: 'shop-new', path: '/shops', before: shopsOn, wait: 900, steps: [{ text: 'محل أو فرع جديد' }] },
   // أجهزة الكاشير: آخر الصور، لأن posDesk يحوّل الصفحة إلى برنامج ويندوز بأجهزة وهمية
   { name: 'devices', path: '/settings/devices', before: posDesk }, { name: 'printer', path: '/settings/printer', before: posDesk },
   { name: 'scanner', path: '/settings/scanner', before: posDesk, steps: [{ type: '6291003000010' }, { press: 'Enter' }] },

@@ -217,6 +217,7 @@ export function backdateAt(day, now = new Date()) {
 /**
  * يحوّل السلة والدفع إلى سجلات جاهزة للحفظ في معاملة واحدة (نقي: المعرّفات والوقت من الخارج).
  * env: { newId, now, prefix, seq, currency, cashSessionId, deviceId, userId }
+ * env.branchId: من أين خرجت البضاعة — مخزن أو سيارة مندوب، وبدونه المحل.
  * env.at: فاتورة قديمة تُدخل الآن بتاريخها (backdateProblem) — كل سجلاتها بهذا التاريخ، فلا تدخل درج اليوم
  * ولا تقاريره، ولا حركات مخزون لها (البضاعة خرجت قبل جرد المحل في التطبيق).
  */
@@ -261,6 +262,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     // موعد السداد (domain/terms.js) لما بقي على الحساب فقط: فاتورة دُفعت كلها لا موعد لها
     notes: buildNotes(memo, lines, replaces ? replaces.created_at : stamp, pay.credit > 0 && isDay(due) ? due : null),
     device_id: env.deviceId ?? null,
+    ...(env.branchId ? { branch_id: env.branchId } : {}),
     created_at: replaces ? replaces.created_at : stamp,
     // المعدَّلة تبقى باسم من باعها (تقرير «حسب الموظف»)؛ من عدّلها مكتوب في سجل العمليات
     ...(replaces ? { created_by: replaces.created_by ?? null } : {}),
@@ -293,7 +295,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
   }).filter((p) => p.amount > 0);
   // سطر بلا صنف (مبلغ فوري) لا حركة مخزون له
   const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
-    id: env.newId(), product_id: l.product_id, type: 'sale', qty: signedQty('sale', packToBase(l.qty, l.factor)),
+    id: env.newId(), ...(env.branchId ? { branch_id: env.branchId } : {}), product_id: l.product_id, type: 'sale', qty: signedQty('sale', packToBase(l.qty, l.factor)),
     ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
   }));
   const customerEntries = pay.credit > 0 ? [{
@@ -409,13 +411,14 @@ export function buildReturn(original, originalLines, picks, refund, env) {
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'sale_return', env.seq), seq: env.seq, type: 'sale_return', status: 'final',
     customer_id: original.customer_id || null, original_invoice_id: original.id, currency: original.currency,
     subtotal: net, discount: 0, total, tax, cost_total: cost, fee_total: 0, paid: split.cash,
-    note: `مرتجع من ${original.number}`, device_id: env.deviceId ?? null, created_at: env.now,
+    note: `مرتجع من ${original.number}`, device_id: env.deviceId ?? null, ...(env.branchId ? { branch_id: env.branchId } : {}), created_at: env.now,
   };
   // أرقام الأجهزة المرتجعة تنتقل إلى فاتورة المرتجع
   const back = lines.filter((l) => lineSerials(original, l).length);
   if (back.length) invoice.notes = { serials: Object.fromEntries(back.map((l) => [l.position, lineSerials(original, l)])) };
   const movements = lines.filter((l) => l.product_id).map((l) => ({
-    id: env.newId(), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
+    // البضاعة ترجع إلى من استلمها: سيارة المندوب، أو المحل
+    id: env.newId(), ...(env.branchId ? { branch_id: env.branchId } : {}), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
     ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoiceId, created_at: env.now,
   }));
   const payments = split.cash > 0 ? [{
@@ -452,7 +455,7 @@ export function buildVoid({ invoice, lines, payments = [], entries = [] }, env) 
   const at = env.at || null;
   const stamp = at || env.now;
   const movements = at ? [] : lines.filter((l) => l.product_id).map((l) => ({
-    id: env.newId(l.id), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
+    id: env.newId(l.id), ...(invoice.branch_id ? { branch_id: invoice.branch_id } : {}), product_id: l.product_id, type: 'sale_return', qty: signedQty('sale_return', packToBase(l.qty, l.unit_factor)),
     ...lineBaseCost(l), ref_type: 'invoice', ref_id: invoice.id, note: `إلغاء ${invoice.number}`, created_at: stamp,
   }));
   const back = payments.filter((p) => p.direction === 'in' && p.amount > 0).map((p) => ({

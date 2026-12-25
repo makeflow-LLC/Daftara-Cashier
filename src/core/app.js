@@ -1,7 +1,6 @@
 // سياق التطبيق: قاعدة البيانات، طبقة الكتابة، المزامنة، المحل الحالي وميزاته.
 // تستورده كل الوحدات: import { app } from '../../core/app.js'
 import { setShopCurrencies } from '../domain/currency.js';
-import { createDb } from './db.js';
 import { createStore } from './store.js';
 import { lockOf } from '../domain/closing.js';
 import { trailRow, foldRows, bornRow } from '../domain/trail.js';
@@ -12,7 +11,7 @@ import { config } from './config.js';
 import { makeClock } from '../domain/merge.js';
 import { resolveFeatures, defaultPaymentMethods } from '../domain/features.js';
 import { TRIAL_DAYS } from '../domain/license.js';
-import { allowed, userById } from '../domain/staff.js';
+import { allowed, userById, placeOf } from '../domain/staff.js';
 import { createLicense } from './license.js';
 import { createPay } from './pay.js';
 import { createAccount } from './account.js';
@@ -38,6 +37,8 @@ import { createExpenseRepo } from '../features/expenses/repo.js';
 import { createPayroll } from './payroll.js';
 import { createAgenda } from './agenda.js';
 import { createLiquidity } from './liquidity.js';
+import { createShops, openActive } from './shops.js';
+import { createRepsRepo } from '../features/staff/reps-repo.js';
 import { createChat } from './chat.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
 import { createOrderRepo } from '../features/orders/repo.js';
@@ -64,7 +65,7 @@ export const app = {
   mediaSync: null,
   shop: null,
   features: {},
-  ctx: { shopId: null, deviceId: null, prefix: 'A', userId: null, role: 'owner', deviceName: null, drawer: null },
+  ctx: { shopId: null, deviceId: null, prefix: 'A', userId: null, role: 'owner', deviceName: null, drawer: null, place: null },
   clock,
   config,
   bus,
@@ -110,6 +111,7 @@ export const app = {
     app.ctx.userId = app.user && !app.user.owner ? app.user.id : null;
     app.ctx.role = !app.user || app.user.owner ? 'owner' : 'staff';
     app.setDrawer();
+    await app.setPlace();
     await app.meta.set('staff:current', app.user ? app.user.id : null);
     bus.emit('user', app.user);
   },
@@ -117,6 +119,15 @@ export const app = {
   /** «صندوق لكل موظف»: درج من يستعمل الجهاز الآن، أو null حين الدرج واحد للمحل (domain/cash.js). */
   setDrawer() {
     app.ctx.drawer = app.staff && app.shop?.settings?.cashierDrawers ? app.ctx.userId || OWNER_DRAWER : null;
+  },
+
+  /** سيارة المندوب (مخزن) التي يبيع منها من يستعمل الجهاز: { id, name }، أو null = المحل. مخزن حُذف: من المحل. */
+  place: null,
+  async setPlace() {
+    const id = placeOf(app.user);
+    const b = id ? await app.db.branches.get(id) : null;
+    app.place = b && !b.deleted && !b.is_main ? { id: b.id, name: b.name } : null;
+    app.ctx.place = app.place ? app.place.id : null;
   },
 
   feature(name) {
@@ -139,8 +150,7 @@ export const app = {
         app.info = { flavor: i.flavor, version: i.versionName, build: i.versionCode, sdk: i.sdk, deviceKey: i.deviceKey, installedAt: i.installedAt };
       } catch { /* المتصفح */ }
     }
-    app.db = createDb(globalThis.Dexie);
-    await app.db.open();
+    ({ db: app.db } = await openActive(globalThis.Dexie)); // المحل الذي اختاره صاحبه (core/shops.js)
     let deviceId = await app.meta.get('deviceId');
     if (!deviceId) {
       deviceId = uuid();
@@ -167,6 +177,7 @@ export const app = {
     app.custPrices = createCustomerPrices(deps);
     app.inventory = createInventoryRepo({ ...deps, clock, serials: app.serials });
     app.supply = createSupplyRepo({ ...deps, clock });
+    app.reps = createRepsRepo({ db: app.db, getSettings: () => app.shop?.settings || {} });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
     app.wallet = createWalletRepo({ ...deps, customers: app.customers, transfers: app.transfers });
@@ -179,6 +190,10 @@ export const app = {
     const base = () => app.shop?.base_currency || 'ILS';
     app.quotes = createQuoteRepo({ ...deps, clock, today: () => localDay(), getCurrency: base, getRates: () => app.shop?.settings?.rates || {} });
     app.installments = createInstallmentRepo({ ...deps, clock, today: () => localDay(), customers: app.customers, getCurrency: base });
+    app.shops = createShops(app, {
+      makeApi: config.syncEnabled ? (meta) => createSupabase({ url: config.supabaseUrl, anonKey: config.supabaseAnonKey, loadSession: () => meta.get('auth'), saveSession: (s) => meta.set('auth', s) }) : null,
+      makeSync: ({ db, api, ctx }) => createSyncEngine({ db, api, getContext: () => ctx }),
+    });
     if (app.ctx.shopId) await app.loadShop();
     // مفتاح الترخيص على الويب مشتق من رقم الجهاز؛ إن تغيّر الرقم (الدخول بحساب مكان محل تجريبي) يبقى المفتاح القديم
     const deviceKey = app.info.deviceKey || await app.meta.get('deviceKey');
@@ -206,7 +221,7 @@ export const app = {
     bus.on('data', async (e) => {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب
       app.liquidity.invalidate(e.tables);
-      if (e.tables.includes('shops')) await app.loadShop();
+      if (e.tables.includes('shops')) await app.loadShop(); else if (e.tables.includes('branches')) await app.setPlace();
       if (e.source === 'remote' && e.tables.some((t) => ['invoices', 'invoice_lines', 'payments', 'customer_entries'].includes(t))) app.invoicesPulled = true;
       if (e.source === 'remote' && e.tables.includes('serial_entries')) app.serialsPulled = true;
       if (e.prefixChanged) app.ctx.prefix = e.prefixChanged;
@@ -251,6 +266,8 @@ export const app = {
     app.ctx.userId = app.user && !app.user.owner ? app.user.id : null;
     app.ctx.role = !app.user || app.user.owner ? 'owner' : 'staff';
     app.setDrawer();
+    await app.setPlace();
+    if (app.shops) app.shops.remember();
     bus.emit('shop', app.shop);
   },
 
@@ -273,6 +290,7 @@ export const app = {
       if (s.state !== 'synced') return;
       app.mediaSync.run(); // الصور والكتالوج بعد كل مزامنة ناجحة
       app.settleDoubleEdits().then(() => app.checkSerials());
+      app.shops.pushOthers().catch((e) => console.warn('other shops', e)); // ما بيع في محل آخر قبل الانتقال منه
     });
     app.scheduler = startScheduler(app.sync, { bus });
   },

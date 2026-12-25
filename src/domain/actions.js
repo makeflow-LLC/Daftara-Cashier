@@ -45,6 +45,8 @@ export const ACTIONS = [
   { id: 'labels', label: 'ملصقات الباركود', icon: 'scan', tone: 'violet', path: '/tools/labels', perm: ['products'], keys: 'طباعه ليبل ستيكر' },
   { id: 'import', label: 'استيراد من Excel', icon: 'clipboard', tone: 'blue', path: '/tools/import', perm: ['products'], keys: 'اكسل ملف نقل اصناف' },
   { id: 'chat', label: 'المحادثة', long: 'المحادثة والتعميمات', icon: 'chat', tone: 'pink', path: '/chat', keys: 'رسائل موظفين تعميم' },
+  { id: 'shops', label: 'محلاتي', long: 'محلاتي وفروعي', icon: 'store', tone: 'violet', path: '/shops', owner: true, pin: true, keys: 'فرع فروع محل اخر ثاني مجموعه تبديل كل المحلات' },
+  { id: 'reps', label: 'المندوبون', long: 'المندوبون وبضاعة سياراتهم', icon: 'truck', tone: 'green', path: '/reps', perm: ['reports'], pin: true, keys: 'مندوب مبيعات سياره توزيع خارج المحل يسلم' },
   { id: 'staff', label: 'الموظفون', long: 'الموظفون والصلاحيات', icon: 'lock', tone: 'blue', path: '/settings/staff', owner: true, keys: 'موظف صلاحيه رمز' },
   { id: 'printer', label: 'الطابعة', long: 'طابعة الفواتير', icon: 'printer', tone: 'violet', path: '/settings/printer', perm: ['settings'], keys: 'طباعه فاتوره ورق بلوتوث' },
   { id: 'textsize', label: 'حجم الخط', icon: 'eye', tone: 'teal', run: 'textsize', keys: 'تكبير تصغير كبير صغير نظر عرض كتابه' },

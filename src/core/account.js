@@ -2,6 +2,7 @@
 // الجهاز يبقى «مجهولًا» عند الخادم؛ الدخول يجعله عضوًا في المحل (cashier_account_login).
 import { HttpError } from '../sync/supabase.js';
 import { accountPhone, passwordProblem, loginProblem, extractResetCode, accountStage, otpCode, otpProblem } from '../domain/account.js';
+import { groupProblem } from '../domain/shops.js';
 import { snapshotDevice, clearShopData, restoreDevice, wipeForLogout } from './backup.js';
 import { uuid } from './ids.js';
 
@@ -17,7 +18,7 @@ export const OFFLINE = 'تحتاج إنترنت لهذه الخطوة — اتص
 
 // taken: الخطأ من حفظ الرقم نفسه (cashier_account_set)، فـ 23505 تعني أن الرقم لمحل آخر.
 // في غيره (المزامنة مثلًا) 23505 خلل في الخادم لا علاقة له بالرقم، فلا نقول للمستخدم «اضغط عندي حساب».
-function friendly(e, { taken = false } = {}) {
+export function friendly(e, { taken = false } = {}) {
   if (e instanceof AccountError) return e;
   if (e instanceof HttpError) {
     if (e.status === 0 || e.transient) return new AccountError(OFFLINE, 'offline');
@@ -42,6 +43,7 @@ export function createAccount(app) {
   let cached = null;   // رقم الحساب المحفوظ على الجهاز (يُقرأ فورًا في حارس التنقل)
   let skipped = false; // «تابع بلا إنترنت» لهذه الجلسة فقط: عند الفتح القادم يُطلب الحساب من جديد
   let stage = 'explore'; // مرحلة المحل: يتجول بحرية ← تذكير لطيف ← الحساب مطلوب
+  let linked = null; // هذا المحل في مجموعة محلات (core/shops.js): يُرجع إليه من محله الرئيسي ولو بلا حساب له
   let unverified = false; // الخادم يستطيع إرسال رمز، ورقم الحساب لم يؤكَّد بعد
   const remember = async (phone) => { cached = phone; await app.meta.set('account:phone', phone); };
   /** يسأل الخادم عن حساب المحل: رقمه وهل أُكّد. خادم لم تُشغَّل عليه 0024 لا يذكر التأكيد، فلا يُطلب. */
@@ -71,6 +73,43 @@ export function createAccount(app) {
     return stage;
   }
 
+  /** يجعل المحل الذي قبله الخادم (r: { shop_id, name }) محل هذا الجهاز، وينزّل بياناته كلها. */
+  async function adopt(r, phone) {
+    // على الجهاز محل آخر (جرّب التطبيق هنا قبل أن يدخل بحسابه): يُستبدل ببيانات الحساب،
+    // فلا تختلط أصناف المحلّين. نحتفظ بنسخة في الذاكرة ونرجع إليها إن لم تنزل البيانات.
+    const prev = app.ctx.shopId || null;
+    const replacing = !!prev && prev !== r.shop_id;
+    const snap = replacing ? await snapshotDevice(app.db) : null;
+    const prevDevice = app.ctx.deviceId;
+    if (replacing) {
+      await clearShopData(app.db);
+      // الخادم يعرف هذا الجهاز عضوًا في المحل التجريبي، ورقم الجهاز لا يُسجَّل في محلّين (cashier_devices)،
+      // فيدخل محل الحساب برقم جهاز جديد. مفتاح الترخيص يبقى المشتق من الرقم القديم: التجربة وكود التفعيل مربوطان به.
+      if (prevDevice && !(await app.meta.get('deviceKey'))) await app.meta.set('deviceKey', String(prevDevice).replace(/-/g, '').slice(0, 32));
+      app.ctx.deviceId = uuid();
+      await app.meta.set('deviceId', app.ctx.deviceId);
+    }
+    // ننزّل بيانات المحل قبل حفظه على الجهاز: إن انقطع الإنترنت لا يبقى الجهاز على محل فارغ
+    app.ctx.shopId = r.shop_id;
+    const s = await app.sync.run({ force: true });
+    const shop = await app.db.shops.get(r.shop_id);
+    if ((s && s.error) || !shop) {
+      app.ctx.shopId = prev;
+      app.ctx.deviceId = prevDevice;
+      if (replacing) await restoreDevice(app.db, snap);
+      // جهاز بلا محل: ما نزل قبل الانقطاع يُمسح، وإلا ظهرت أصناف هذا المحل في محل جديد يُنشأ بعده
+      else if (!prev) await clearShopData(app.db);
+      else for (const k of (await app.db.meta.toCollection().primaryKeys())) if (String(k).startsWith('cursor:') || k === 'remote') await app.db.meta.delete(k);
+      throw s && s.error ? friendly(s.error) : new AccountError('لم تنزل بيانات المحل، حاول مرة أخرى');
+    }
+    await app.meta.set('shopId', r.shop_id);
+    // حرف فواتير هذا الجهاز في المحل الذي دخله (الخادم يعطيه عند التسجيل)
+    const reg = await app.meta.get('remote');
+    if (reg && reg.prefix) { await app.meta.set('devicePrefix', reg.prefix); app.ctx.prefix = reg.prefix; }
+    if (phone) await remember(phone);
+    return { shopId: r.shop_id, name: r.name, replaced: replacing };
+  }
+
   /** ما على الجهاز ولم يصل إلى الخادم: سجلات في الطابور (والمرفوضة منها) وصور لم تُرفع. */
   async function unsent() {
     const [rows, files] = await Promise.all([app.db.outbox.count(), app.db.files.where('state').anyOf('pending', 'failed').count()]);
@@ -79,12 +118,15 @@ export function createAccount(app) {
 
   return {
     /** يُستدعى عند بدء التطبيق. */
-    async init() { cached = await app.meta.get('account:phone'); await check(); },
+    async init() { cached = await app.meta.get('account:phone'); linked = await app.meta.get('group:root'); await check(); },
+    /** المحل دخل مجموعة (معرّف محلها الرئيسي) أو خرج منها (null). */
+    link(root) { linked = root || null; },
+    get linked() { return !!linked; },
     check,
     /** 'explore' | 'nudge' | 'required' — آخر ما حسبه check(). */
     get stage() { return stage; },
     /** هل يحتاج المحل حسابًا؟ (النسخة متصلة بالخادم، ولا حساب على الجهاز) */
-    get missing() { return !!(app.config.syncEnabled && app.ctx.shopId && !cached); },
+    get missing() { return !!(app.config.syncEnabled && app.ctx.shopId && !cached && !linked); },
     /** الحساب مطلوب الآن: بعد فترة التجربة الحرة لا تُفتح الشاشات حتى يُنشأ (إلا «لاحقًا» بلا إنترنت). */
     get required() { return this.missing && !skipped && stage === 'required'; },
     /** بلا إنترنت الآن: يُسمح بالعمل هذه الجلسة، ويُطلب الحساب عند الفتح القادم. */
@@ -183,39 +225,16 @@ export function createAccount(app) {
       let r;
       try { r = await a.rest.rpc('cashier_account_login', { p_phone: phone, p_password: password }); } catch (e) { throw friendly(e); }
       if (!r || !r.ok) throw new AccountError(loginProblem(r));
-      // على الجهاز محل آخر (جرّب التطبيق هنا قبل أن يدخل بحسابه): يُستبدل ببيانات الحساب،
-      // فلا تختلط أصناف المحلّين. نحتفظ بنسخة في الذاكرة ونرجع إليها إن لم تنزل البيانات.
-      const prev = app.ctx.shopId || null;
-      const replacing = !!prev && prev !== r.shop_id;
-      const snap = replacing ? await snapshotDevice(app.db) : null;
-      const prevDevice = app.ctx.deviceId;
-      if (replacing) {
-        await clearShopData(app.db);
-        // الخادم يعرف هذا الجهاز عضوًا في المحل التجريبي، ورقم الجهاز لا يُسجَّل في محلّين (cashier_devices)،
-        // فيدخل محل الحساب برقم جهاز جديد. مفتاح الترخيص يبقى المشتق من الرقم القديم: التجربة وكود التفعيل مربوطان به.
-        if (prevDevice && !(await app.meta.get('deviceKey'))) await app.meta.set('deviceKey', String(prevDevice).replace(/-/g, '').slice(0, 32));
-        app.ctx.deviceId = uuid();
-        await app.meta.set('deviceId', app.ctx.deviceId);
-      }
-      // ننزّل بيانات المحل قبل حفظه على الجهاز: إن انقطع الإنترنت لا يبقى الجهاز على محل فارغ
-      app.ctx.shopId = r.shop_id;
-      const s = await app.sync.run({ force: true });
-      const shop = await app.db.shops.get(r.shop_id);
-      if ((s && s.error) || !shop) {
-        app.ctx.shopId = prev;
-        app.ctx.deviceId = prevDevice;
-        if (replacing) await restoreDevice(app.db, snap);
-        // جهاز بلا محل: ما نزل قبل الانقطاع يُمسح، وإلا ظهرت أصناف هذا المحل في محل جديد يُنشأ بعده
-        else if (!prev) await clearShopData(app.db);
-        else for (const k of (await app.db.meta.toCollection().primaryKeys())) if (String(k).startsWith('cursor:') || k === 'remote') await app.db.meta.delete(k);
-        throw s && s.error ? friendly(s.error) : new AccountError('لم تنزل بيانات المحل، حاول مرة أخرى');
-      }
-      await app.meta.set('shopId', r.shop_id);
-      // حرف فواتير هذا الجهاز في المحل الذي دخله (الخادم يعطيه عند التسجيل)
-      const reg = await app.meta.get('remote');
-      if (reg && reg.prefix) { await app.meta.set('devicePrefix', reg.prefix); app.ctx.prefix = reg.prefix; }
-      await remember(phone);
-      return { shopId: r.shop_id, name: r.name, replaced: replacing };
+      return adopt(r, phone);
+    },
+
+    /** يدخل محلًا من مجموعة محلات صاحبه برمز أُخذ من محل آخر على الجهاز نفسه (core/shops.js bring). */
+    async enter(token) {
+      const a = await session();
+      let r;
+      try { r = await a.rest.rpc('cashier_group_enter', { p_token: token }); } catch (e) { throw friendly(e); }
+      if (!r || !r.ok) throw new AccountError(groupProblem(r));
+      return { ...(await adopt(r, r.phone || null)), root: r.root };
     },
 
     /**
@@ -235,7 +254,8 @@ export function createAccount(app) {
         try { phone = (await a.rest.rpc('cashier_account_get', { p_shop: app.ctx.shopId }))?.phone || null; } catch (e) { throw friendly(e); }
         // الجهاز لم يعد عضوًا في المحل (الخادم لا يجيبه): الرقم المحفوظ عليه هو المعروف
         if (!phone && s && s.error) phone = await app.meta.get('account:phone');
-        if (!phone) throw new AccountError('احمِ محلك برقم وكلمة سر أولًا، حتى تستطيع الرجوع إليه', 'unprotected');
+        // فرع بلا حساب: يُرجع إليه من مجموعة محلاته
+        if (!phone && !linked) throw new AccountError('احمِ محلك برقم وكلمة سر أولًا، حتى تستطيع الرجوع إليه', 'unprotected');
       }
       return { phone, deleted, pending: await unsent() };
     },
@@ -254,6 +274,7 @@ export function createAccount(app) {
       app.ctx.deviceId = uuid();
       await wipeForLogout(app.db, { deviceId: app.ctx.deviceId, deviceKey: key });
       cached = null;
+      linked = null;
       unverified = false;
     },
 

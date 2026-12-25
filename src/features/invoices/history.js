@@ -6,6 +6,7 @@ import { isWide } from '../../ui/wide.js';
 import { filterInvoices, INVOICE_TITLES, dateTimeText, invoiceName, isVoid, replacedIds } from '../../domain/invoice.js';
 import { normalizeArabic } from '../../domain/product.js';
 import { app } from '../../core/app.js';
+import { staffName } from '../../domain/staff.js';
 import { bus } from '../../core/bus.js';
 import { startOfDay } from '../../core/queries.js';
 import { showReceipt } from '../sale/receipt.js';
@@ -27,6 +28,7 @@ export function renderInvoices(el, params) {
   const open = (i) => showReceipt(i.id, { doneLabel: 'إغلاق', doneIcon: 'x', manage: true });
   let type = params.type || '';
   let range = params.range || 'week';
+  let staff = params.staff || '';   // فواتير موظف واحد (من صفحة المندوب)
   const q = input({ type: 'search', placeholder: 'رقم الفاتورة أو السند، الاسم، أو اسم صنف', autocomplete: 'off' });
   const typeChips = h('div', { class: 'chips chips-scroll' });
   const rangeChips = h('div', { class: 'chips chips-scroll' });
@@ -42,7 +44,7 @@ export function renderInvoices(el, params) {
 
   async function paint() {
     fill(typeChips, ...TYPES.map(([k, l]) => h('button', { class: `chip ${type === k ? 'on' : ''}`, type: 'button', onclick: () => { type = k; paint(); } }, l)));
-    fill(rangeChips, ...RANGES.map(([k, l]) => h('button', { class: `chip ${range === k ? 'on' : ''}`, type: 'button', onclick: () => { range = k; paint(); } }, l)));
+    fill(rangeChips, staff ? h('button', { class: 'chip on', type: 'button', onclick: () => { staff = ''; paint(); } }, icon('user', 16), staffName(app.shop?.settings?.staff, staff), icon('x', 14)) : null, ...RANGES.map(([k, l]) => h('button', { class: `chip ${range === k ? 'on' : ''}`, type: 'button', onclick: () => { range = k; paint(); } }, l)));
     const query = q.value.trim();
     if (type === 'receipt') { paintReceipts(query); return; }
     let productHits = new Set();
@@ -51,7 +53,7 @@ export function renderInvoices(el, params) {
       if (!lines) lines = await app.db.invoice_lines.toArray();   // تُحمَّل مرة واحدة عند أول بحث باسم
       productHits = new Set(lines.filter((l) => normalizeArabic(l.name).includes(nq)).map((l) => l.invoice_id));
     }
-    const items = filterInvoices(all, { query, type, from: from() }, { ...names, productHits });
+    const items = filterInvoices(staff ? all.filter((i) => i.created_by === staff) : all, { query, type, from: from() }, { ...names, productHits });
     const total = items.filter((i) => i.type === 'sale').reduce((a, i) => a + i.total, 0);
     fill(body, items.length ? h('div', null,
       h('div', { class: 'list-count muted small' }, `${items.length} فاتورة`, type === 'sale' || !type ? [' — مبيعات ', money(total)] : null,

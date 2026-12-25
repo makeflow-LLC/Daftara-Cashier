@@ -649,4 +649,75 @@ select set_config('request.jwt.claim.sub', :ADM, false);
 select pg_temp.check((select x->>'phone_verified' = 'false' from jsonb_array_elements(public.cashier_admin_data()->'shops') x where x->>'id' = '99999999-9999-9999-9999-999999999990'), 'the panel shows who has confirmed');
 reset role;
 
+-- ================= عدة محلات لصاحب واحد (0030) =================
+\set MAIN '''a1000000-0000-0000-0000-000000000001'''
+\set BR '''a1000000-0000-0000-0000-000000000002'''
+\set OTH '''a1000000-0000-0000-0000-000000000003'''
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000001', false); -- جلسة المحل الرئيسي على جهاز صاحبه
+select public.cashier_create_shop(:MAIN, 'المحل الرئيسي', 'grocery');
+select pg_temp.check(public.cashier_group_unlock(:MAIN, 'x')->>'reason' = 'no_account', 'a main shop without an account cannot open a group');
+select public.cashier_account_set(:MAIN, '970599300001', 'mainpass');
+select pg_temp.check((public.cashier_group_list(:MAIN)->>'open')::boolean is false, 'the group is closed until the password is typed');
+select pg_temp.expect_error($q$select public.cashier_group_token('a1000000-0000-0000-0000-000000000001')$q$, 'no token from a closed group');
+select pg_temp.expect_error($q$select public.cashier_group_summary('a1000000-0000-0000-0000-000000000001', now() - interval '1 day', now())$q$, 'no numbers from a closed group');
+select pg_temp.check(public.cashier_group_unlock(:MAIN, 'wrong')->>'reason' = 'bad', 'a wrong password');
+select pg_temp.check((public.cashier_group_unlock(:MAIN, 'mainpass')->>'ok')::boolean, 'the main password opens it');
+select public.cashier_group_token(:MAIN) as jt \gset
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000002', false); -- جلسة الفرع على الجهاز نفسه
+select public.cashier_create_shop(:BR, 'فرع البلد', 'grocery');
+select pg_temp.expect_error($q$select public.cashier_account_logout('a1000000-0000-0000-0000-000000000002')$q$, 'a lone shop without an account cannot be left');
+select pg_temp.check((public.cashier_group_join(:BR, :'jt')->>'ok')::boolean, 'the branch joins with the token');
+select pg_temp.check(public.cashier_group_join(:BR, :'jt')->>'reason' = 'expired', 'a token works once');
+select pg_temp.check(jsonb_array_length(public.cashier_group_list(:BR)->'shops') = 2, 'both are listed from the branch');
+insert into cashier_customers (id, shop_id, name) values ('a1000000-0000-0000-0000-0000000000c1', :BR, 'زبون');
+insert into cashier_invoices (id, shop_id, number, seq, type, total, subtotal, cost_total, tax, fee_total, paid) values
+  ('a1000000-0000-0000-0000-0000000000f1', :BR, 'A-1', 1, 'sale', 10000, 10000, 7000, 0, 100, 6000),
+  ('a1000000-0000-0000-0000-0000000000f2', :BR, 'A-2', 1, 'sale_return', 1000, 1000, 700, 0, 0, 1000);
+insert into cashier_payments (id, shop_id, invoice_id, direction, method_kind, amount) values
+  ('a1000000-0000-0000-0000-0000000000e1', :BR, 'a1000000-0000-0000-0000-0000000000f1', 'in', 'cash', 4000),
+  ('a1000000-0000-0000-0000-0000000000e2', :BR, 'a1000000-0000-0000-0000-0000000000f1', 'in', 'transfer', 2000),
+  ('a1000000-0000-0000-0000-0000000000e3', :BR, 'a1000000-0000-0000-0000-0000000000f2', 'out', 'cash', 1000);
+insert into cashier_customer_entries (id, shop_id, customer_id, type, amount) values ('a1000000-0000-0000-0000-0000000000d1', :BR, 'a1000000-0000-0000-0000-0000000000c1', 'sale_credit', 4000);
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000001', false);
+select pg_temp.check((select (x->>'sales')::int = 10000 and (x->>'returns')::int = 1000 and (x->>'count')::int = 1 and (x->>'profit')::int = 2600 and (x->>'cash')::int = 3000
+  and (x->>'app')::int = 2000 and (x->>'credit')::int = 4000 and (x->>'owed')::int = 4000 from jsonb_array_elements(public.cashier_group_summary(:MAIN, now() - interval '1 hour', now() + interval '1 hour')) x where x->>'id' = :BR), 'the numbers of the branch');
+select pg_temp.check((select count(*) from cashier_invoices where shop_id = :BR) = 0, 'the group does not open the rows themselves');
+-- مدير الفرع: يدخل بحساب الفرع، فلا يرى المجموعة ولا يدخل غير محله
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000002', false);
+select public.cashier_account_set(:BR, '970599300002', 'branchpass');
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000003', false);
+select pg_temp.check((public.cashier_account_login('970599300002', 'branchpass')->>'ok')::boolean, 'the branch manager signs in');
+select pg_temp.check(public.cashier_group_list(:BR) ? 'shops' is false, 'and does not see the other shops');
+select pg_temp.expect_error($q$select public.cashier_group_summary('a1000000-0000-0000-0000-000000000002', now() - interval '1 day', now())$q$, 'nor their numbers');
+select pg_temp.expect_error($q$select public.cashier_group_token('a1000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000001')$q$, 'nor enters them');
+select pg_temp.check(public.cashier_group_unlock(:BR, 'branchpass')->>'reason' = 'bad', 'the branch password does not open the group');
+select pg_temp.expect_error($q$select public.cashier_group_unlock('a1000000-0000-0000-0000-000000000001', 'mainpass')$q$, 'nor from a shop one is not in');
+-- جهاز جديد لصاحب المحل: يدخل الرئيسي، يفتح المجموعة، ويدخل الفرع بلا كلمة سره
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000004', false);
+select public.cashier_account_login('970599300001', 'mainpass');
+select public.cashier_group_unlock(:MAIN, 'mainpass');
+select public.cashier_group_token(:MAIN, :BR) as et \gset
+select pg_temp.expect_error($q$select public.cashier_group_token('a1000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111')$q$, 'only shops of the group');
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000005', false);
+select pg_temp.check(public.cashier_group_enter('nonsense')->>'reason' = 'expired', 'a made-up token');
+select pg_temp.check(public.cashier_group_enter(:'et')->>'shop_id' = :BR, 'the token lets the new session into the branch');
+select pg_temp.check(public.cashier_is_member(:BR) and not public.cashier_is_member(:MAIN), 'that shop and no other');
+-- محل له حساب يُضمّ ثم يُفصل، ومجموعتان لا تختلطان
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000006', false);
+select public.cashier_create_shop(:OTH, 'محل ثالث', 'other');
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000004', false);
+select public.cashier_group_token(:MAIN) as jt \gset
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000006', false);
+select pg_temp.check((public.cashier_group_join(:OTH, :'jt')->>'ok')::boolean, 'a third shop joins');
+select pg_temp.check(public.cashier_group_leave(:OTH, :OTH)->>'reason' = 'no_account', 'a shop with no account cannot be cut off');
+select pg_temp.check(public.cashier_group_leave(:OTH, :MAIN)->>'reason' = 'root', 'nor the main shop');
+select pg_temp.check(public.cashier_account_logout(:OTH), 'a branch without an account can be left on a device');
+select pg_temp.expect_error($q$select public.cashier_group_list('a1000000-0000-0000-0000-000000000003')$q$, 'and is closed after that');
+select set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-000000000004', false);
+select pg_temp.check((public.cashier_group_leave(:MAIN, :BR)->>'ok')::boolean, 'a branch with an account is cut off');
+select pg_temp.check(jsonb_array_length(public.cashier_group_list(:MAIN)->'shops') = 2, 'two are left');
+select pg_temp.expect_error($q$select * from cashier_group_tokens$q$, 'tokens are not readable');
+reset role;
+
 \echo ALL SCHEMA TESTS PASSED

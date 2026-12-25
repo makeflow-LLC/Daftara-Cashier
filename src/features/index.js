@@ -54,6 +54,8 @@ import { renderSubscribe } from './subscribe/subscribe.js';
 import { renderAccount, renderAccountRequired } from './account/account.js';
 import { renderSmsSettings } from './settings/sms.js';
 import { renderLock, renderStaff } from './staff/staff.js';
+import { renderReps } from './staff/reps.js';
+import { renderShops } from './account/shops.js';
 import { renderOffers } from './offers/offers.js';
 import { renderScaleSettings } from './settings/scale.js';
 import { renderTransfers } from './transfers/transfers.js';
@@ -205,6 +207,8 @@ export const MODULES = [
       { path: '/account', perm: 'settings', tab: 'settings', chrome: false, render: renderAccount },
       { path: '/account/required', chrome: false, render: renderAccountRequired },
       { path: '/lock', chrome: false, render: renderLock },
+      { path: '/shops', perm: 'owner', tab: 'settings', chrome: false, render: renderShops },
+      { path: '/reps', tab: 'settings', chrome: false, render: renderReps }, // المندوب يرى يومه هو، ومن له التقارير يرى الكل
       { path: '/settings/staff', perm: 'owner', tab: 'settings', chrome: false, render: renderStaff },
       { path: '/settings/sms', perm: 'settings', tab: 'settings', chrome: false, render: renderSmsSettings },
       { path: '/settings/catalog', perm: 'settings', tab: 'settings', chrome: false, render: renderCatalog },

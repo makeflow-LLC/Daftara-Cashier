@@ -1,6 +1,7 @@
 // مواعيد الدفع للتجار: تُحفظ في إعدادات المحل settings.supplierDues = { [id]: { date, note } } (كما في الإصدارات
 // المنشورة، فتبقى مواعيد المحلات كما هي) وتتزامن بين أجهزة المحل. المنطق في domain/dues.js.
 // هنا: القراءة والحفظ، وتذكير برسالة قصيرة مرة في اليوم عند فتح التطبيق (والرئيسية تعرضها في التنبيهات).
+import { shopKey } from './shop-key.js';
 import { supplierDues, dueSummary, pruneDues, isDay } from '../domain/dues.js';
 import { localDay } from '../domain/offers.js';
 import { formatMoney } from '../domain/currency.js';
@@ -36,9 +37,9 @@ export function createDues(app, { toast = () => {}, emit = () => {}, storage = g
       const s = dueSummary(await d.due(day));
       if (!s) return null;
       let told = null;
-      try { told = storage.getItem(TOLD_KEY); } catch { /* */ }
+      try { told = storage.getItem(shopKey(TOLD_KEY)); } catch { /* */ }
       if (told === day) return s;
-      try { storage.setItem(TOLD_KEY, day); } catch { /* */ }
+      try { storage.setItem(shopKey(TOLD_KEY), day); } catch { /* */ }
       const cur = app.shop?.base_currency || 'ILS';
       toast(`${s.title} — ${s.supplierId ? 'عليك له' : 'المجموع'} ${formatMoney(s.total, cur)}${!s.supplierId && s.overdue ? ` — ${s.overdue} متأخرة` : ''}`, { kind: s.overdue ? 'error' : 'info', ms: 6000 });
       return s;

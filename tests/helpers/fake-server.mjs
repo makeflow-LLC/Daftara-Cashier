@@ -3,6 +3,7 @@
 // يرجع الأوقات بصيغة Postgres (+00:00) كما يفعل الخادم الحقيقي.
 import { HttpError } from '../../src/sync/supabase.js';
 import { TABLES } from '../../src/sync/tables.js';
+import { shopNumbers } from '../../src/domain/shops.js';
 
 const MODE = Object.fromEntries(TABLES.map((t) => [t.remote, t.mode]));
 
@@ -15,6 +16,7 @@ export function createFakeServer() {
   const members = new Map(); // shopId → Set(userId)
   const devices = new Map(); // shopId → Map(deviceId → prefix)
   const heads = new Map();   // shopId → {table: seq}
+  const group = { root: new Map(), access: new Set(), tokens: new Map() };
   const accounts = new Map(); // phone → {shop, pass, fails}
   let seq = 0;
   let users = 0;
@@ -151,6 +153,64 @@ export function createFakeServer() {
           acc.code = null;
           if (kind === 'verify') acc.verified = true; else { acc.pass = a.p_password; acc.fails = 0; }
           return { ok: true };
+        }
+        // مجموعة المحلات (مثل 0030_shop_groups.sql)
+        if (fn.startsWith('cashier_group_')) {
+          if (server.old) throw new HttpError(404, { code: 'PGRST202', message: 'no function' }, fn);
+          const accOf = (shop) => [...accounts].find(([, x]) => x.shop === shop);
+          const root = (shop) => group.root.get(shop) || shop;
+          const open = (shop) => isMember(shop, uid()) && group.access.has(`${uid()}|${root(shop)}`);
+          const deny = () => { throw new HttpError(403, { code: '42501', message: 'group is locked' }, fn); };
+          const take = (kind) => { const t = group.tokens.get(a.p_token); if (!t || !!t.target !== kind) return null; group.tokens.delete(a.p_token); return t; };
+          const inGroup = (r) => [r, ...[...group.root].filter(([k, v]) => v === r && k !== r).map(([k]) => k)];
+          if (fn === 'cashier_group_enter') {
+            const t = take(true);
+            if (!t) return { ok: false, reason: 'expired' };
+            members.get(t.target).add(uid()); group.access.add(`${uid()}|${t.root}`);
+            const shop = tbl('cashier_shops').get(t.target);
+            return { ok: true, shop_id: t.target, name: shop.name, root: t.root, phone: accOf(t.target)?.[0] || null };
+          }
+          if (!isMember(a.p_shop, uid())) deny();
+          const r = root(a.p_shop);
+          if (fn === 'cashier_group_unlock') {
+            const acc = accOf(r);
+            if (!acc) return { ok: false, reason: 'no_account' };
+            if (acc[1].pass !== a.p_password) return { ok: false, reason: 'bad' };
+            group.access.add(`${uid()}|${r}`);
+            return { ok: true, root: r };
+          }
+          if (fn === 'cashier_group_list') {
+            if (!open(a.p_shop)) return { open: false, root: r, branch: r !== a.p_shop, account: !!accOf(r), size: r === a.p_shop && group.root.has(r) ? inGroup(r).length : 0 };
+            return { open: true, root: r, branch: r !== a.p_shop, account: true, shops: inGroup(r).map((id) => { const x = tbl('cashier_shops').get(id); return { id, name: x.name, type: x.shop_type, currency: x.base_currency || 'ILS', root: id === r, phone: accOf(id)?.[0] || null, active: true }; }) };
+          }
+          if (fn === 'cashier_group_join') {
+            const t = take(false);
+            if (!t) return { ok: false, reason: 'expired' };
+            if (group.root.has(a.p_shop) && group.root.get(a.p_shop) !== t.root) return { ok: false, reason: 'other_group' };
+            group.root.set(t.root, t.root); group.root.set(a.p_shop, t.root); group.access.add(`${uid()}|${t.root}`);
+            return { ok: true, root: t.root };
+          }
+          if (!open(a.p_shop)) deny();
+          if (fn === 'cashier_group_token') {
+            if (a.p_target && !inGroup(r).includes(a.p_target)) deny();
+            const k = `tok-${++seq}`;
+            group.tokens.set(k, { root: r, target: a.p_target || null });
+            return k;
+          }
+          if (fn === 'cashier_group_leave') {
+            if (a.p_target === r) return { ok: false, reason: 'root' };
+            if (!accOf(a.p_target)) return { ok: false, reason: 'no_account' };
+            group.root.delete(a.p_target);
+            return { ok: true };
+          }
+          if (fn === 'cashier_group_summary') {
+            const of = (t, id) => [...tbl(t).values()].filter((x) => x.shop_id === id);
+            const live = (rows) => new Set(rows.filter((x) => !x.deleted).map((x) => x.id));
+            const iso = (rows) => rows.map((x) => ({ ...x, created_at: new Date(x.created_at).toISOString(), ...(x.spent_at ? { spent_at: new Date(x.spent_at).toISOString() } : {}) }));
+            return inGroup(r).map((id) => ({ id, name: tbl('cashier_shops').get(id).name, currency: 'ILS', root: id === r, ...shopNumbers({
+              invoices: iso(of('cashier_invoices', id)), payments: iso(of('cashier_payments', id)), expenses: iso(of('cashier_expenses', id)), customerEntries: of('cashier_customer_entries', id), supplierEntries: of('cashier_supplier_entries', id),
+              customers: live(of('cashier_customers', id)), suppliers: live(of('cashier_suppliers', id)), from: a.p_from, to: a.p_to }) }));
+          }
         }
         if (fn === 'cashier_account_logout') {
           if (server.old) throw new HttpError(404, { code: 'PGRST202', message: 'no function' }, fn);

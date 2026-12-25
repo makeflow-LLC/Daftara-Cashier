@@ -139,7 +139,10 @@ export function renderAccount(el, params = {}) {
         field('تأكيد كلمة السر', pw2),
         save,
         phone ? button('إلغاء', { kind: 'text', block: true, onclick: () => { edited = true; paint(false); } })
-          : button('عندي حساب من قبل — ادخل به', { kind: 'text', block: true, onclick: () => openLogin(ph.value) })));
+          : app.account.linked ? null : button('عندي حساب من قبل — ادخل به', { kind: 'text', block: true, onclick: () => openLogin(ph.value) })),
+      // فرع بلا حساب خاص: يُرجع إليه من «محلاتي» في المحل الرئيسي
+      !phone && app.account.linked ? h('p', { class: 'muted small' }, 'هذا المحل ضمن محلاتك، وتدخله من «محلاتي». ضع له رقمًا وكلمة سر فقط إن كان يديره شخص آخر: يدخله وحده ولا يرى باقي محلاتك.') : null,
+      !phone && app.account.linked ? logoutButton() : null);
     if (focusOnce && !phone) {
       focusOnce = false;
       const target = ph.value.trim() ? pw : ph;
@@ -164,6 +167,7 @@ async function openLogout() {
   const go = button(risky ? 'اخرج واحذف ما على الجهاز' : 'اخرج', { block: true, size: 'lg', kind: risky ? 'danger' : 'primary', onclick: () => busy(go, async () => {
     // force فقط لما رآه صاحب المحل ووافق عليه
     await app.account.logout({ force: risky });
+    await app.shops.left(); // بقي محل آخر على الجهاز؟ يُفتح هو
     location.hash = '#/';
     location.reload();
   }) });
@@ -174,7 +178,7 @@ async function openLogout() {
       h('div', null, h('strong', null, `${p.pending} سجل لم يُرفع بعد`), h('span', null, 'إن خرجت الآن تضيع هذه السجلات. الأفضل أن تلغي وتكمل المزامنة أولًا.')))
     : h('div', { class: 'acc-card acc-ok' }, h('span', { class: 'acc-ic' }, icon('check', 26)),
       h('div', null, h('strong', null, 'كل بياناتك محفوظة على الخادم'), h('span', null, 'تُمسح من هذا الجهاز وحده، ولا تتأثر أجهزتك الأخرى.'))),
-    p.deleted ? null : h('p', { class: 'muted' }, 'للرجوع: ادخل بالرقم ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(p.phone)), ' وكلمة السر. تأكد أنك تذكرها.'),
+    p.deleted ? null : !p.phone ? h('p', { class: 'muted' }, 'للرجوع: من «محلاتي» في محلك الرئيسي، بلا رقم ولا كلمة سر.') : h('p', { class: 'muted' }, 'للرجوع: ادخل بالرقم ', h('b', { class: 'num', dir: 'ltr' }, displayPhone(p.phone)), ' وكلمة السر. تأكد أنك تذكرها.'),
     !p.deleted && app.license.state.status === 'blocked' ? h('p', { class: 'muted' }, 'حسابك مجمّد الآن: إن خرجت لا تستطيع الدخول إليه حتى يُفكّ التجميد.') : null,
     risky ? button('احفظ نسخة احتياطية أولًا', { kind: 'outline', block: true, onclick: () => saveBackup() }) : null,
     go,

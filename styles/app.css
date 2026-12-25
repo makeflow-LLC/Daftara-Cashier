@@ -1347,6 +1347,21 @@ body{font-weight:500}
 .comm-bar span{display:block;height:100%;border-radius:999px;background:var(--brand,#0f7a55)}
 .comm-bar span.done{background:var(--ok,#0f7a55)}
 .goal-card .rc-kv{padding:4px 0}
+.rep-card{display:block;width:100%;text-align:right;font:inherit;color:inherit;cursor:pointer}
+.rep-card .guide-head strong{flex:1}
+.rep-days{display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-3)}
+.rep-days .rep-date{flex:1;text-align:center}
+.rep-days .icon-btn:first-child svg{transform:rotate(180deg)}
+.rep-days .icon-btn:disabled{opacity:.35}
+.rep-sum .rc-kv{padding:5px 0;font-size:15px}
+.rep-sum .rc-kv.strong{border-top:1px solid var(--color-divider,#e3e3e3);margin-top:4px;padding-top:8px;font-weight:700;color:var(--color-text)}
+.home-switch{display:inline-flex;align-items:center;gap:6px;max-width:100%;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.home-switch span{line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-switch svg{flex:none;opacity:.8}
+.shop-row .dt-tag{margin-right:6px}
+.shop-row.on{background:#f1faf5}
+.shops-total + .shops-total{margin-top:var(--space-3)}
+.place-chip{background:#eef6ff}
 .cust-plans{display:flex;flex-direction:column;gap:var(--space-2);margin-top:var(--space-3)}
 .cust-plans .row{border:1px solid var(--color-hairline);border-radius:var(--radius-md);background:var(--color-card)}
 .plan-items .row-ic{font-weight:800}
