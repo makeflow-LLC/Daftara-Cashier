@@ -777,4 +777,35 @@ select set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-000000000002
 select pg_temp.check(public.cashier_share_news(:GR)->'inbox'->0->>'status' = 'cancelled', 'the shop sees it was cancelled');
 reset role;
 
+-- ===== 0032: باقة أسئلة يومية للمساعد من اللوحة، لمحل في التجربة
+\set S9 '''99999999-aaaa-4aaa-8aaa-999999999932'''
+set role authenticated;
+select set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-000000000032', false);
+select public.cashier_create_shop(:S9, 'محل الباقة', 'other');
+select pg_temp.check(public.cashier_license_checkin(:S9, '')->'ai_daily' = 'null'::jsonb, 'no package by default');
+select pg_temp.expect_error($q$select public.cashier_admin_ai_daily('99999999-aaaa-4aaa-8aaa-999999999932', 30, null)$q$, 'an owner gives his shop a package');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select pg_temp.expect_error($q$select public.cashier_admin_ai_daily('99999999-aaaa-4aaa-8aaa-999999999932', 5, null)$q$, 'fewer than the free questions');
+select pg_temp.expect_error($q$select public.cashier_admin_ai_daily('99999999-aaaa-4aaa-8aaa-999999999932', 30, now() - interval '1 day')$q$, 'a package that already ended');
+select pg_temp.expect_error($q$select public.cashier_admin_ai_daily(gen_random_uuid(), 30, null)$q$, 'a package for an unknown shop');
+select pg_temp.check(public.cashier_admin_ai_daily(:S9, 30, now() + interval '7 days'), 'admin gives a trial shop 30 a day');
+select pg_temp.check((select s->>'ai_daily' = '30' and s->>'ai_daily_until' is not null and s->>'plan' = 'trial' and s->>'expires_at' is null and (s->>'paid')::numeric = 0
+  from jsonb_array_elements(public.cashier_admin_data()->'shops') s where s->>'id' = '99999999-aaaa-4aaa-8aaa-999999999932'), 'the panel shows it, and the trial is untouched');
+select pg_temp.check((select l->'details'->>'daily' = '30' from jsonb_array_elements(public.makeflow_admin_audit(1000)->'log') l where l->>'action' = 'shop.ai_daily'), 'and it is logged');
+select set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-000000000032', false);
+select pg_temp.check((select r->>'ai_daily' = '30' and r->>'ai_until' is null and r->>'ai_code' = '' from public.cashier_license_checkin(:S9, 'DEV-PACK-0032') r), 'the shop is told at check-in');
+reset role;
+update cashier_licenses set ai_daily_until = now() - interval '1 minute' where shop_id = :S9;
+set role authenticated;
+select pg_temp.check(public.cashier_license_checkin(:S9, '')->'ai_daily' = 'null'::jsonb, 'it ends by itself');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select public.cashier_admin_ai_daily(:S9, 0, null);
+select set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-000000000032', false);
+select pg_temp.check(public.cashier_license_checkin(:S9, '')->>'ai_daily' = '0', 'without a limit, and without an end date');
+select set_config('request.jwt.claim.sub', :ADM, false);
+select public.cashier_admin_ai_daily(:S9, null, null);
+select set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-000000000032', false);
+select pg_temp.check(public.cashier_license_checkin(:S9, '')->'ai_daily' = 'null'::jsonb, 'removed');
+reset role;
+
 \echo ALL SCHEMA TESTS PASSED

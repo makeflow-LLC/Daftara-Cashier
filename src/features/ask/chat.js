@@ -120,12 +120,16 @@ export function createChat({ page = null, onHelp = null } = {}) {
     if (!aiOn) { fill(aiQuota); return; }
     if (app.license?.aiOnUntil) { fill(aiQuota, h('span', { class: 'small' }, '✓ المساعد الذكي في اشتراكك — اسأل بلا حد')); return; }
     const qt = await quota();
-    if (qt && qt.ai) { fill(aiQuota, h('span', { class: 'small' }, '✓ المساعد الذكي مفعّل لمحلك — اسأل بلا حد')); return; }
-    const left = qt && !qt.ai ? qt.left : AI_FREE_PER_DAY;
+    const daily = app.license?.aiDaily || 0; // باقة من لوحة الإدارة
+    if ((qt && qt.ai) || daily === Infinity) { fill(aiQuota, h('span', { class: 'small' }, '✓ المساعد الذكي مفعّل لمحلك — اسأل بلا حد')); return; }
+    // الباقة وصلت بعد آخر جواب من الوسيط: ما قاله عن الباقي قديم
+    const known = qt && qt.limit >= daily;
+    const max = Math.max(daily, known ? qt.limit : AI_FREE_PER_DAY);
+    const left = known ? qt.left : max;
     // قبل أول سؤال اليوم لا نعرف العدد بعد (قد يكون المساعد مفعّلًا للمحل من حساب صاحبه): لا نقول رقمًا نخمّنه
-    if (qt) fill(quotaLine, left > 0 ? `باقي لك اليوم ${left}` : 'انتهت أسئلة اليوم');
+    if (known) fill(quotaLine, left > 0 ? `باقي لك اليوم ${left}` : 'انتهت أسئلة اليوم');
     fill(aiQuota,
-      h('span', { class: 'small' }, left > 0 ? `${AI_FREE_PER_DAY} أسئلة مجانية يوميًا للمساعد الذكي — ${qt ? `باقي لك اليوم ${left}` : 'والأسئلة المعتادة بلا حد'}` : 'انتهت أسئلة المساعد الذكي المجانية لليوم — تُجاب أسئلتك من الجهاز'),
+      h('span', { class: 'small' }, left > 0 ? `${max > AI_FREE_PER_DAY ? `باقة محلك من أسئلة المساعد الذكي: ${max} يوميًا` : `${AI_FREE_PER_DAY} أسئلة مجانية يوميًا للمساعد الذكي`} — ${known ? `باقي لك اليوم ${left}` : 'والأسئلة المعتادة بلا حد'}` : 'انتهت أسئلة المساعد الذكي لليوم — تُجاب أسئلتك من الجهاز'),
       canBuy() ? h('button', { class: 'btn-link', type: 'button', onclick: () => navigate('/subscribe') }, 'فعّله بلا حد') : null);
   }
   const paintAi = () => {

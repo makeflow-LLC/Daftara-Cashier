@@ -648,6 +648,12 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   then returns `ai_code`, a `ma`/`ya` code signed for the calling device, and the app's `gate()` keeps it
   as the assistant code only (the subscription code is untouched). `cashier_admin_issue` (daftara
   `supabase/admin.sql`) also takes `monthly_ai` / `yearly_ai`.
+- **Daily package (1.63.0):** `cashier_admin_ai_daily(shop, daily, until)` (migration 0032) gives any shop, trial
+  included, its own number of questions a day: 11–200, `0` = no limit (200 per device, as subscribers), `null` =
+  remove; `until` is optional. The trial or subscription is untouched and no payment is recorded. `checkin` returns
+  the package in force as `ai_daily`; the proxy counts it per shop (`s:<shop>`), and each device keeps its 10 free
+  questions besides. The proxy caches «nothing» for 2 minutes only, so a new package works almost at once, also in
+  older app versions. **Run `supabase/setup.sql` after releasing 1.63.0.**
 - **Empty trial shops (1.33.0):** a shop created on this device (`settings.createdOnDevice`) is not sent to
   the server until it is used: the first sale invoice or 3 products (`worthUploading` in `sync/engine.js`;
   status `local`). Account, subscription, WhatsApp catalog and «زامن الآن» call `sync.run({ force: true })`

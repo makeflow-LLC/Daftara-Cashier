@@ -69,7 +69,7 @@ export function openPhotoReader({ want, title, hint, first = null, onRead, onClo
       urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
       fill(body,
         // قبل أن يصوّر، لا بعده
-        spent && !busy ? h('p', { class: 'notice-note' }, `انتهت أسئلة المساعد المجانية لليوم، وقراءة الصورة سؤال منها. ترجع غدًا${app.license?.hasBilling ? '' : '، أو فعّل المساعد من «الاشتراك»'}.`) : null,
+        spent && !busy ? h('p', { class: 'notice-note' }, `انتهت أسئلة المساعد لليوم، وقراءة الصورة سؤال منها. ترجع غدًا${app.license?.hasBilling ? '' : '، أو فعّل المساعد من «الاشتراك»'}.`) : null,
         files.length ? h('div', { class: 'photo-pages' }, ...files.map((f, i) => { const u = URL.createObjectURL(f); urls.push(u);
           return h('div', { class: 'photo-page' }, h('img', { src: u, alt: `صفحة ${i + 1}` }),
             busy ? null : h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': `أزل صفحة ${i + 1}`, onclick: () => { files = files.filter((_, j) => j !== i); paint(); } }, icon('x', 16))); })) : null,
