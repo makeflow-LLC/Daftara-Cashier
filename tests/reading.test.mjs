@@ -159,6 +159,53 @@ test('proxy: a picture request reaches the model with a fixed shape, no tools, a
   } finally { php.kill(); upstream.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('proxy: a daily package from the admin panel is counted for the whole shop, on top of nothing else', { skip: hasPhp ? false : 'php is not installed' }, async () => {
+  const shop = '11111111-1111-4111-8111-111111111111';
+  let lic = {}; let asked = 0;
+  const upstream = createServer((req, res) => {
+    req.resume(); req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (!req.url.endsWith('/cashier_license_checkin')) { res.end(JSON.stringify({ output: [], usage: {} })); return; }
+      asked++;
+      if (req.headers.authorization === 'Bearer x.y.stranger') { res.statusCode = 403; res.end('{"code":"42501"}'); return; }
+      res.end(JSON.stringify({ is_active: true, ai_until: null, ...lic }));
+    });
+  });
+  const up = await listen(upstream);
+  const dir = mkdtempSync(join(tmpdir(), 'ai-'));
+  cpSync(new URL('../site/ai/index.php', import.meta.url), join(dir, 'index.php'));
+  writeFileSync(join(dir, 'config.php'), `<?php return ['url' => 'http://127.0.0.1:${up}', 'key' => 'k', 'smart' => 'S', 'fast' => 'F', 'supabase_url' => 'http://127.0.0.1:${up}', 'supabase_anon' => 'a', 'limits' => ['free' => 2, 'ai' => 9]];`);
+  const probe = createServer(); const port = await listen(probe); await new Promise((r) => probe.close(r));
+  const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', dir], { stdio: 'ignore' });
+  const url = `http://127.0.0.1:${port}/`;
+  let n = 0;
+  const ask = async (device, token, q = `question-${++n}`) => {
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ v: 3, tier: 'fast', input: [{ role: 'user', content: 'مرحبا' }], device, q, shop, token }) });
+    const j = await r.json(); const t = j.quota || j;
+    return [r.status, t.limit, t.left, t.ai];
+  };
+  const A = 'AAAAA-AAAAA', B = 'BBBBB-BBBBB', C = 'CCCCC-CCCCC', D = 'DDDDD-DDDDD';
+  try {
+    for (let i = 0, up1 = false; i < 50 && !up1; i++) { try { await fetch(url); up1 = true; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    lic = { ai_daily: 4 };
+    assert.deepEqual(await ask(A, 'x.y.a'), [200, 4, 3, false]);
+    assert.deepEqual(await ask(A, 'x.y.a', 'question-1'), [200, 4, 3, false], 'the same question again is not counted');
+    await ask(A, 'x.y.a'); await ask(A, 'x.y.a');
+    assert.deepEqual(await ask(A, 'x.y.a'), [200, 4, 0, false]);
+    assert.deepEqual(await ask(A, 'x.y.a'), [429, 4, 0, false]);
+    assert.equal(asked, 1, 'the server is asked once, not per question');
+    assert.deepEqual(await ask(B, 'x.y.b'), [200, 4, 1, false], 'another device of the shop still has its free questions');
+    await ask(B, 'x.y.b');
+    assert.equal((await ask(B, 'x.y.b'))[0], 429);
+    lic = { ai_daily: 0 };
+    assert.deepEqual(await ask(C, 'x.y.c'), [200, 9, 8, true], '0 = no limit, as subscribers');
+    lic = { ai_daily: 4, is_active: false };
+    assert.deepEqual(await ask(D, 'x.y.d'), [200, 2, 1, false], 'a frozen shop has no package');
+    lic = { ai_daily: 4 };
+    assert.deepEqual(await ask('EEEEE-EEEEE', 'x.y.stranger'), [200, 2, 1, false], 'nor someone who is not of the shop');
+  } finally { php.kill(); upstream.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('app and proxy agree on the picture task', () => {
   const agent = readFileSync(new URL('../src/features/ask/agent.js', import.meta.url), 'utf8');
   assert.match(agent, /post\(\{ task: 'read', want, tier: 'smart', images,/);

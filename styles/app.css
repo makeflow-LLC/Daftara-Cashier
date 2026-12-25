@@ -2533,7 +2533,7 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .shared-line.muted{background:transparent;color:var(--color-muted)}
 .shared-kv{font-size:16px;font-weight:700;color:var(--color-text);margin:var(--space-3) 0}
 .due-chips + .pay-methods{margin-top:var(--space-3)}
-/* 1.63: احفظ له الباقي، ادفع من رصيده، باركودات أخرى */
+/* 1.64: احفظ له الباقي، ادفع من رصيده، باركودات أخرى */
 .won-keep{flex:1 1 100%}
 .won-keep:empty{display:none}
 .won-kept{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:16px;background:#fff;border:2px solid #10d98a;color:#0b1736}
