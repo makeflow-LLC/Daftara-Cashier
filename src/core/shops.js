@@ -1,11 +1,12 @@
 // محلات صاحب المحل على هذا الجهاز: كل محل في قاعدة بياناته وبجلسته، وواحد مفتوح. التبديل يعيد فتح التطبيق على الآخر.
 // والمجموعة على الخادم (0030_shop_groups.sql): مجموع مبيعات كل المحلات، ودخول أي محل منها بلا كلمة سره.
 // المنطق في domain/shops.js.
-import { createDb } from './db.js';
+import { createDb, rowsBy } from './db.js';
 import { createStore } from './store.js';
 import { createAccount, AccountError, friendly, OFFLINE } from './account.js';
 import { uuid, derivedUuid } from './ids.js';
 import { makeClock } from '../domain/merge.js';
+import { costBook } from '../domain/costing.js';
 import { defaultPaymentMethods, resolveFeatures } from '../domain/features.js';
 import { readShops as read, writeShops as write, activeDb } from './shop-key.js';
 import { MAIN_DB, putShop, dropShop, mergeShops, branchSettings, copyPlan, shopNumbers, groupProblem } from '../domain/shops.js';
@@ -278,7 +279,12 @@ export function createShops(app, { Dexie = globalThis.Dexie, storage = globalThi
       for (const s of list) {
         const hit = by.get(s.id);
         // المحل المفتوح وما على الجهاز: أرقامه من هنا إن لم يجب الخادم
-        if (hit && !(last && s.db)) { out.push({ ...s, ...hit, source: last ? 'last' : 'server' }); continue; }
+        if (hit && !(last && s.db)) {
+          // خادم لم يُحدَّث (supabase/setup.sql) يحسب ما بيع بلا تكلفة ربحًا كله: ربح ما على الجهاز من هنا
+          const own = hit.uncosted === undefined && s.db ? await shops.numbers(s, { from, to }) : null;
+          out.push({ ...s, ...hit, ...(own ? { profit: own.profit, uncosted: own.uncosted } : {}), source: last ? 'last' : 'server' });
+          continue;
+        }
         if (s.db) { out.push({ ...s, ...(await shops.numbers(s, { from, to })), source: 'device' }); continue; }
         out.push({ ...s, source: 'none' });
       }
@@ -293,9 +299,10 @@ export function createShops(app, { Dexie = globalThis.Dexie, storage = globalThi
           since('invoices', 'created_at'), since('payments', 'created_at'), since('expenses', 'spent_at'), db.customer_entries.toArray(), db.supplier_entries.toArray(),
           db.customers.toArray(), db.suppliers.toArray(), db.shops.get(s.id), db.invoices.orderBy('created_at').reverse().filter((i) => i.type === 'sale' && !i.deleted).first(),
         ]);
+        const [lines, products] = await Promise.all([rowsBy(db, 'invoice_lines', 'invoice_id', invoices.filter((i) => i.created_at < to).map((i) => i.id)), db.products.toArray()]);
         const ids = (rows) => new Set(rows.filter((r) => !r.deleted).map((r) => r.id));
         return {
-          ...shopNumbers({ invoices, payments, expenses, customerEntries, supplierEntries, customers: ids(customers), suppliers: ids(suppliers), from, to }),
+          ...shopNumbers({ invoices, payments, expenses, customerEntries, supplierEntries, customers: ids(customers), suppliers: ids(suppliers), lines, products, book: costBook(shop?.settings), from, to }),
           last_sale: newest ? newest.created_at : null, currency: shop?.base_currency || 'ILS', name: shop?.name || s.name,
         };
       };

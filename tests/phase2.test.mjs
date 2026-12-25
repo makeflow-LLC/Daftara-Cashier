@@ -475,7 +475,8 @@ test('custom amount: an instant sale with no product — no stock movement, show
   assert.deepEqual(saved.map((l) => [l.name, l.product_id ? 'p' : null, l.total]), [['طباعة ورق', null, 500], [CUSTOM_NAME, null, 300], ['دفتر', 'p', 800]]);
   assert.equal((await t.cash.summary()).cashIn, 1600);
   const rep = buildReport({ invoices: await t.db.invoices.toArray(), lines: await t.db.invoice_lines.toArray(), payments: [], products: await t.db.products.toArray(), from: '2000', to: '2999' });
-  assert.deepEqual(rep.best.map((x) => [x.name, x.amount, x.profit]), [['دفتر', 800, 300], ['طباعة ورق', 500, 500], [CUSTOM_NAME, 300, 300]]);
+  assert.deepEqual(rep.best.map((x) => [x.name, x.amount, x.profit]), [['دفتر', 800, 300], ['طباعة ورق', 500, 0], [CUSTOM_NAME, 300, 0]]);
+  assert.deepEqual([rep.profit, rep.uncosted], [300, 800], 'ما لا تُعرف تكلفته لا يُحسب ربحًا');
   // مرتجع المبلغ: يُرد المال ولا حركة مخزون، ولا يُرجع مرتين
   const rows = (await t.sales.returnable(r.invoice.id)).rows;
   await t.sales.processReturn(r.invoice.id, [{ line: rows[0].line, qty: 1000 }], 'cash');

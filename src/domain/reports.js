@@ -3,7 +3,8 @@
 import { sum, allocate } from './money.js';
 import { formatQty, packToBase } from './units.js';
 import { formatMoney } from './currency.js';
-import { costValue, fineCost, knownFine, packCost } from './stock.js';
+import { costValue, fineCost, knownFine } from './stock.js';
+import { missingCosts, uncostedItems } from './costing.js';
 import { lineCost } from './cart.js';
 import { expenseTotals, periodLabel } from './expenses.js';
 
@@ -34,47 +35,34 @@ export function periodRange(kind, now = new Date(), custom = null) {
 }
 
 /**
- * تكلفة ناقصة من سطور قديمة: سطر حُفظ بتكلفة صفر وصنفه له تكلفة في بطاقته (خطأ قديم: صنف دخلت بضاعته
- * بتعديل الكمية فبقي متوسط تكلفته صفرًا). نحسب تكلفته من البطاقة حتى لا يظهر البيع كله ربحًا.
- */
-function missingCost(l, prod) {
-  if (fineCost(l.unit_cost, l.cost_milli)) return 0;
-  const p = prod.get(l.product_id);
-  const fine = p ? knownFine(null, p) : 0;
-  return fine ? costValue(l.qty, packCost(fine, l.unit_factor || 1000)) : 0;
-}
-
-/**
  * input: { invoices, lines, payments, products, categories, methods, expenses, movements, from, to }
  * الفواتير الملغاة والمحذوفة لا تدخل. المرتجع يُطرح من المبيعات والربح والكميات.
  * expenses: مصاريف المحل (تدخل بتاريخ صرفها)، movements: حركات المخزون (للتالف) — كلاهما اختياري.
+ * book: ما حدّده صاحب المحل لما بيع بلا تكلفة (costing.js costBook). ما لا تُعرف تكلفته لا يدخل الربح: uncosted.
  * الربح (profit) = ربح البضاعة قبل المصاريف؛ وصافي الربح (netProfit) = الربح − المصاريف − التالف.
  */
-export function buildReport({ invoices, lines, payments, products = [], categories = [], methods = [], expenses = [], movements = [], from, to }) {
+export function buildReport({ invoices, lines, payments, products = [], categories = [], methods = [], expenses = [], movements = [], book, from, to }) {
   const inPeriod = invoices.filter((i) => !i.deleted && i.status === 'final' && i.created_at >= from && i.created_at < to);
   const sales = inPeriod.filter((i) => i.type === 'sale');
   const returns = inPeriod.filter((i) => i.type === 'sale_return');
   const purchases = inPeriod.filter((i) => i.type === 'purchase');
   const prod = new Map(products.map((p) => [p.id, p]));
   const sign = new Map([...sales.map((i) => [i.id, 1]), ...returns.map((i) => [i.id, -1])]);
-  // التكلفة الناقصة لكل فاتورة (انظر missingCost)
-  const extra = new Map();
-  for (const l of lines) {
-    if (!sign.has(l.invoice_id)) continue;
-    const x = missingCost(l, prod);
-    if (x) extra.set(l.invoice_id, (extra.get(l.invoice_id) || 0) + x);
-  }
-  const costOf = (i) => i.cost_total + (extra.get(i.id) || 0);
+  // التكلفة الناقصة لكل فاتورة (costing.js)
+  const missing = missingCosts({ invoices: [...sales, ...returns], lines, products: prod, book });
+  const costOf = (i) => i.cost_total + (missing.byInvoice.get(i.id)?.cost || 0);
+  const unknownOf = (i) => missing.byInvoice.get(i.id)?.unknown || 0;
+  const uncosted = sum(sales, unknownOf) - sum(returns, unknownOf);
   const salesTotal = sum(sales, (i) => i.total);
   const returnsTotal = sum(returns, (i) => i.total);
-  const costTotal = sum(sales, costOf) - sum(returns, costOf);
+  const costTotal = sum(sales, costOf) - sum(returns, costOf) - uncosted;
   const feeTotal = sum(sales, (i) => i.fee_total || 0);
   const net = salesTotal - returnsTotal;
   // الضريبة يحصّلها المحل للدولة: تظهر في المبيعات (ما دفعه الزبائن) ولا تدخل الربح
   const taxOf = (i) => i.tax || 0;
   const taxTotal = sum(sales, taxOf) - sum(returns, taxOf);
   const purchaseTax = sum(purchases, taxOf) - sum(inPeriod.filter((i) => i.type === 'purchase_return'), taxOf);
-  const profit = net - taxTotal - costTotal - feeTotal;
+  const profit = net - taxTotal - costTotal - uncosted - feeTotal;
   // حصة كل سطر من ضريبة فاتورته (للربح حسب الصنف والتصنيف)
   // فقط حين السعر يشمل الضريبة؛ المضافة فوق الفاتورة ليست في السطور. المقام مجموع السطور (قبل خصم الفاتورة) كالبسط
   const invTax = new Map([...sales, ...returns].filter((i) => i.tax && i.total <= (i.subtotal || 0) - (i.discount || 0)).map((i) => [i.id, [i.tax, Math.max(1, i.subtotal || 0)]]));
@@ -106,10 +94,12 @@ export function buildReport({ invoices, lines, payments, products = [], categori
     const off = lineDisc.get(l) || 0;
     const key = l.product_id || `name:${l.name}`;
     const p = prod.get(l.product_id);
-    const it = items.get(key) || { product_id: l.product_id, name: p ? p.name : l.name, unit: p ? p.unit : 'piece', category_id: p ? p.category_id : null, qty: 0, amount: 0, profit: 0 };
+    const it = items.get(key) || { product_id: l.product_id, name: p ? p.name : l.name, unit: p ? p.unit : 'piece', category_id: p ? p.category_id : null, qty: 0, amount: 0, profit: 0, uncosted: 0 };
     it.qty += s * packToBase(l.qty, l.unit_factor || 1000);
     it.amount += s * (l.total - off);
-    it.profit += s * (l.total - off - lineTax(l) - lineCost(l) - missingCost(l, prod));
+    const x = missing.byLine.get(l);
+    if (x && x.unknown) it.uncosted += s * (l.total - off);
+    else it.profit += s * (l.total - off - lineTax(l) - lineCost(l) - (x ? x.cost : 0));
     items.set(key, it);
   }
   const sold = [...items.values()].filter((x) => x.qty > 0);
@@ -166,7 +156,7 @@ export function buildReport({ invoices, lines, payments, products = [], categori
   for (const m of months.values()) m.net = m.profit - m.expenses - m.damage;
 
   return {
-    costTotal, feeTotal, taxTotal, purchaseTax, expensesTotal: et.total, expensesByCategory: et.byCategory, damageTotal,
+    costTotal, uncosted, uncostedItems: uncostedItems({ invoices: [...sales, ...returns], lines, products: prod }, missing), feeTotal, taxTotal, purchaseTax, expensesTotal: et.total, expensesByCategory: et.byCategory, damageTotal,
     netProfit: profit - et.total - damageTotal,
     byMonth: [...months.values()].sort((a, b) => (a.month < b.month ? -1 : 1)),
     salesTotal, returnsTotal, net, profit, invoiceCount: sales.length, returnCount: returns.length,
@@ -181,6 +171,9 @@ export function buildReport({ invoices, lines, payments, products = [], categori
   };
 }
 
+/** صنف لا تُعرف تكلفة شيء مما بيع منه: ربحه غير معروف لا صفر. */
+export const allUncosted = (x) => x.uncosted > 0 && x.uncosted >= x.amount;
+
 /**
  * نموذج واحد للعرض والتصدير: أقسام، كل قسم جدول (عناوين + صفوف نصية جاهزة).
  * snapshot: { stockCost, stockSell, customerDebts, supplierBalances } — أرقام «الآن» لا الفترة.
@@ -188,6 +181,7 @@ export function buildReport({ invoices, lines, payments, products = [], categori
 export function reportSections(r, snapshot, { currency = 'ILS', showProfit = true, top = 10, staffName = null } = {}) {
   const m = (v) => formatMoney(v, currency);
   const cols = (...c) => (showProfit ? c : c.slice(0, -1));
+  const gain = (x) => (allUncosted(x) ? 'بلا تكلفة' : m(x.profit));
   const sections = [
     { title: 'الملخص', head: ['البند', 'القيمة'], rows: [
       ['المبيعات', m(r.salesTotal)], ['المرتجعات', m(r.returnsTotal)], ['صافي المبيعات', m(r.net)],
@@ -198,6 +192,7 @@ export function reportSections(r, snapshot, { currency = 'ILS', showProfit = tru
     // الأرباح والخسائر: «شو ربحت وشو خسرت» — لصاحب المحل ومن يرى الأرباح فقط
     ...(showProfit ? [{ title: 'الأرباح والخسائر', head: ['البند', 'القيمة'], rows: [
       ['صافي المبيعات', m(r.net)], ...(r.taxTotal ? [['ضريبة المبيعات (للدولة)', m(-r.taxTotal)]] : []), ['تكلفة البضاعة المباعة', m(-(r.costTotal || 0))],
+      ...(r.uncosted ? [['مبيعات بلا تكلفة (لم تُحسب ربحًا)', m(-r.uncosted)]] : []),
       ...(r.feeTotal ? [['رسوم التحويل', m(-r.feeTotal)]] : []),
       ['ربح البضاعة', m(r.profit)], ['المصاريف', m(-(r.expensesTotal || 0))],
       ...(r.damageTotal ? [['بضاعة تالفة', m(-r.damageTotal)]] : []),
@@ -211,8 +206,8 @@ export function reportSections(r, snapshot, { currency = 'ILS', showProfit = tru
     ...(staffName && (r.byStaff || []).some((x) => x.id) ? [{ title: 'حسب الموظف', head: ['الموظف', 'الفواتير', 'المبيعات'],
       rows: r.byStaff.map((x) => [staffName(x.id), String(x.count), m(x.sales)]) }] : []),
     { title: 'حسب التصنيف', head: cols('التصنيف', 'المبيعات', 'الربح'), rows: r.byCategory.map((x) => cols(x.name, m(x.amount), m(x.profit))) },
-    { title: 'الأكثر مبيعًا', head: cols('الصنف', 'الكمية', 'المبيعات', 'الربح'), rows: r.best.slice(0, top).map((x) => cols(x.name, formatQty(x.qty), m(x.amount), m(x.profit))) },
-    { title: 'الأقل مبيعًا', head: cols('الصنف', 'الكمية', 'المبيعات', 'الربح'), rows: r.least.slice(0, top).map((x) => cols(x.name, formatQty(x.qty), m(x.amount), m(x.profit))) },
+    { title: 'الأكثر مبيعًا', head: cols('الصنف', 'الكمية', 'المبيعات', 'الربح'), rows: r.best.slice(0, top).map((x) => cols(x.name, formatQty(x.qty), m(x.amount), gain(x))) },
+    { title: 'الأقل مبيعًا', head: cols('الصنف', 'الكمية', 'المبيعات', 'الربح'), rows: r.least.slice(0, top).map((x) => cols(x.name, formatQty(x.qty), m(x.amount), gain(x))) },
     { title: 'حسب اليوم', head: cols('اليوم', 'الفواتير', 'المبيعات', 'الربح'), rows: r.byDay.map((d) => cols(d.day, String(d.count), m(d.sales), m(d.profit))) },
   ];
   if (snapshot) {

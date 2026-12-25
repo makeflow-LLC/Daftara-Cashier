@@ -6,6 +6,7 @@
 // ما ليس له مركز يظهر في سطر «بلا مركز»، فمجموع الصافي = صافي الربح في تقرير الأرباح (مع إيرادات ومصاريف السندات).
 import { allocate } from './money.js';
 import { costValue, fineCost, knownFine } from './stock.js';
+import { missingCosts } from './costing.js';
 import { lineCost } from './cart.js';
 
 export const NO_CENTER = 'none';
@@ -40,7 +41,7 @@ export function centerProblem({ name }, existing = [], exceptId = null) {
  * يرجع { rows: [{ id, name, sales, cost, expenses, other, net }], total: { … } } — rows فيها «بلا مركز» أخيرًا إن كان له حركة.
  */
 export function centerReport(data, centers, { from = null, to = null } = {}) {
-  const { invoices = [], lines = [], products = [], expenses = [], vouchers = [], movements = [], accountTypes = new Map() } = data;
+  const { invoices = [], lines = [], products = [], expenses = [], vouchers = [], movements = [], accountTypes = new Map(), book } = data;
   const costOf = new Map(products.map((p) => [p.id, knownFine(null, p)]));
   const inRange = (d) => (!from || d >= from) && (!to || d < to);
   const active = new Set(centers.map((c) => c.id));
@@ -60,6 +61,8 @@ export function centerReport(data, centers, { from = null, to = null } = {}) {
     if (i.type === 'sale' || i.type === 'sale_return') inv.set(i.id, { i, lines: [] });
   }
   for (const l of lines) { const x = inv.get(l.invoice_id); if (x) x.lines.push(l); }
+  // سطر بلا تكلفة: تكلفته من بطاقته أو مما حدّده صاحب المحل، وإلا لا ربح له (domain/costing.js)
+  const missing = missingCosts({ invoices: [...inv.values()].map((x) => x.i), lines, products, book }).byLine;
   for (const { i, lines: ls } of inv.values()) {
     const sign = i.type === 'sale' ? 1 : -1;
     if (i.type === 'sale' && i.fee_total) row(null).expenses += i.fee_total; // رسوم التحويل: على المحل كله
@@ -73,7 +76,7 @@ export function centerReport(data, centers, { from = null, to = null } = {}) {
       const net = nets[k];
       const r = row(byCat.get(catOf.get(l.product_id)));
       r.sales += sign * (net - taxes[k]);
-      r.cost += sign * lineCost(l);
+      r.cost += sign * (lineCost(l) + (missing.get(l)?.cost || 0));
     });
   }
   // التالف: بتكلفته على مركز تصنيفه

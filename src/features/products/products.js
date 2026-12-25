@@ -56,6 +56,7 @@ export function renderProducts(el) {
     app.can('purchases') ? { label: 'صوّر فاتورة', sub: 'تدخل أصنافها وكمياتها وأسعارها', icon: 'receipt', onclick: () => shootInvoice(), tone: 'green' } : null,
     { label: 'أصناف جاهزة', sub: 'فواكه، خضار، بقالة، عطارة…', icon: 'sparkles', onclick: go('/products/starter'), tone: 'amber' },
     { label: 'استيراد أصناف من ملف Excel', sub: 'كل أصنافك مرة واحدة', icon: 'clipboard', onclick: go('/tools/import') },
+    { label: 'أسعار اليوم', sub: 'دجاج ولحوم وخضار: تكلفة اليوم وسعره', icon: 'edit', onclick: go('/products/today'), tone: 'pink' },
     { label: 'تحديث الأسعار', sub: 'ارفع أو خفّض مجموعة أصناف معًا', icon: 'tag', onclick: go('/tools/prices') },
     { label: 'ملصقات الباركود', icon: 'printer', onclick: go('/tools/labels') },
     { label: 'التصنيفات', icon: 'edit', onclick: go('/settings/categories') },

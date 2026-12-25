@@ -94,7 +94,9 @@ export const REVALUE_NOTE = 'إعادة تقييم التكلفة';
 /** حركتا إعادة تقييم الموجود بتكلفة جديدة (دقيقة)، أو [] إن لا موجود أو لا فرق. الخروج يحمل التكلفة القديمة للدفاتر. */
 export function revalueMovements(stock, fine) {
   const was = stock ? fineCost(stock.avgCost, stock.avgFine) : 0;
-  if (!stock || !(stock.qty > 0) || was === fine) return [];
+  if (!stock || was === fine) return [];
+  // بِيع كله أو يُباع بلا تسجيل شرائه (خضار، لحوم): لا بضاعة تتغير قيمتها، لكن البيع القادم بالتكلفة الجديدة لا بالقديمة
+  if (!(stock.qty > 0)) return was > 0 ? [-1000, 1000].map((qty) => ({ type: 'adjustment', qty, ...costFields(fine), note: REVALUE_NOTE })) : [];
   return [
     { type: 'adjustment', qty: -stock.qty, ...costFields(was), note: REVALUE_NOTE },
     { type: 'adjustment', qty: stock.qty, ...costFields(fine), note: REVALUE_NOTE },

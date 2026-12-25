@@ -2,7 +2,7 @@
 // الفهم في domain/ask.js. الإجابة: { text, rows?: [{ title, sub, end }], route?, routeLabel? }.
 import { drawerName } from '../cash/names.js';
 import { understand, findByName, countOf, EXAMPLES } from '../../domain/ask.js';
-import { buildReport, periodRange } from '../../domain/reports.js';
+import { buildReport, periodRange, allUncosted } from '../../domain/reports.js';
 import { formatMoney } from '../../domain/currency.js';
 import { formatQty, unit as unitOf } from '../../domain/units.js';
 import { stockCost, stockValue } from '../../domain/stock.js';
@@ -64,6 +64,7 @@ export async function answer(question, now = new Date()) {
         const it = hit && a.best.find((x) => x.product_id === hit.id);
         if (!hit) return { text: `لم أجد صنفًا اسمه «${u.name}».` };
         if (!it) return { text: `لم يُبع شيء من «${hit.name}» ${label}.` };
+        if (u.intent === 'profit' && allUncosted(it)) return { text: `بعت من «${hit.name}» ${label} بـ ${m(it.amount)}، ولا أعرف ربحها: لا تكلفة مسجّلة لهذا الصنف. حدّدها فيُحسب.`, route: '/reports/costs', routeLabel: 'مبيعات بلا تكلفة' };
         return u.intent === 'profit'
           ? { text: `ربحك من «${hit.name}» ${label}: ${m(it.profit)} من مبيعات ${m(it.amount)} (${formatQty(it.qty)} ${unitOf(it.unit).short}).` }
           : { text: `بعت من «${hit.name}» ${label}: ${formatQty(it.qty)} ${unitOf(it.unit).short} بـ ${m(it.amount)}.` };
@@ -72,8 +73,8 @@ export async function answer(question, now = new Date()) {
       if (u.intent === 'profit') {
         const net = a.netProfit;
         return {
-          text: `ربح البضاعة ${label}: ${m(a.profit)}${b ? change(a.profit, b.profit) : ''}. بعد المصاريف (${m(a.expensesTotal)})${a.damageTotal ? ` والتالف (${m(a.damageTotal)})` : ''}: ${net < 0 ? 'صافي خسارة' : 'صافي ربح'} ${m(Math.abs(net))}.`,
-          route: '/reports', routeLabel: 'التقارير',
+          text: `ربح البضاعة ${label}: ${m(a.profit)}${b ? change(a.profit, b.profit) : ''}. بعد المصاريف (${m(a.expensesTotal)})${a.damageTotal ? ` والتالف (${m(a.damageTotal)})` : ''}: ${net < 0 ? 'صافي خسارة' : 'صافي ربح'} ${m(Math.abs(net))}.${a.uncosted > 0 ? ` وبعت بـ ${m(a.uncosted)} بلا تكلفة مسجّلة، فلم أحسبها ربحًا.` : ''}`,
+          ...(a.uncosted > 0 ? { route: '/reports/costs', routeLabel: 'حدّد تكلفتها' } : { route: '/reports', routeLabel: 'التقارير' }),
         };
       }
       if (!a.invoiceCount && !a.returnCount) return { text: `لا مبيعات مسجّلة ${label}.` };

@@ -13,6 +13,7 @@ import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { stockCost } from '../../domain/stock.js';
 import { openSessions, OWNER_DRAWER } from '../../domain/cash.js';
 import { staffName } from '../../domain/staff.js';
+import { costBook } from '../../domain/costing.js';
 import { costCenters, centerProblem, centerReport } from '../../domain/centers.js';
 import { shopClosings, closingProblem, closingFigures, closingDrift, dayEnd } from '../../domain/closing.js';
 import { localDay } from '../../domain/offers.js';
@@ -74,17 +75,24 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       return makeChart({ methods: await db.payment_methods.toArray(), boxes: shopBoxes(s), accounts: customAccounts(s.accounts), expenseCategories: customCategories(s.expenseCategories) });
     },
 
+    /** سطور الفواتير التي فيها ما بيع بلا تكلفة، وأصنافها (domain/costing.js). */
+    async uncosted() {
+      const bare = await db.invoice_lines.where('unit_cost').equals(0).toArray();
+      const [lines, products] = await Promise.all([rowsBy(db, 'invoice_lines', 'invoice_id', bare.map((l) => l.invoice_id)), db.products.toArray()]);
+      return { lines, products, book: costBook(getSettings()) };
+    },
+
     /** الدفاتر كلها: { entries, chart, at }. تُحسب مرة وتبقى حتى invalidate(). */
     async books() {
       if (cache) return cache;
-      const [invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, chart, stock, cs, ss, old] = await Promise.all([
+      const [invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, chart, stock, cs, ss, old, uncosted] = await Promise.all([
         db.invoices.toArray(), db.payments.toArray(), db.customer_entries.toArray(), db.supplier_entries.toArray(), stockMoves(),
         db.expenses.toArray(), db.cash_sessions.toArray(), db.vouchers.toArray(), db.cheques.toArray(), repo.chart(), stockNow(),
-        db.customers.toArray(), db.suppliers.toArray(), db.audit_log.where('action').equals('invoice_backdated').toArray(),
+        db.customers.toArray(), db.suppliers.toArray(), db.audit_log.where('action').equals('invoice_backdated').toArray(), repo.uncosted(),
       ]);
       const now = clock(); // ساعة التطبيق (لا تسبقها سجلاته أبدًا)
       const entries = buildJournal({
-        invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques,
+        invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, uncosted,
         userNames: (key) => staffName(getSettings().staff, key === OWNER_DRAWER ? null : key), boxes: repo.boxes(), stockValue: stock, now, closings: shopClosings(getSettings()), backdated: new Set(old.map((a) => a.entity_id)), customerNames: new Map(cs.map((c) => [c.id, c.name])), supplierNames: new Map(ss.map((s) => [s.id, s.name])),
       }, chart);
       cache = { entries, chart, at: now };
@@ -237,7 +245,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
         db.invoices.toArray(), db.invoice_lines.toArray(), db.products.toArray(), db.expenses.toArray(), db.vouchers.toArray(), db.movements.toArray(),
       ]);
       const accountTypes = new Map(repo.accounts().map((a) => [`acc:${a.id}`, a.type]));
-      return centerReport({ invoices, lines, products, expenses, vouchers, movements, accountTypes }, repo.centers(), range);
+      return centerReport({ invoices, lines, products, expenses, vouchers, movements, accountTypes, book: costBook(getSettings()) }, repo.centers(), range);
     },
 
     // ---------- السندات ----------

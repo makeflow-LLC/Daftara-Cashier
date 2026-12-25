@@ -2,7 +2,7 @@
 // أدوات القراءة تحترم صلاحيات المستخدم. أدوات draft_ لا تحفظ شيئًا: تتحقق وتجهّز مسودة
 // تظهر بطاقةً يضغط فيها المستخدم «تأكيد» (أو تُفتح في شاشة البيع/الشراء) — features/ask/drafts.js.
 import { drawerName } from '../cash/names.js';
-import { buildReport, periodRange } from '../../domain/reports.js';
+import { buildReport, periodRange, allUncosted } from '../../domain/reports.js';
 import { CURRENCIES, formatMoney } from '../../domain/currency.js';
 import { extraCodes } from '../../domain/product.js';
 import { unit as unitOf } from '../../domain/units.js';
@@ -69,7 +69,9 @@ export function createTools(ctx) {
   const summary = (a, profit) => ({
     sales: money(a.net), invoices: a.invoiceCount, avg_invoice: money(a.avgInvoice),
     ...(a.returnsTotal ? { returns: money(a.returnsTotal) } : {}),
-    ...(profit ? { profit: money(a.profit), expenses: money(a.expensesTotal), net_profit_after_expenses: money(a.netProfit) } : {}),
+    ...(profit ? { profit: money(a.profit), expenses: money(a.expensesTotal), net_profit_after_expenses: money(a.netProfit),
+      // المستخدم يسأل «ليش الربح هيك؟»: ما بيع بلا تكلفة خارج الربح، وصفحته تحدّدها
+      ...(a.uncosted > 0 ? { sales_without_cost: money(a.uncosted), sales_without_cost_items: a.uncostedItems.slice(0, 5).map((x) => x.name), sales_without_cost_note: 'مبيعات لا تُعرف تكلفتها (صنف كُتب يدويًا أو بلا سعر تكلفة): ليست في الربح. تُحدَّد تكلفتها من التقارير ← «مبيعات بلا تكلفة»' } : {}) } : {}),
   });
   /** مدة باسمها (period) أو بين تاريخين (from, to بصيغة YYYY-MM-DD). */
   const rangeOf = (a = {}) => (isDay(a.from) && isDay(a.to) && a.from <= a.to
@@ -161,8 +163,8 @@ export function createTools(ctx) {
       const r = rangeOf(args);
       const a = await report(r.cur);
       const profit = can('see_profit');
-      const rows = a.best.slice(0, 10).map((x) => ({ name: x.name, qty: qty(x.qty), sales: money(x.amount), ...(profit ? { profit: money(x.profit) } : {}) }));
-      return { period: r.label, currency: code, by_sales: rows, ...(profit ? { by_profit: [...rows].sort((x, y) => y.profit - x.profit).slice(0, 5) } : {}),
+      const rows = a.best.slice(0, 10).map((x) => ({ name: x.name, qty: qty(x.qty), sales: money(x.amount), ...(profit ? (allUncosted(x) ? { profit: null, cost_unknown: true } : { profit: money(x.profit) }) : {}) }));
+      return { period: r.label, currency: code, by_sales: rows, ...(profit ? { by_profit: rows.filter((x) => !x.cost_unknown).sort((x, y) => y.profit - x.profit).slice(0, 5) } : {}),
         ...(args.include_least ? { least_sold: a.least.slice(0, 8).map((x) => ({ name: x.name, qty: qty(x.qty), sales: money(x.amount) })) } : {}) };
     },
     async get_expenses(args = {}) {

@@ -7,6 +7,7 @@ import { renderProducts } from './products/products.js';
 import { renderProductForm } from './products/form.js';
 import { renderRapidAdd } from './products/rapid.js';
 import { renderStarter } from './products/starter.js';
+import { renderToday } from './products/today.js';
 import { renderShelf } from './products/shelf.js';
 import { renderCategories } from './products/categories.js';
 import { renderCustomers, renderCustomer } from './customers/customers.js';
@@ -19,6 +20,7 @@ import { renderCash } from './cash/cash.js';
 import { renderReports } from './reports/reports.js';
 import { renderDailyReport } from './reports/daily.js';
 import { renderHealth } from './reports/health.js';
+import { renderUncosted } from './reports/uncosted.js';
 import { renderAsk } from './ask/ask.js';
 import { renderTools, renderPrices, renderLabels } from './tools/tools.js';
 import { renderDaftara } from './tools/daftara.js';
@@ -93,6 +95,7 @@ export const MODULES = [
       { path: '/products/edit', perm: 'products', write: true, tab: 'products', chrome: false, render: renderProductForm },
       { path: '/products/rapid', perm: 'products', write: true, tab: 'products', chrome: false, render: renderRapidAdd },
       { path: '/products/shelf', perm: 'products', write: true, tab: 'products', chrome: false, render: renderShelf },
+      { path: '/products/today', perm: 'products', write: true, tab: 'products', chrome: false, render: renderToday },
       { path: '/products/starter', perm: 'products', write: true, tab: 'products', chrome: false, render: renderStarter },
       { path: '/offers', perm: 'products', tab: 'settings', chrome: false, render: renderOffers },
       { path: '/settings/categories', perm: 'products', tab: 'settings', chrome: false, render: renderCategories },
@@ -127,6 +130,7 @@ export const MODULES = [
       { path: '/reports', perm: 'reports', tab: 'settings', chrome: false, render: renderReports },
       { path: '/reports/daily', perm: 'reports', tab: 'settings', chrome: false, render: renderDailyReport },
       { path: '/reports/health', perm: 'reports', tab: 'settings', chrome: false, render: renderHealth },
+      { path: '/reports/costs', perm: 'reports', tab: 'settings', chrome: false, render: renderUncosted },
       { path: '/ask', perm: 'reports', tab: 'settings', chrome: false, render: renderAsk },
     ],
   },

@@ -90,7 +90,7 @@ test('proxy and app agree: every tool the proxy offers is implemented on the dev
   assert.equal(TOOLS_VERSION, 4);
   // نسخة 3 (1.62): أداة الميزات الأحدث وشاشاتها لا تُعرض على تطبيق أقدم، وأنواعها هي التي ينفّذها التطبيق
   assert.match(php, /if \(\$v >= 3\) \$tools\[\] = tool\('get_more_records'/);
-  // ونسخة 4 (1.65) تضيف أنواعًا إليها
+  // ونسخة 4 (1.66) تضيف أنواعًا إليها
   const four = php.match(/'enum' => \[\.\.\.\(\$v >= 4 \? \[([^\]]+)\] : \[\]\), ('credit_dues'[^\]]+)\]/);
   const kinds = `${four[1]},${four[2]}`.split(',').map((x) => x.trim().replace(/'/g, ''));
   const extra = read('src/features/ask/tools-extra.js');
@@ -180,6 +180,12 @@ test('the assistant explains the features of 1.58–1.62 when asked in everyday 
     assert.match(r.faq[0].a, /فواتير التجار/);
   }
   assert.ok(searchHelp('كيف أضيف زبون جديد؟').topics.length > 0); // «جديد» وحدها لا تخطف السؤال
+});
+
+test('the assistant explains why the profit looks wrong and how to set a missing cost', () => {
+  for (const q of ['ليش الربح عندي أكبر من الحقيقة؟', 'الربح غلط', 'مبيعات بلا تكلفة']) assert.equal(searchHelp(q).topics[0]?.id, 'costs', q);
+  for (const q of ['سعر الدجاج بتغير كل يوم', 'كيف أغير تكلفة الخضار كل يوم؟']) assert.equal(searchHelp(q).topics[0]?.id, 'today-prices', q);
+  assert.match(searchHelp('شو الجديد بالتطبيق؟').faq[0].a, /كم كلّفك/);
 });
 
 test('context tells the model which optional features are on and that the question was spoken', () => {

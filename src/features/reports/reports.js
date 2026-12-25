@@ -11,12 +11,14 @@ import { buildReport, periodRange, reportSections, reportSheets } from '../../do
 import { pdfFromJpeg } from '../../domain/invoice.js';
 import { stockCost, stockValue } from '../../domain/stock.js';
 import { formatMoney } from '../../domain/currency.js';
+import { costBook } from '../../domain/costing.js';
 import { app } from '../../core/app.js';
 import { rowsBy } from '../../core/db.js';
 import { sendFile } from '../invoices/share.js';
 import { staffName } from '../../domain/staff.js';
 import { navigate } from '../../core/router.js';
 import { healthBanner } from './health.js';
+import { uncostedNotice } from './uncosted.js';
 
 const KINDS = [['today', 'اليوم'], ['week', '7 أيام'], ['month', 'هذا الشهر'], ['lastMonth', 'الشهر الماضي'], ['year', 'هذه السنة'], ['lastYear', 'السنة الماضية'], ['custom', 'مخصص']];
 // أقسام تظهر حتى بلا مبيعات (مصاريف شهر بلا بيع خسارة يجب أن تُرى)
@@ -38,7 +40,7 @@ export async function loadData(range) {
     // التالف وحده يدخل التقرير من حركات المخزون
     rowsBy(db, 'movements', 'type', ['damage']).then((ms) => ms.filter((m) => m.created_at >= range.from && m.created_at < range.to)),
   ]);
-  return { invoices, lines, payments, products, categories, methods, expenses, movements, from: range.from, to: range.to };
+  return { invoices, lines, payments, products, categories, methods, expenses, movements, book: costBook(app.shop?.settings), from: range.from, to: range.to };
 }
 
 /** جزء من بيانات حُمّلت لمدة أوسع، بنتيجة loadData(range) نفسها: مقارنة عدة مدد بقراءة واحدة. */
@@ -203,6 +205,7 @@ export function renderReports(el) {
         h('div', { class: 'hero-mini-label' }, 'ربح البضاعة ', num(formatMoney(r.profit, cur)), ' − المصاريف ', num(formatMoney(r.expensesTotal, cur)),
           r.damageTotal ? [' − تالف ', num(formatMoney(r.damageTotal, cur))] : null),
         r.expensesTotal ? null : h('div', { class: 'hero-mini-label' }, 'لم تسجّل مصاريف في هذه المدة — اضغط لتسجيل الكهرباء والإيجار والرواتب')) : null),
+      showProfit ? uncostedNotice(r.uncosted, `/reports/costs?period=${kind === 'custom' ? 'year' : kind}`) : null,
       lq && lq.cost ? h('button', { class: 'notice-row warn', type: 'button', onclick: () => navigate('/liquidity') }, icon('swap', 22),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'بعد عمولة التحويل يبقى ', num(formatMoney(lq.real, cur))), h('span', { class: 'row-sub' }, lq.side === 'app' ? 'لو سحبت ما بقي في التطبيق كاشًا بسعر اليوم' : 'لو حوّلت ما بقي معك كاشًا بسعر اليوم')), icon('chevron', 18)) : null,
       h('button', { class: 'beta-banner daily-banner', type: 'button', onclick: () => navigate('/reports/daily') },

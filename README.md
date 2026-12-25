@@ -499,7 +499,7 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
-## Returns to suppliers, remote approval, partners, gift cards and nearby tills (1.65.0)
+## Returns to suppliers, remote approval, partners, gift cards and nearby tills (1.66.0)
 None of these adds a table or a column.
 
 - `/inventory/goodsback` ("what can I return?"): the supplier's terms are in `settings.returnTerms[supplierId]`; everything else is
@@ -518,6 +518,26 @@ None of these adds a table or a column.
   newer than the peer's last sync. Rows the peer has not uploaded also enter this device's outbox, so whichever gets internet first
   uploads both. The outbox entry keeps `peer`, the version received from the other device, as the base for the next merge.
   `shops` (settings) and images are never exchanged this way.
+
+## Sales without a cost (1.65.0)
+
+A line whose `unit_cost` is 0 means **"we do not know what it cost"**, never "it was free": typed by hand in «يدوي», an
+amount without a product, or a product without a cost price. Counting it as 0 made its whole price profit.
+
+- One rule in `src/domain/costing.js`, used by home, reports, the daily report, shop health, cost centres, the books, the shops
+  and the assistant: what the owner set (`shop.settings.itemCosts`, by product or by normalised name: `{ c }` unit cost or
+  `{ m }` margin in basis points, `m: 10000` = a service) → product card cost (same currency) → otherwise it earns zero and is
+  shown apart as `uncosted`. Rows are never rewritten, so setting a cost corrects past sales too. Use `missingCosts()`; do not
+  compute profit from `cost_total` alone.
+- `/reports/costs` lists them; the hand-written sale has a «كم كلّفك؟» field (blank = unknown, 0 = service).
+- Costs that change every day (chicken, meat, vegetables): an entry is dated (`d` = first day of the current value, `h` = earlier
+  ones), so a new cost never moves yesterday's profit. `/products/today` writes today's cost and price for many products at once
+  (`products.setToday`), and a cart line has the same cost field. `revalueMovements` also resets the average of a product whose
+  stock is zero or negative.
+- Books: accounts `unrecorded` (3301) and `uncosted` (5105). A year closed before this rule (its snapshot has no `unrecorded`)
+  keeps its figures.
+- Migration `0034_uncosted_sales.sql` applies the same rule to `cashier_group_summary` — **run `supabase/setup.sql` after
+  releasing 1.65.0**. Until then the app replaces the profit of the shops that are on the device with its own figure.
 
 ## One invoice, two books (1.62.0)
 

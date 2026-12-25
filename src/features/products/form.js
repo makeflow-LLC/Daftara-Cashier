@@ -15,6 +15,7 @@ import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack,
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../../domain/features.js';
 import { cleanWholesale } from '../../domain/wholesale.js';
 import { uuid } from '../../core/ids.js';
+import { pinFirstCosts } from './costs.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { compressImage, pickImage } from '../../core/media.js';
@@ -265,7 +266,11 @@ export async function renderProductForm(el, params) {
       pieceHint.textContent = r ? `يعني ${u.name === 'قطعة' ? 'القطعة' : `ال${u.name}`}: بيع ${formatMoney(r.sell, currency)}${app.can('see_cost') && c ? ` — تكلفة ${formatMoney(r.cost, currency)}` : ''}${r.qty ? ` — المخزون ${formatQty(r.qty)} ${u.short}` : ''}` : 'اكتب كم قطعة فيها، والتطبيق يحسب سعر القطعة وحده';
     } else pieceHint.textContent = '';
     const m = marginBp(c, s);
-    if (m === null || !app.can('see_profit')) { margin.textContent = ''; return; }
+    if (m === null || !app.can('see_profit')) {
+      margin.className = 'field-hint margin-hint';
+      margin.textContent = app.can('see_cost') && s > 0 && !c ? 'بلا تكلفة لا يُعرف ربحه: مبيعاته تظهر في التقارير «بلا تكلفة»' : '';
+      return;
+    }
     margin.className = `field-hint margin-hint ${m < 0 ? 'bad' : 'ok'}`;
     margin.textContent = `الربح في ${mode === 'piece' ? 'القطعة' : (packName() || 'العبوة').replace(/^(?!ال)/, 'ال')} ${formatMoney(s - c, currency)} — هامش ${formatDecimal(m, 2, { trim: true })}%`;
   }
@@ -480,6 +485,7 @@ export async function renderProductForm(el, params) {
       const { product, warnings, added = 0, lost = 0 } = modelOn
         ? await app.products.saveModel(data, { ...vr, was: editing })
         : await app.products.save(data, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing });
+      if (editing && !modelOn && !editing.cost_price && costP > 0 && !costFineP && currency === base) await pinFirstCosts([{ id: product.id, name: product.name, cost: costP }]);
       for (const c of newImages) await app.media.addProductImage(product.id, c);
       feedback.ok();
       toast(`${editing ? 'حُفظ الصنف' : `أُضيف «${product.name}»`}${added ? ` — ${added} من المقاسات والألوان الجديدة` : ''}${lost ? ` — ${formatQty(lost)} لم تُوزَّع فسُجّلت نقصًا` : ''}`, { kind: 'ok', ms: lost ? 6000 : undefined });

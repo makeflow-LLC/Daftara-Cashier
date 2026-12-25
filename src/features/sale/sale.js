@@ -32,6 +32,9 @@ import { dayText } from '../../domain/lots.js';
 import { withPrice } from '../products/first-price.js';
 import { needsPrice } from '../../domain/starter.js';
 import { onLongPress } from '../../ui/longpress.js';
+import { costBook, bookCost, typedEntry, withItemCost, cartProfit } from '../../domain/costing.js';
+import { costInput } from './cost.js';
+import { savePrices } from '../products/costs.js';
 import { rememberManual, cleanManualName } from '../../domain/manual.js';
 import { showReceipt, afterSale } from './receipt.js';
 import { customerDisplay } from '../../core/display.js';
@@ -232,6 +235,7 @@ export function renderSale(el, params = {}) {
     const pr = priced();
     const pl = plan(pr);
     const t = pl.totals;
+    const gain = showProfit ? cartProfit(pr.lines, t, { products: byId, book: costBook(app.shop?.settings) }) : null;
     if (!cart.lines.length) {
       fill(cartEl, emptyState('cart', 'السلة فارغة', cameraOn ? 'امسح باركود الصنف بالكاميرا أو ابحث باسمه.' : 'ابحث باسم الصنف أو اكتب الباركود.',
         button('اكتب الفاتورة بيدك', { kind: 'outline', icon: 'edit', onclick: () => openManualSheet() })));
@@ -274,7 +278,7 @@ export function renderSale(el, params = {}) {
         t.discount ? h('span', null, ' · خصم ', num(formatMoney(t.discount, base))) : null,
         t.tax ? h('span', null, tax.inclusive ? ' · منها ضريبة ' : ' · + ضريبة ', num(formatMoney(t.tax, base))) : null,
         pr.saved ? h('span', { class: 'pt-saved' }, ' · العروض وفّرت ', num(formatMoney(pr.saved, base))) : null,
-        showProfit && t.count ? h('span', { class: `pt-profit ${t.profit < 0 ? 'neg' : ''}` }, ' · ربح ', num(formatMoney(t.profit, base))) : null,
+        gain && t.count ? h('span', { class: `pt-profit ${gain.profit < 0 ? 'neg' : ''}` }, ' · ربح ', num(formatMoney(gain.profit, base)), gain.unknown ? [' · بلا تكلفة ', num(formatMoney(gain.unknown, base))] : null) : null,
       ));
     payBtn.disabled = !cart.lines.length;
     // شاشة الزبون: أصنافه ومجموعه فقط. السلة فرغت بعد الدفع ← تبقى شاشة «الباقي لك» حتى أول صنف جديد
@@ -515,6 +519,13 @@ export function renderSale(el, params = {}) {
     const nm = !l.product_id && app.can('discount') ? input({ value: l.name, maxlength: 60 }) : null;
     // زبون السلة: بكم أخذه آخر مرة، ومفتاح يحفظ السعر له دائمًا
     let keepPrice = false;
+    // وتكلفته أيضًا: بها يُحسب ربحه
+    const cost = nm ? costInput({ base, canCost: app.can('see_cost'), name: () => nm.value, price: () => parseMoney(p.value || '', base), costOf: (n, pr) => bookCost(costBook(app.shop?.settings), n, pr), value: l.unit_cost > 0 ? l.unit_cost : null }) : null;
+    if (cost) for (const x of [nm, p]) x.addEventListener('input', cost.sync);
+    // صنف مسجّل تتغير تكلفته كل يوم (دجاج، خضار): تُكتب تكلفة اليوم وهو يبيع، فتُحفظ في بطاقته
+    const prod = l.product_id && !l.unit_id && !l.serial && !cart.edit && app.can('see_cost') && app.can('products') ? byId.get(l.product_id) : null;
+    const todayCost = prod && (prod.currency || base) === base ? costInput({ base, canCost: true, name: () => l.name, price: () => parseMoney(p.value || '', base), costOf: () => null, value: l.unit_cost > 0 ? l.unit_cost : null }) : null;
+    if (todayCost) p.addEventListener('input', todayCost.sync);
     const canKeep = !!(cart.customer && l.product_id && l.prices && !l.serial && !cart.edit && app.can('discount'));
     const lastEl2 = h('p', { class: 'muted small' });
     if (cart.customer && l.product_id && app.can('discount')) {
@@ -529,6 +540,13 @@ export function renderSale(el, params = {}) {
         const disc = d.value.trim() ? parseMoney(d.value, base) : 0;
         if (!qty || qty <= 0 || price === null || price < 0 || disc === null || disc < 0) { feedback.error(); toast('تحقق من الكمية والسعر', { kind: 'error' }); return; }
         const name = nm ? cleanManualName(nm.value) || l.name : l.name;
+        const c = cost ? cost.read() : null;
+        if (c && c.error) { feedback.error(); toast(c.error, { kind: 'error' }); cost.input.focus(); return; }
+        const tc = todayCost ? todayCost.read() : null;
+        if (tc && tc.error) { feedback.error(); toast(tc.error, { kind: 'error' }); todayCost.input.focus(); return; }
+        const newCost = tc && tc.cost > 0 && tc.cost !== l.unit_cost ? tc.cost : null;
+        if (newCost) savePrices({ products: [{ id: l.product_id, cost: newCost }] }).catch((err) => { console.error(err); toast('تعذّر حفظ التكلفة في بطاقة الصنف', { kind: 'error' }); });
+        if (c) rememberCosts([{ name, price, cost: c.cost }]).catch((err) => console.error(err));
         if (keepPrice && price > 0) {
           // السعر الجديد يُحفظ لهذا الزبون، والسطر يصير بسعره الخاص (لا سعرًا كُتب باليد لهذه الفاتورة وحدها)
           app.custPrices.set(cart.customer.id, { productId: l.product_id, unitId: l.unit_id, price, currency: base }).then(() => loadSpecials(true)).then(paintQuick).catch((err) => toast(err.message || 'تعذّر حفظ السعر الخاص', { kind: 'error' }));
@@ -538,13 +556,15 @@ export function renderSale(el, params = {}) {
           toast(`حُفظ سعر «${l.name}» لـ ${cart.customer.name} — يُطبَّق وحده كل مرة`, { kind: 'ok', ms: 3500 });
           return;
         }
-        cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, note: cleanLineNote(noteIn.value), key: price !== l.unit_price ? `${x.key}:custom` : x.key } : x));
+        cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, note: cleanLineNote(noteIn.value), key: price !== l.unit_price ? `${x.key}:custom` : x.key, ...(c && app.can('see_cost') ? { unit_cost: c.cost || 0, cost_milli: null } : {}), ...(newCost ? { unit_cost: newCost, cost_milli: null } : {}) } : x));
         close(); changed();
       },
     },
       nm ? field('الاسم', nm) : null,
       l.serial ? h('div', { class: 'rapid-code' }, icon('phone', 18), num(l.serial.n)) : we ? we.el : field('الكمية', q),
       app.can('discount') ? h('div', { class: 'grid-2' }, field(weighed ? `السعر (لكل ${unitOf(l.unit).name})` : 'السعر', p), field('خصم على السطر', d)) : null,
+      cost ? cost.el : null,
+      todayCost ? todayCost.el : null,
       lastEl2,
       canKeep ? switchRow({ title: `احفظه سعرًا خاصًا لـ ${cart.customer.name}`, sub: 'يأخذ هذا الصنف بهذا السعر كل مرة', checked: false, onchange: (v) => { keepPrice = v; } }) : null,
       field('ملاحظة على الصنف', noteIn, 'تظهر تحت الصنف في الفاتورة.'),
@@ -911,7 +931,8 @@ export function renderSale(el, params = {}) {
     await loadSpecials();
     if (scanner) scanner.pause();
     openManual({
-      base, products: flat, memory, priceOf, prefill, canPrice: app.can('discount'),
+      base, products: flat, memory, priceOf, prefill, canPrice: app.can('discount'), canCost: app.can('see_cost'),
+      costOf: (name, price) => bookCost(costBook(app.shop?.settings), name, price),
       onAdd: async (items) => {
         let lines = cart.lines;
         for (const it of items) {
@@ -923,17 +944,31 @@ export function renderSale(el, params = {}) {
             if (it.price !== line.unit_price) line = { ...line, unit_price: it.price, key: `${line.key}:custom` };
             lines = addLine(lines, line);
           } else {
-            lines = [...lines, makeCustomLine({ name: it.name, amount: it.price, qty: it.qty, key: uuid() })];
+            lines = [...lines, makeCustomLine({ name: it.name, amount: it.price, qty: it.qty, key: uuid(), cost: it.cost || 0 })];
           }
         }
         cart.lines = lines;
         const typed = items.filter((it) => !it.product);
         if (typed.length) await app.meta.set('sale:manualItems', rememberManual(memory, typed));
+        await rememberCosts(typed);
         feedback.ok(); changed();
         toast(items.length === 1 ? `أُضيف «${items[0].name}»` : `أُضيف ${items.length} أصناف إلى الفاتورة`, { kind: 'ok', ms: 2200 });
       },
       onClose: () => { if (scanner) scanner.resume(); },
     });
+  }
+
+  /** التكلفة المكتوبة مع الاسم تُحفظ للمحل كله: تُقترح في المرة القادمة، ويُحسب بها ما بيع بهذا الاسم بلا تكلفة. */
+  async function rememberCosts(items) {
+    if (!app.can('see_cost')) return;
+    const was = app.shop?.settings || {};
+    let itemCosts = null;
+    for (const it of items) {
+      const settings = { ...was, itemCosts: itemCosts || was.itemCosts };
+      const entry = typedEntry(costBook(settings), it.name, it.price, it.cost ?? null);
+      if (entry) itemCosts = withItemCost(settings, { product_id: null, name: it.name }, entry, localDay());
+    }
+    if (itemCosts) await app.updateShopSettings({ itemCosts });
   }
 
   // ---------- مبلغ بلا صنف ----------
@@ -943,13 +978,18 @@ export function renderSale(el, params = {}) {
     const recent = (await app.meta.get('sale:customNames', [])) || [];
     const amt = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0' });
     const name = input({ maxlength: 60, placeholder: 'مثال: طباعة ورق (اختياري)' });
+    const cost = costInput({ base, canCost: app.can('see_cost'), name: () => name.value, price: () => parseMoney(amt.value || '', base), costOf: (n, p) => bookCost(costBook(app.shop?.settings), n, p) });
+    for (const x of [amt, name]) x.addEventListener('input', cost.sync);
     if (scanner) scanner.pause();
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
         const v = parseMoney(amt.value || '', base);
         if (!v || v <= 0) { feedback.error(); toast('اكتب المبلغ', { kind: 'error' }); amt.focus(); return; }
-        const line = makeCustomLine({ name: name.value, amount: v, key: uuid() });
+        const c = cost.read();
+        if (c.error) { feedback.error(); toast(c.error, { kind: 'error' }); cost.input.focus(); return; }
+        const line = makeCustomLine({ name: name.value, amount: v, key: uuid(), cost: c.cost || 0 });
+        await rememberCosts([{ name: line.name, price: v, cost: c.cost }]);
         cart.lines = [...cart.lines, line];
         const typed = name.value.trim();
         if (typed) await app.meta.set('sale:customNames', [typed, ...recent.filter((x) => x !== typed)].slice(0, 6));
@@ -958,7 +998,8 @@ export function renderSale(el, params = {}) {
     },
       field('المبلغ', amt),
       field('ما هو؟', name, 'يظهر في الفاتورة والتقارير. بلا وصف يُكتب «مبيعات متنوعة».'),
-      recent.length ? h('div', { class: 'chips pay-quick' }, ...recent.map((n) => h('button', { class: 'chip', type: 'button', onclick: () => { name.value = n; amt.focus(); } }, n))) : null,
+      recent.length ? h('div', { class: 'chips pay-quick' }, ...recent.map((n) => h('button', { class: 'chip', type: 'button', onclick: () => { name.value = n; cost.sync(); amt.focus(); } }, n))) : null,
+      cost.el,
       button('أضف إلى الفاتورة', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       h('p', { class: 'muted small' }, 'لا يغيّر المخزون. عدة أصناف بكمياتها؟ استعمل «يدوي» بجانب البحث. شيء تبيعه كثيرًا بسعر ثابت؟ اجعله زرًّا من «زر جديد».'),
     ), { title: 'مبلغ بلا صنف', onClose: () => { if (scanner) scanner.resume(); } });
@@ -1125,7 +1166,7 @@ export function renderSale(el, params = {}) {
       cart = empty();
       changed();
       feedback.ok();
-      const today = await todaySummary(app.db).catch(() => null);
+      const today = await todaySummary(app.db, costBook(app.shop?.settings)).catch(() => null);
       const total = r.invoice.total;
       done(r, { won: {
         change: changeOf(total, payments), note: saleNote(today ? today.invoiceCount : 0),
