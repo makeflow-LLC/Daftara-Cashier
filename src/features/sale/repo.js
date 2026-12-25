@@ -13,8 +13,8 @@ export function completesReturn(rows, picks) {
   return rows.every((r) => (q.get(r.line.id) || 0) === r.returnable);
 }
 
-/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. transfers: إشعارات التحويل، مثلها. */
-export function createSaleRepo({ db, store, getContext, clock, loyalty = null, transfers = null }) {
+/** loyalty: مستودع نقاط الولاء (اختياري) — نقاط الفاتورة تُكتب وتنعكس داخل معاملتها. transfers: إشعارات التحويل، وserials: أرقام الأجهزة، مثلها. */
+export function createSaleRepo({ db, store, getContext, clock, loyalty = null, transfers = null, serials = null }) {
   async function nextSeq(type) {
     const key = `seq:${type}`;
     const seq = ((await db.meta.get(key))?.value || 0) + 1;
@@ -73,6 +73,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
     for (const m of v.movements) await w.appendOnce('movements', m);
     for (const e of v.customerEntries) await w.appendOnce('customer_entries', e);
     if (loyalty) await loyalty.onVoid(w, d.invoice);
+    if (serials) await serials.onVoid(w, d.invoice, d.lines);
     const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
     await w.appendOnce('audit_log', {
       // حسم التعديل المزدوج يكتبه كل جهاز وحده: سطر واحد في السجل
@@ -112,6 +113,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
           replaces: old ? old.invoice : null, at,
         });
         await writeAll(w, r);
+        if (serials) await serials.onSale(w, r.invoice, r.lines); // جهاز بِيع من قبل يلغي البيع كله
         if (transfers) {
           for (const n of r.notices) await transfers.write(w, n.id, n.notice);
           if (old) await transfers.carry(w, old.payments, r.payments, new Set(r.notices.map((n) => n.id)));
@@ -243,6 +245,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
           newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cash?.id, deviceId: ctx.deviceId, creditLeft: left, prior, completes, rows,
         });
         await writeAll(w, r);
+        if (serials) await serials.onReturn(w, invoice, r.invoice, r.lines);
         if (loyalty) await loyalty.onReturn(w, invoice, before + r.invoice.total, completes, r.invoice.number);
         return { invoice: r.invoice, total: r.total, credit: r.credit, cash: r.cash };
       });

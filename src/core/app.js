@@ -41,6 +41,7 @@ import { createOrderRepo } from '../features/orders/repo.js';
 import { createQuoteRepo } from '../features/quotes/repo.js';
 import { createInstallmentRepo } from '../features/installments/repo.js';
 import { createLoyaltyRepo } from '../features/loyalty/repo.js';
+import { createSerialRepo } from '../features/serials/repo.js';
 import { loyaltyRules } from '../domain/loyalty.js';
 import { localDay } from '../domain/offers.js';
 import { createMigrateRepo } from '../features/tools/migrate-repo.js';
@@ -157,9 +158,10 @@ export const app = {
     app.media = createMedia(deps);
     app.loyalty = createLoyaltyRepo({ ...deps, getRules: () => loyaltyRules(app.shop?.settings, app.feature('loyalty')) });
     app.transfers = createTransferRepo({ ...deps, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
-    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty, transfers: app.transfers });
+    app.serials = createSerialRepo({ ...deps, clock });
+    app.sales = createSaleRepo({ ...deps, clock, loyalty: app.loyalty, transfers: app.transfers, serials: app.serials });
     app.customers = createCustomerRepo({ ...deps, transfers: app.transfers });
-    app.inventory = createInventoryRepo({ ...deps, clock });
+    app.inventory = createInventoryRepo({ ...deps, clock, serials: app.serials });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
     app.wallet = createWalletRepo({ ...deps, customers: app.customers, transfers: app.transfers });
@@ -199,6 +201,7 @@ export const app = {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب
       if (e.tables.includes('shops')) await app.loadShop();
       if (e.source === 'remote' && e.tables.some((t) => ['invoices', 'invoice_lines', 'payments', 'customer_entries'].includes(t))) app.invoicesPulled = true;
+      if (e.source === 'remote' && e.tables.includes('serial_entries')) app.serialsPulled = true;
       if (e.prefixChanged) app.ctx.prefix = e.prefixChanged;
     });
     return app;
@@ -214,6 +217,20 @@ export const app = {
         bus.emit('toast', [`فاتورة ${number} عُدّلت على جهازين: بقي آخر تعديل، والآخر في «الملغاة»`, { ms: 7000 }]);
       }
     } catch (err) { console.warn('settleDoubleEdits', err); }
+  },
+
+  /** بعد مزامنة جلبت أرقام أجهزة: جهاز باعه جهازان بلا إنترنت يُقال مرة، ويبقى في «أرقام الأجهزة» حتى يُصحَّح. */
+  serialsPulled: true,
+  async checkSerials() {
+    if (!app.serialsPulled || !app.feature('serials')) return;
+    app.serialsPulled = false;
+    try {
+      const found = await app.serials.conflicts();
+      const told = new Set(await app.meta.get('serials:told', []));
+      const fresh = found.filter((u) => !told.has(u.serial));
+      if (fresh.length) bus.emit('toast', [`الجهاز ${fresh[0].serial} بِيع في فاتورتين${fresh.length > 1 ? ` (و${fresh.length - 1} غيره)` : ''} — راجعه في «أرقام الأجهزة»`, { kind: 'error', ms: 9000 }]);
+      if (fresh.length || told.size !== found.length) await app.meta.set('serials:told', found.map((u) => u.serial));
+    } catch (err) { console.warn('checkSerials', err); }
   },
 
   async loadShop() {
@@ -248,7 +265,7 @@ export const app = {
       bus.emit('sync', s);
       if (s.state !== 'synced') return;
       app.mediaSync.run(); // الصور والكتالوج بعد كل مزامنة ناجحة
-      app.settleDoubleEdits();
+      app.settleDoubleEdits().then(() => app.checkSerials());
     });
     app.scheduler = startScheduler(app.sync, { bus });
   },

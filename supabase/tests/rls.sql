@@ -72,6 +72,19 @@ select pg_temp.expect_error($q$update cashier_inventory_movements set qty = 1$q$
 select pg_temp.expect_error($q$delete from cashier_products$q$, 'hard delete');
 select pg_temp.expect_error($q$insert into cashier_inventory_movements (id, shop_id, product_id, type, qty) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', gen_random_uuid(), 'gift', 1)$q$, 'bad movement type');
 
+-- أرقام الأجهزة (0026): إضافة فقط؛ وبيعان للرقم نفسه من جهازين يُقبلان (التطبيق يكشف التعارض)
+insert into cashier_serial_entries (id, shop_id, product_id, serial, type, invoice_id) values
+  ('00000000-0000-0000-0000-0000000005e1', :S1, '00000000-0000-0000-0000-0000000000a1', '490154203237518', 'sale', gen_random_uuid()),
+  ('00000000-0000-0000-0000-0000000005e2', :S1, '00000000-0000-0000-0000-0000000000a1', '490154203237518', 'sale', gen_random_uuid());
+select pg_temp.check((select count(*) from cashier_serial_entries) = 2, 'the same phone sold on two tills: both rows kept');
+select pg_temp.check((select (heads->>'cashier_serial_entries')::bigint from cashier_shop_heads) > 0, 'shop heads track serials');
+select pg_temp.expect_error($q$update cashier_serial_entries set serial = 'CHANGED'$q$, 'update serials');
+select pg_temp.expect_error($q$insert into cashier_serial_entries (id, shop_id, product_id, serial, type) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', gen_random_uuid(), '490154203237518', 'gift')$q$, 'bad serial entry type');
+select set_config('request.jwt.claim.sub', :B, false);
+select pg_temp.check((select count(*) from cashier_serial_entries) = 0, 'serials of another shop are hidden');
+select pg_temp.expect_error($q$insert into cashier_serial_entries (id, shop_id, product_id, serial, type) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', gen_random_uuid(), '490154203237518', 'sale')$q$, 'serials into another shop');
+select set_config('request.jwt.claim.sub', :A, false);
+
 -- المحادثة والتعميمات (0007): إضافة فقط، ونوع معروف، ونص لا يتجاوز 2000 حرف
 insert into cashier_messages (id, shop_id, kind, from_id, from_name, body)
 values ('00000000-0000-0000-0000-0000000000e1', :S1, 'announce', 'owner', 'أبو أحمد', 'الدوام من 9')

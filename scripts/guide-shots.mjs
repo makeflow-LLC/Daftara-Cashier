@@ -188,6 +188,18 @@ const weekOn = async () => {
   await app.db.invoices.bulkPut(totals.map((total, i) => ({ ...one, id: `week-${i}`, number: `W-${i}`, total, created_at: new Date(Date.now() - (i + 1) * 86400000 - 60000).toISOString() })));
 };
 const weekOff = async () => { const { app } = await import('/src/core/app.js'); await app.db.invoices.bulkDelete([0, 1, 2, 3, 4, 5, 6].map((i) => `week-${i}`)); };
+// محل جوالات: صنف بأرقام أجهزته، وجهاز منه بِيع لزبون
+const serialsOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  await app.updateShopSettings({ features: { ...app.features, serials: true } });
+  if ((await app.serials.products()).length) return;
+  const { makeLine } = await import('/src/domain/cart.js');
+  const { serialLine } = await import('/src/domain/serials.js');
+  const { product } = await app.products.save({ name: 'Galaxy A15 — 128GB', sell_price: 62000, cost_price: 53000, track_serial: true, warranty_months: 12 }, { qty: 4000 });
+  await app.serials.register(product.id, [{ n: '490154203237518', n2: '352099001761481' }, { n: '356938035643809' }]);
+  const line = serialLine(makeLine(product, { avgCost: 53000 }), (await app.serials.find('490154203237518'))[0], { months: 12 });
+  await app.sales.checkout({ lines: [line], payments: [{ kind: 'cash', method_id: null, amount: line.unit_price }], note: 'سامي عوض', contact: { phone: '0599111222' } });
+};
 const SHOTS = [
   { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
@@ -230,6 +242,8 @@ const SHOTS = [
   { name: 'tax-settings', path: '/settings/tax', before: taxOn },
   { name: 'sale-manual', path: '/sale?manual=1', before: manualDraft, wait: 1100, steps: [{ type: 'أسمنت 50 كغم', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '4', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '25', wait: 120 }, { press: 'Enter', wait: 120 }, { type: 'حليب', wait: 120 }, { click: '.mi-sug:not([hidden]) .mi-opt', wait: 200 }, { type: '3', wait: 120 }, { press: 'Enter', wait: 120 }, { press: 'Enter', wait: 120 }, { type: 'رمل ناعم (كيس)', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '2.5', wait: 120 }, { press: 'Enter', wait: 120 }, { type: '40', wait: 120 }] },
   { name: 'sale-direct', path: '/sale', before: directOn },
+  { name: 'serials', path: '/serials', before: serialsOn },
+  { name: 'serial-card', path: '/serials?check=490154203237518', before: serialsOn, wait: 1200 },
   { name: 'orders', path: '/orders', before: ordersOn },
   { name: 'order-new', path: '/orders', before: ordersOn, steps: [{ text: 'طلبية جديدة' }] },
   { name: 'order', path: '/orders', before: ordersOn, steps: [{ text: 'أم علي' }] },

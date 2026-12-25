@@ -11,7 +11,7 @@ import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
 import { openSessionId as sessionIdFor } from '../cash/session.js';
 
-export function createInventoryRepo({ db, store, getContext, clock }) {
+export function createInventoryRepo({ db, store, getContext, clock, serials = null }) {
   function invalid(errors) { return Object.assign(new Error(Object.values(errors)[0]), { errors }); }
   async function nextSeq(type) {
     const key = `seq:${type}`;
@@ -88,7 +88,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     return {
       invoice, lines, payments, entries: entries.filter((e) => e.invoice_id === invoiceId),
       supplier: invoice.supplier_id ? await db.suppliers.get(invoice.supplier_id) : null,
-      problem: purchaseVoidProblem(invoice, lines, live, (pid) => stock.get(pid) || 0),
+      problem: purchaseVoidProblem(invoice, lines, live, (pid) => stock.get(pid) || 0) || (serials ? await serials.purchaseVoidProblem(invoice, lines) : null),
     };
   }
 
@@ -106,6 +106,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         for (const m of r.movements) await w.append('movements', m);
         for (const p of r.payments) await w.append('payments', p);
         for (const e of r.supplierEntries) await w.append('supplier_entries', e);
+        if (serials) await serials.onPurchase(w, r.invoice, r.lines);
         for (const pid of new Set(r.movements.map((m) => m.product_id))) {
           // البضاعة دخلت المحل أو مخزنًا خارجيًا: متوسط التكلفة من مكان دخولها
           const [p, s] = await Promise.all([db.products.get(pid), purchase.branchId ? db.wh_stock.get([purchase.branchId, pid]) : db.stock.get(pid)]);
@@ -145,7 +146,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
       const prior = { net: returns.reduce((a, r) => a + (r.subtotal || 0), 0), tax: returns.reduce((a, r) => a + (r.tax || 0), 0) };
       return { invoice, lines, rows: purchaseReturnable(lines, prev), stock, supplier, prior };
     },
-    /** picks: [{ line, qty }] ؛ refund: 'credit' (ينزل مما عليك له) | 'cash' (ردّ ثمنها نقدًا). */
+    /** picks: [{ line, qty, serials? }] ؛ refund: 'credit' (ينزل مما عليك له) | 'cash' (ردّ ثمنها نقدًا). */
     async returnPurchase(invoiceId, picks, refund) {
       const ctx = getContext();
       const { invoice, lines, rows, stock, prior } = await repo.purchaseReturnable(invoiceId);
@@ -158,7 +159,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         return await store.write(async (w) => {
           const seq = await nextSeq('purchase_return');
           const done = new Map(picks.map((p) => [p.line.id, p.qty]));
-          const r = buildPurchaseReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty })), refund, {
+          const r = buildPurchaseReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty, serials: p.serials })), refund, {
             newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, deviceId: ctx.deviceId,
             stockOf: (pid) => stock.get(pid) || 0, prior, rows, completes: rows.every((x) => (done.get(x.line.id) || 0) === x.returnable),
           });
@@ -167,6 +168,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
           for (const m of r.movements) await w.append('movements', m);
           for (const p of r.payments) await w.append('payments', p);
           for (const e of r.supplierEntries) await w.append('supplier_entries', e);
+          if (serials) await serials.onReturn(w, invoice, r.invoice, r.lines);
           return { invoice: r.invoice, total: r.total, credit: r.credit, cash: r.cash };
         });
       } catch (e) { throw e.errors ? e : invalid({ qty: e.message }); }
@@ -198,6 +200,7 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
         for (const m of v.movements) await w.appendOnce('movements', m);
         for (const p of v.payments) await w.appendOnce('payments', p);
         for (const e of v.supplierEntries) await w.appendOnce('supplier_entries', e);
+        if (serials) await serials.onPurchaseVoid(w, d.invoice, d.lines);
         // تكلفة الصنف تعود إلى متوسطه بعد خروج بضاعة الفاتورة
         for (const pid of new Set(v.movements.map((m) => m.product_id))) {
           const [p, s] = await Promise.all([db.products.get(pid), d.invoice.branch_id ? db.wh_stock.get([d.invoice.branch_id, pid]) : db.stock.get(pid)]);
@@ -407,12 +410,15 @@ export function createInventoryRepo({ db, store, getContext, clock }) {
     },
 
     // ---------- التالف ----------
-    async damage(productId, qty, note = null) {
+    /** units: أجهزة تالفة بأرقامها (domain/serials.js) — تخرج مع كميتها. */
+    async damage(productId, qty, note = null, units = []) {
       if (!Number.isSafeInteger(qty) || qty <= 0) throw invalid({ qty: 'اكتب الكمية التالفة' });
       const s = await db.stock.get(productId);
       const p = await db.products.get(productId);
       // «9» بدل «5»: التالف لا يزيد على الموجود. محل لا يتابع كمية الصنف (صفر أو أقل) يسجّل ما تلف كما هو
       if (s && s.qty > 0 && qty > s.qty) throw invalid({ qty: `الموجود ${formatQty(s.qty)} فقط — صحّح الكمية بالجرد إن كان أكثر` });
+      if (units.length * 1000 > qty) throw invalid({ qty: 'الأجهزة المختارة أكثر من الكمية' });
+      if (serials && units.length) return serials.damage(productId, units, qty, note);
       return store.append('movements', { product_id: productId, type: 'damage', qty: signedQty('damage', qty), ...knownCostFields(knownFine(s, p)), note });
     },
 

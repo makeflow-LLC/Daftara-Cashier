@@ -42,6 +42,7 @@ import { renderOrders } from './orders/orders.js';
 import { renderQuotes } from './quotes/quotes.js';
 import { renderInstallments } from './installments/installments.js';
 import { renderLoyalty } from './loyalty/loyalty.js';
+import { renderSerials } from './serials/serials.js';
 import { renderTaxSettings, renderTaxReport } from './accounting/tax.js';
 import { renderMore } from './more/more.js';
 import { renderHelp, renderHelpTopic } from './help/help.js';
@@ -149,6 +150,7 @@ export const MODULES = [
   // التقسيط: لمن يرى الديون؛ إنشاء الخطط وإلغاؤها لمن يبيع بالآجل (تتحقق الشاشة)
   { id: 'installments', routes: [{ path: '/installments', perm: 'see_debts', tab: 'customers', chrome: false, render: renderInstallments }] },
   // نقاط الولاء: الشاشة لمن يرى التقارير؛ القاعدة والتشغيل لمن له الإعدادات (تتحقق الشاشة)
+  { id: 'serials', routes: [{ path: '/serials', tab: 'settings', chrome: false, render: renderSerials }] },
   { id: 'loyalty', routes: [{ path: '/loyalty', perm: 'reports', tab: 'settings', chrome: false, render: renderLoyalty }] },
   {
     // متجر رفّ: الربط والنشر (من له الإعدادات)، والطلبات (من يبيع)

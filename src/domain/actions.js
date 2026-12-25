@@ -30,6 +30,7 @@ export const ACTIONS = [
   { id: 'orders', label: 'الطلبيات', icon: 'clipboard', tone: 'teal', path: '/orders', feature: 'orders', pin: true, keys: 'حجز تسليم عربون' },
   { id: 'quotes', label: 'عروض الأسعار', icon: 'receipt', tone: 'blue', path: '/quotes', perm: ['sell'], feature: 'quotes', pin: true, keys: 'عرض سعر تسعيره' },
   { id: 'installments', label: 'التقسيط', icon: 'calendar', tone: 'pink', path: '/installments', perm: ['see_debts'], feature: 'installments', pin: true, keys: 'اقساط قسط' },
+  { id: 'serials', label: 'أرقام الأجهزة', long: 'فحص جهاز برقمه (IMEI)', icon: 'phone', tone: 'violet', path: '/serials', feature: 'serials', pin: true, keys: 'imei سيريال تسلسلي جوال لمن بعته ضمان كفاله رقم جهاز' },
   { id: 'loyalty', label: 'نقاط الولاء', icon: 'star', tone: 'amber', path: '/loyalty', perm: ['reports'], feature: 'loyalty', keys: 'نقاط مكافات' },
   { id: 'transfers', label: 'التحويلات', long: 'التحويلات والمطابقة', icon: 'swap', tone: 'teal', path: '/transfers', perm: ['cash'], pin: true, keys: 'بنك حواله اشعار كشف مطابقه' },
   { id: 'expenses', label: 'المصاريف', icon: 'coins', tone: 'pink', path: '/expenses', perm: ['cash'], keys: 'مصروف' },

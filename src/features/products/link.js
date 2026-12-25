@@ -11,6 +11,8 @@ import { formatDecimal, normalizeDigits } from '../../domain/money.js';
 import { QTY_SCALE, mainPack, packQtyText } from '../../domain/units.js';
 import { app } from '../../core/app.js';
 import { pickProduct } from '../inventory/hub.js';
+import { checkSerial } from '../../domain/serials.js';
+import { ensureTracked } from '../serials/ui.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 const mt = (v) => formatDecimal(v, CURRENCIES[cur()].minor, { trim: true, group: false });
@@ -18,18 +20,28 @@ const intOf = (el) => { const v = parseInt(normalizeDigits(el.value || ''), 10);
 
 /**
  * باركود غير مسجّل: ما هو؟ onNew() صنف جديد، onDone() بعد الربط (ليُمسح من جديد فيُضاف).
+ * onSerial(product): الرقم رقم جهاز (IMEI) من موديل مسجّل — لمن شغّل «أرقام الأجهزة».
  * context: 'sale' (غالبًا حبة) أو 'purchase' (غالبًا كرتونة) — يحدد ترتيب الخيارات.
  */
-export function unknownBarcode(code, { context = 'sale', onNew, onDone }) {
+export function unknownBarcode(code, { context = 'sale', onNew, onDone, onSerial = null }) {
   openSheet((close) => {
     const opt = (ic, title, sub, fn, cls = '') => h('button', { class: `row row-tap link-opt ${cls}`, type: 'button', onclick: () => { close(); fn(); } },
       h('span', { class: 'row-ic' }, icon(ic, 22)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, title), h('span', { class: 'row-sub' }, sub)), icon('chevron', 20));
     const piece = opt('box', 'حبة من كرتونة مسجّلة', 'أدخلت الكرتونة (مثل كرتونة النسكافيه) وهذه الحبة التي بداخلها', () => linkFlow(code, onDone));
     const box = opt('truck', 'كرتونة لصنف مسجّل', 'أدخلت الحبة، وهذه كرتونتها (24 حبة مثلًا)', () => packFlow(code, onDone));
     const fresh = opt('plus', 'صنف جديد', 'لم أُدخله من قبل بأي شكل', onNew);
+    const c = checkSerial(code);
+    const device = onSerial && !c.error ? opt('phone', 'رقم جهاز (IMEI أو S/N)', 'رقم خاص بجهاز واحد من موديل مسجّل عندك', async () => {
+      const p = await pickProduct({ title: 'جهاز أي صنف؟' });
+      if (!p) return;
+      try { await ensureTracked(p); await onSerial(p); } catch (e) { feedback.error(); toast(e.message, { kind: 'error', ms: 5000 }); }
+    }) : null;
+    // 15 رقمًا = IMEI على الأغلب: خياره أولًا
+    const imei = device && /^\d{15}$/.test(c.serial);
+    const rest = context === 'purchase' ? [box, piece, fresh] : [piece, box, fresh];
     return h('div', null,
       h('p', { class: 'muted' }, 'الباركود ', h('b', { class: 'num' }, code), ' غير مسجّل. ما هو؟'),
-      h('div', { class: 'list' }, ...(context === 'purchase' ? [box, piece, fresh] : [piece, box, fresh])),
+      h('div', { class: 'list' }, ...(imei ? [device, ...rest] : [...rest, device]).filter(Boolean)),
       h('p', { class: 'muted small' }, 'الحبة والكرتونة صنف واحد: المخزون بالحبة، وبيع كرتونة ينقص 24 حبة وحده.'));
   }, { title: 'باركود جديد' });
 }

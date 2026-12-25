@@ -17,6 +17,7 @@ export const FEATURES = Object.freeze({
   installments: { name: 'التقسيط', hint: 'قسّط دين الزبون أقساطًا شهرية أو أسبوعية بمواعيد، مع تنبيه بالمتأخر وتذكير واتساب وجدول أقساط للزبون' },
   loyalty:      { name: 'نقاط الولاء', hint: 'الزبون يجمع نقاطًا مع كل شراء ويصرفها خصمًا' },
   orders:       { name: 'دفتر الطلبيات', hint: 'طلبية تُستلم الآن وتُسلَّم لاحقًا: تفاصيلها وعربونها وموعدها، ومتابعتها حتى التسليم — للمطابع والخياطة والصيانة' },
+  serials:      { name: 'أرقام الأجهزة (IMEI والسيريال)', hint: 'رقم خاص لكل جهاز من الموديل نفسه: تعرف لمن بِيع ومتى وممّن اشتريته، ويُكتب مع الضمان على الفاتورة — للجوالات والأجهزة' },
   accounting:   { name: 'المحاسبة والصناديق والشيكات', hint: 'سندات قبض وصرف، خزنة وحسابات بنك، شيكات بمواعيدها، وميزان المراجعة للمحاسب' },
 });
 
@@ -27,8 +28,8 @@ export const SHOP_TYPES = Object.freeze({
                  on: ['images', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'installments', 'loyalty'] },
   fabrics:     { name: 'أقمشة', icon: 'ruler',
                  on: ['units', 'images', 'splitPayment', 'labels', 'stockCount', 'quickItems', 'accounting', 'orders', 'quotes'] },
-  accessories: { name: 'إكسسوارات جوالات', icon: 'phone',
-                 on: ['images', 'multiCurrency', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'quotes', 'installments'] },
+  accessories: { name: 'جوالات وإكسسوارات', icon: 'phone',
+                 on: ['images', 'multiCurrency', 'splitPayment', 'labels', 'stockCount', 'accounting', 'orders', 'quotes', 'installments', 'serials'] },
   pharmacy:    { name: 'صيدلية', icon: 'pill',
                  on: ['units', 'expiry', 'splitPayment', 'stockCount', 'accounting', 'loyalty'] },
   other:       { name: 'محل آخر', icon: 'store',

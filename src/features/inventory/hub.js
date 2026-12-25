@@ -13,6 +13,7 @@ import { formatQty, parseQty, unit as unitOf, QTY_SCALE } from '../../domain/uni
 import { stockCost } from '../../domain/stock.js';
 import { whatsappLink } from '../../domain/ledger.js';
 import { formatMoney } from '../../domain/currency.js';
+import { unitChips } from '../serials/ui.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -186,16 +187,19 @@ export function renderInventory(el, params) {
     if (!p) return;
     const q = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '1' });
     const note = input({ maxlength: 80, placeholder: 'مكسور، منتهي… (اختياري)' });
+    // صنف بأرقام أجهزة: أي جهاز تلف؟
+    const units = app.feature('serials') ? await app.serials.ofProduct(p.id, { only: 'in' }) : [];
+    const pick = units.length ? unitChips(units, (set) => { q.value = String(set.size || 1); }) : null;
     openSheet((close) => h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
         const qty = parseQty(q.value || '1');
         if (!qty || qty <= 0) { feedback.error(); return; }
-        try { await app.inventory.damage(p.id, qty, note.value.trim() || null); } catch (err) { feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error', ms: 5000 }); return; }
+        try { await app.inventory.damage(p.id, qty, note.value.trim() || null, pick ? units.filter((u) => pick.chosen.has(u.serial)) : []); } catch (err) { feedback.error(); toast(err.message || 'تعذّر الحفظ', { kind: 'error', ms: 5000 }); return; }
         feedback.ok(); close();
         toast(`سُجّل تالف: ${formatQty(qty)} من «${p.name}»`, { kind: 'ok' });
       },
-    }, field(`الكمية التالفة (${unitOf(p.unit).name})`, q), field('السبب', note), button('سجّل التالف', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: p.name });
+    }, pick ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'أي جهاز تلف؟'), pick.el) : null, field(`الكمية التالفة (${unitOf(p.unit).name})`, q), field('السبب', note), button('سجّل التالف', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: p.name });
     setTimeout(() => q.focus(), 150);
   }
 

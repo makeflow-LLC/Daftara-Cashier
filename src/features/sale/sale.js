@@ -38,6 +38,8 @@ import { creditGate } from '../customers/limit.js';
 import { todaySummary } from '../../core/queries.js';
 import { saleNote } from '../../domain/pulse.js';
 import { saveQuoteSheet, showQuoteCard } from '../quotes/quotes.js';
+import { pickUnit } from '../serials/ui.js';
+import { serialLine, normalizeSerial } from '../../domain/serials.js';
 import { redeemPlan, maxRedeem, pointsValue, pointsText } from '../../domain/loyalty.js';
 
 const PREF = 'cashier-sale-camera';
@@ -59,6 +61,12 @@ export function renderSale(el, params = {}) {
   const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, memo: c.memo || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
   // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
   const wholesaleOn = app.feature('wholesale');
+  // أرقام الأجهزة (IMEI): الصنف المعلَّم «رقم لكل جهاز» يُسأل عنه أي جهاز يُباع، ومسح الرقم نفسه يضيف الجهاز
+  const serialsOn = app.feature('serials');
+  const tracked = (id) => serialsOn && !!byId.get(id)?.track_serial;
+  const takenSerials = () => new Set(cart.lines.flatMap((l) => (l.serial ? [l.serial.n, l.serial.n2].filter(Boolean) : [])));
+  // كاميرا الورقة وكاميرا البيع لا تعملان معًا
+  const sheetCam = { off: async () => { if (scanner) { await scanner.stop(); scanner = null; } }, on: () => { if (cameraOn && el.isConnected) startCam(); } };
   let products = null;          // تُحمَّل بعد الرسم (لا تؤخر فتح الشاشة)
   let byId = new Map();         // للعروض على التصنيفات
   let scanner = null;
@@ -212,12 +220,13 @@ export function renderSale(el, params = {}) {
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الاسم', onclick: () => { cart.name = null; changed(); } }, icon('x', 16))) : null,
       // فاتورة توصيل (سلة معلّقة أو فاتورة تُعدَّل): الجوال والعنوان ظاهران قبل الدفع
       cart.contact && (cart.contact.phone || cart.contact.address) ? h('div', { class: 'cust-chip' }, icon('truck', 16),
-        h('span', null, 'توصيل: ', cart.contact.phone ? num(cart.contact.phone) : null, cart.contact.phone && cart.contact.address ? ' — ' : null, cart.contact.address || null),
+        h('span', null, cart.contact.address ? 'توصيل: ' : 'جواله: ', cart.contact.phone ? num(cart.contact.phone) : null, cart.contact.phone && cart.contact.address ? ' — ' : null, cart.contact.address || null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الجوال والعنوان', onclick: () => { cart.contact = null; changed(); } }, icon('x', 16))) : null,
       // تبديل: رصيد المرتجع ظاهر حتى تُدفع الفاتورة (الإلغاء = رُدّ له المبلغ نقدًا كما في فاتورة المرتجع)
       cart.exchange ? h('div', { class: 'cust-chip exchange-chip' }, icon('swap', 16),
         h('span', null, 'تبديل: للزبون ', money(cart.exchange.amount), cart.exchange.number ? [' من المرتجع ', num(cart.exchange.number)] : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
+      buyerChip(),
       h('div', { class: 'sale-offers' }, tierChip(), pointsChip(pl), quoteChip(t), memoChip()));
     fill(totalEl,
       h('div', { class: 'pt-main' }, money(t.total)),
@@ -332,12 +341,51 @@ export function renderSale(el, params = {}) {
         h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)), l.wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : null,
           l.discount ? h('span', { class: 'cl-disc' }, ' − ', num(formatMoney(l.discount, base))) : null,
           l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null),
+        l.serial ? h('span', { class: 'cl-note' }, icon('phone', 13), h('span', { class: 'num' }, l.serial.n)) : null,
         l.note ? h('span', { class: 'cl-note' }, icon('edit', 13), l.note) : null), menu),
-      measured ? null : h('div', { class: 'stepper' },
+      !l.serial && !l.unit_id && tracked(l.product_id) ? h('button', { class: 'chip serial-ask', type: 'button', onclick: () => assignSerial(i) }, icon('phone', 16), 'اختر الرقم') : null,
+      l.serial ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'أزل الجهاز', onclick: () => removeLine(i) }, icon('trash', 18)) : measured ? null : h('div', { class: 'stepper' },
         h('button', { type: 'button', 'aria-label': 'إنقاص', onclick: () => step(i, -1) }, icon(l.qty <= QTY_SCALE ? 'trash' : 'minus', 18)),
         h('button', { type: 'button', 'aria-label': 'زيادة', onclick: () => step(i, +1) }, icon('plus', 18))),
       h('span', { class: 'cl-total' }, money(lineTotal(l), base)),
     );
+  }
+
+  // بِيع جهاز برقمه بلا اسم: بعد شهر لن يُعرف لمن بِيع — يُطلب الاسم هنا، ولا يمنع البيع
+  function buyerChip() {
+    if (cart.customer || cart.name || !cart.lines.some((l) => l.serial)) return null;
+    return h('button', { class: 'cust-chip buyer-chip', type: 'button', onclick: askBuyer }, icon('user', 16), h('span', null, 'لمن هذا الجهاز؟ اكتب اسم المشتري'));
+  }
+  function askBuyer() {
+    const nm = input({ maxlength: 60, placeholder: 'اسم المشتري' });
+    const ph = input({ dir: 'ltr', inputmode: 'tel', maxlength: 20, placeholder: 'اختياري', value: cart.contact?.phone || '' });
+    openSheet((close) => h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      if (!nm.value.trim()) { feedback.error(); nm.focus(); return; }
+      cart.name = nm.value.trim();
+      if (ph.value.trim() || cart.contact) cart.contact = { ...(cart.contact || {}), phone: ph.value.trim() || null };
+      close(); changed();
+    } },
+      field('الاسم', nm, 'يُكتب على الفاتورة وفي سجل الجهاز، فتعرف لاحقًا لمن بِيع.'), field('جواله', ph),
+      button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
+      button('زبون له حساب عندي', { kind: 'outline', block: true, icon: 'user', onclick: () => { close(); chooseCustomer(); } })), { title: 'لمن هذا الجهاز؟' });
+    setTimeout(() => nm.focus(), 150);
+  }
+
+  /** سطر أُضيف بلا رقم: يُختار رقمه الآن. الكمية أكثر من واحد ← يخرج منها جهاز واحد في سطر وحده. */
+  async function assignSerial(i) {
+    const l = cart.lines[i];
+    const product = byId.get(l.product_id);
+    const r = await pickUnit(product, { taken: takenSerials(), editing: cart.edit?.id || null, cam: sheetCam, plain: false });
+    if (!r || !r.unit || cart.lines[i] !== l) return;
+    if (l.qty < QTY_SCALE) return;
+    let next = serialLine(l, { ...r.unit, price: String(l.key).endsWith(':custom') ? 0 : r.unit.price }, { months: product.warranty_months || 0 });
+    if (String(l.key).endsWith(':custom')) next = { ...next, key: `${next.key}:custom` };
+    const rest = l.qty - QTY_SCALE;
+    // خصم السطر يبقى مع ما بقي بلا رقم
+    if (rest > 0) next = { ...next, discount: 0 };
+    cart.lines = cart.lines.flatMap((x, j) => (j === i ? [...(rest > 0 ? [{ ...x, qty: rest }] : []), next] : [x]));
+    changed();
   }
 
   function step(i, d) {
@@ -414,13 +462,13 @@ export function renderSale(el, params = {}) {
       },
     },
       nm ? field('الاسم', nm) : null,
-      we ? we.el : field('الكمية', q),
+      l.serial ? h('div', { class: 'rapid-code' }, icon('phone', 18), num(l.serial.n)) : we ? we.el : field('الكمية', q),
       app.can('discount') ? h('div', { class: 'grid-2' }, field(weighed ? `السعر (لكل ${unitOf(l.unit).name})` : 'السعر', p), field('خصم على السطر', d)) : null,
       field('ملاحظة على الصنف', noteIn, 'تظهر تحت الصنف في الفاتورة.'),
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       button('أزل من السلة', { kind: 'text', onclick: () => { close(); removeLine(i); } }),
     ), { title: l.name });
-    setTimeout(() => { q.focus(); q.select(); }, 150);
+    setTimeout(() => { const f = l.serial ? p : q; f.focus(); f.select(); }, 150);
   }
 
   // ---------- الإضافة ----------
@@ -431,7 +479,8 @@ export function renderSale(el, params = {}) {
     return r;
   }
 
-  async function addProduct(found, pack0 = null) {
+  /** known: جهاز مُسح رقمه نفسه { serial… }، فلا يُسأل عنه. */
+  async function addProduct(found, pack0 = null, known = null) {
     const product0 = await withPrice(found, pack0); // صنف بلا سعر: يُسأل عنه مرة ويُحفظ
     if (!product0) return;
     if (product0.sell_price !== found.sell_price) loadProducts();
@@ -441,6 +490,16 @@ export function renderSale(el, params = {}) {
     const s = await app.db.stock.get(product.id);
     const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' });
     if (unitOf(product.unit).measured && !pack) return askQty(line);
+    if (known || (serialsOn && product0.track_serial && !pack)) {
+      const r = known ? { unit: known } : await pickUnit(product0, { taken: takenSerials(), editing: cart.edit?.id || null, cam: sheetCam });
+      if (!r) return;
+      if (r.unit) {
+        cart.lines = [...cart.lines, serialLine(line, r.unit, { months: product0.warranty_months || 0 })];
+        changed();
+        if (s && s.qty < QTY_SCALE) toast(`تنبيه: مخزون «${product.name}» لا يكفي`, { kind: 'info' });
+        return;
+      }
+    }
     cart.lines = addLine(cart.lines, line);
     changed();
     if (s && s.qty - (pack ? pack.factor : QTY_SCALE) < 0) toast(`تنبيه: مخزون «${product.name}» لا يكفي`, { kind: 'info' });
@@ -504,12 +563,34 @@ export function renderSale(el, params = {}) {
     const code = normalizeBarcode(raw);
     const hit = await app.products.resolveScan(code, app.shop?.settings?.scale);
     if (hit && hit.scale) return addScaled(hit, code);
+    if (!hit && await addBySerial(code)) return;
     if (!hit) {
       feedback.error();
       offerNew(code); // الورقة نفسها تقول «غير مسجّل» وتسأل ما هو
       return;
     }
     await addProduct(hit.product, hit.pack);
+  }
+
+  /** مسح رقم جهاز (IMEI): الموجود يدخل السلة مباشرة، والمباع تُفتح بطاقته (لمن بِيع ومتى). false = رقم غير معروف. */
+  async function addBySerial(code, productId = null) {
+    if (!serialsOn) return false;
+    const units = await app.serials.find(code, productId);
+    if (!units.length) return false;
+    const free = units.filter((u) => u.status === 'in' || (cart.edit && u.status === 'sold' && u.sale.invoice_id === cart.edit.id));
+    if (!free.length) {
+      feedback.error();
+      const { unitCard } = await import('../serials/ui.js');
+      unitCard(units[0]);
+      return true;
+    }
+    const taken = takenSerials();
+    const unit = free.find((u) => !taken.has(u.serial));
+    if (!unit) { feedback.error(); toast('هذا الجهاز في السلة', { kind: 'info' }); return true; }
+    const product = await app.products.get(unit.product_id);
+    if (!product) return false;
+    await addProduct(product, null, unit);
+    return true;
   }
 
   // ملصق الميزان: الوزن (أو السعر) من الباركود نفسه، سطر مستقل لكل ملصق
@@ -540,6 +621,8 @@ export function renderSale(el, params = {}) {
       context: 'sale',
       onNew: () => navigate(`/products/edit?barcode=${encodeURIComponent(code)}`),
       onDone: async () => { await loadProducts(); onCode(code); },
+      // رقم جهاز لم يُسجَّل بعد: يُختار موديله فيُباع برقمه (ويُسجَّل مع البيع)
+      onSerial: serialsOn ? async (product) => { await loadProducts(); addProduct(product, null, { product_id: product.id, serial: normalizeSerial(code) }); } : null,
     });
   }
 
@@ -604,6 +687,8 @@ export function renderSale(el, params = {}) {
     const q = search.value.trim();
     if (!q) return;
     if (/^\d{4,}$/.test(normalizeBarcode(q))) { search.value = ''; closeResults(); return onCode(q); }
+    // رقم تسلسلي فيه حروف (S/N)
+    if (serialsOn && /\d/.test(q) && /^[0-9A-Za-z\-./]{4,}$/.test(q) && await addBySerial(q)) { search.value = ''; closeResults(); return; }
     const pool = resCat && products ? products.filter((p) => p.category_id === resCat) : products;
     const hits = pool ? searchProducts(pool, q, 1, rank) : [];
     if (hits[0]) { search.value = ''; closeResults(); addProduct(hits[0]); }
@@ -1065,6 +1150,8 @@ export function renderSale(el, params = {}) {
     await loadProducts();
     // قادم من مسح القارئ في شاشة أخرى («بِعه الآن»): الصنف يدخل السلة مباشرة
     if (params.scan) { history.replaceState(null, '', '#/sale'); onCode(params.scan); }
+    // قادم من بطاقة الجهاز («بِعه الآن»)
+    if (params.serial) { history.replaceState(null, '', '#/sale'); addBySerial(params.serial, params.product || null); }
     // قادم من البحث الشامل («بِعه»): الصنف يدخل السلة مباشرة
     if (params.add) { history.replaceState(null, '', '#/sale'); const p = products.find((x) => x.id === params.add); if (p) addProduct(p); }
     if (params.manual) { history.replaceState(null, '', '#/sale'); openManualSheet(); }

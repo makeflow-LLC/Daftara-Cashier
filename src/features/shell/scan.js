@@ -9,6 +9,7 @@ import { normalizeBarcode } from '../../domain/product.js';
 import { formatQty, unit } from '../../domain/units.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
+import { openSerial } from '../serials/ui.js';
 
 export async function handleGlobalScan(raw) {
   if (!app.ctx.shopId || app.locked || app.account?.required) return;
@@ -17,6 +18,8 @@ export async function handleGlobalScan(raw) {
   const sell = () => navigate(`/sale?scan=${encodeURIComponent(code)}`);
   if (hit && hit.scale && app.can('sell')) { sell(); return; } // ملصق ميزان: مكانه شاشة البيع
   if (!hit || !hit.product) {
+    // رقم جهاز (IMEI): بطاقته — موجود، أو لمن بِيع ومتى
+    if (app.feature('serials') && (/^\d{15}$/.test(code) || (await app.serials.find(code)).length)) { openSerial(code); return; }
     feedback.error();
     if (!app.can('products')) { toast('باركود غير مسجّل — اطلب من صاحب المحل إضافته', { kind: 'error' }); return; }
     openSheet((close) => h('div', null,

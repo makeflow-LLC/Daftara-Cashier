@@ -9,6 +9,7 @@ export const SIDE = [
   { path: '/quotes', icon: 'receipt', label: 'عروض الأسعار', match: ['/quotes'], perm: 'sell', feature: 'quotes' },
   { path: '/installments', icon: 'calendar', label: 'التقسيط', match: ['/installments'], perm: 'see_debts', feature: 'installments' },
   { path: '/loyalty', icon: 'star', label: 'نقاط الولاء', match: ['/loyalty'], perm: 'reports', feature: 'loyalty' },
+  { path: '/serials', icon: 'phone', label: 'أرقام الأجهزة', match: ['/serials'], feature: 'serials' },
   { path: '/inventory', icon: 'truck', label: 'المخزون', match: ['/inventory'], perm: 'purchases' },
   { path: '/ask', icon: 'bulb', label: 'محاسبك الافتراضي', match: ['/ask'], perm: 'reports' },
   { path: '/reports', icon: 'chart', label: 'التقارير', match: ['/reports'], perm: 'reports' },
