@@ -1032,7 +1032,7 @@ export function renderSale(el, params = {}) {
     if (scanner) scanner.pause();
     customerDisplay.show({ kind: 'pay', total: t.total });
     // contact غير مذكور (تعديل فاتورة آجلة بلا نافذة دفع): يبقى ما على السلة
-    const save = async ({ payments, customer, name = null, contact = cart.contact, memo = cart.memo, at = null, due = cart.due || null }) => {
+    const save = async ({ payments, customer, name = null, contact = cart.contact, memo = cart.memo, at = null, due = cart.due || null, fromBalance = 0 }) => {
       // حد دين الزبون: ما يزيد على حسابه الآن (تعديل فاتورة آجلة لنفس الزبون = الفرق فقط)
       const credit = payments.filter((p) => p.kind === 'credit').reduce((a, p) => a + p.amount, 0);
       const add = credit - (edit && customer && edit.customerId === customer.id ? edit.credit : 0);
@@ -1040,7 +1040,7 @@ export function renderSale(el, params = {}) {
       // النقاط لزبون السلة: تغيّر الزبون في نافذة الدفع ← تُزال النقاط أولًا (الإجمالي يتغير)
       if (pl.points > 0 && !(customer && cart.customer && customer.id === cart.customer.id)) throw new Error('النقاط المصروفة لزبون آخر — أزل النقاط من السلة أو أعد اختيار زبونها');
       const r = await app.sales.checkout({
-        lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax,
+        lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax, fromBalance,
         note: customer ? null : name, contact, memo, due, removed: edit ? null : removedFrom(cart.seen, cart.lines), replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
@@ -1070,7 +1070,7 @@ export function renderSale(el, params = {}) {
         // بيع بالآجل: رسالة SMS للزبون إن شغّلها صاحب المحل
         const credit = (await app.db.customer_entries.where('customer_id').equals(customer.id).toArray())
           .filter((e) => e.invoice_id === r.invoice.id).reduce((t, e) => t + e.amount, 0);
-        if (credit > 0) app.sms.notify('sale_credit', customer, credit);
+        if (credit > fromBalance) app.sms.notify('sale_credit', customer, credit - fromBalance);
       }
       cart = empty();
       changed();

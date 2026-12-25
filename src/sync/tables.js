@@ -22,7 +22,7 @@ export const TABLES = [
     id: null, shop_id: null, name: '', barcode: null, internal_code: false, category_id: null, unit: 'piece',
     cost_price: 0, cost_milli: null, sell_price: 0, wholesale_price: null, currency: 'ILS', low_stock: null, track_expiry: false, expiry_date: null,
     is_quick: false, quick_sort: 0, parent_id: null, variant: null, note: null, scale_code: null,
-    track_serial: false, warranty_months: null, ...LWW } },
+    track_serial: false, warranty_months: null, extra_codes: null, ...LWW } },
   { name: 'product_units', remote: 'cashier_product_units', mode: 'lww', columns: {
     id: null, shop_id: null, product_id: null, name: '', factor: 1000, barcode: null, sell_price: null, wholesale_price: null, ...LWW } },
   { name: 'product_images', remote: 'cashier_product_images', mode: 'lww', columns: {
@@ -112,7 +112,7 @@ export const TABLES = [
 /** جداول تُدمج حقلًا حقلًا حين يُعدَّل السجل على جهازين (domain/merge.js mergeRow). */
 export const MERGED = new Set(['products', 'product_units']);
 /** أعمدة أُضيفت إلى جداول الدمج بعد إصدارها الأول: خادم لم يُحدَّث يرجعها فارغة. */
-export const LATE_COLUMNS = { products: ['scale_code', 'wholesale_price', 'cost_milli', 'track_serial', 'warranty_months'], product_units: ['wholesale_price'] };
+export const LATE_COLUMNS = { products: ['scale_code', 'wholesale_price', 'cost_milli', 'track_serial', 'warranty_months', 'extra_codes'], product_units: ['wholesale_price'] };
 
 export const TABLE = Object.fromEntries(TABLES.map((t) => [t.name, t]));
 export const SYNCED = TABLES.map((t) => t.name);

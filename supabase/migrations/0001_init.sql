@@ -135,6 +135,7 @@ create table if not exists public.cashier_products (
   wholesale_price bigint,                             -- سعر الجملة للوحدة الأساسية؛ null = يُباع بسعر المفرق (0015)
   track_serial  boolean not null default false,       -- لكل قطعة منه رقم خاص: IMEI أو رقم تسلسلي (0026)
   warranty_months integer,                            -- أشهر الضمان المكتوبة على فاتورة الجهاز؛ null = بلا (0026)
+  extra_codes   jsonb,                              -- باركودات أخرى للصنف نفسه؛ null = لا (0033)
   currency      text not null default 'ILS',          -- عملة التسعير (إكسسوارات بالدولار مثلًا)
   low_stock     bigint,                               -- حدّ التنبيه بالألف؛ null = الافتراضي
   track_expiry  boolean not null default false,

@@ -54,6 +54,10 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
   if (invoice.type === 'purchase' && invoice.paid < invoice.total) totals.push({ label: 'على الحساب', value: m(invoice.total - invoice.paid) });
   // فاتورة بيع ملغاة: ما خرج عند إلغائها (direction = out) ليس طريقة دفع تُعرض للزبون
   for (const p of invoice.type === 'sale' ? payments.filter((x) => x.direction !== 'out') : payments) {
+    // جزء من ثمنها من رصيد له عندنا (باقٍ محفوظ، دفعة زائدة): ليس دينًا عليه
+    const own = p.method_kind === 'credit' ? Math.min(invoice.notes?.bal || 0, p.amount) : 0;
+    if (own > 0) totals.push({ label: 'من رصيده عندنا', value: m(own) });
+    if (own > 0 && own === p.amount) continue;
     const label = p.method_kind === 'credit' ? 'آجل (على الحساب)' : (methodNames.get(p.method_id) || 'نقدًا');
     // دُفع بعملة أخرى: المبلغ بها وسعر الصرف، وما رُدّ للزبون بالعملة الأساسية
     if (p.currency && p.currency !== cur && Number.isSafeInteger(p.amount_currency) && Number.isSafeInteger(p.rate) && p.rate > 0) {
@@ -63,7 +67,7 @@ export function receiptModel({ invoice, lines, payments = [], methodNames = new 
       if (p.direction !== 'out' && eq > p.amount) totals.push({ label: 'الباقي للزبون', value: m(eq - p.amount) });
       continue;
     }
-    totals.push({ label, value: m(p.amount) });
+    totals.push({ label, value: m(p.amount - own) });
   }
   const voided = invoice.status === 'void';
   // بيع آجل اتُّفق على موعد سداده: يُكتب على الورقة نفسها، فلا يختلف عليه أحد

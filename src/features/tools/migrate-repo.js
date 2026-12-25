@@ -6,7 +6,7 @@ import { isModel } from '../../domain/variants.js';
 import { costFields, fineCost, knownFine, revalueMovements } from '../../domain/stock.js';
 import { planItems, planParties, matchParties, MIGRATE_NOTE, MIGRATE_SOURCE, EXCEL_SOURCE } from '../../domain/migrate.js';
 import { DAFTARA_SOURCE, CARRIED, brokenImport, historyPlan, swapEntry } from '../../domain/daftara.js';
-import { isShareableBarcode } from '../../domain/product.js';
+import { isShareableBarcode, extraCodes } from '../../domain/product.js';
 import { VOID_PREFIX, effectiveEntries } from '../../domain/ledger.js';
 import { uuid } from '../../core/ids.js';
 
@@ -28,7 +28,8 @@ export function createMigrateRepo({ db, store, clock = () => new Date().toISOStr
     const qty = new Map(stock.map((s) => [s.product_id, s.qty]));
     return {
       existing: products.filter((p) => !p.deleted).map((p) => ({ id: p.id, name: p.name, barcode: p.barcode, sell_price: p.sell_price, cost_price: p.cost_price, cost_milli: p.cost_milli ?? null, category_id: p.category_id, qty: qty.get(p.id) || 0, touched: touched.has(p.id) || isModel(p) })) /* الموديل بلا كمية: كميات مقاساته من بطاقته */,
-      packBarcodes: units.filter((u) => !u.deleted && u.barcode).map((u) => u.barcode),
+      // وباركودات الأصناف الأخرى: سطرها في الملف صنف موجود
+      packBarcodes: [...units.filter((u) => !u.deleted && u.barcode).map((u) => u.barcode), ...products.filter((p) => !p.deleted).flatMap(extraCodes)],
     };
   }
   async function existingParties(kind) {
