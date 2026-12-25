@@ -2566,3 +2566,38 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .pay-own .btn{min-height:44px}
 .code-chips{margin-top:8px}
 .code-chips .chip{display:inline-flex;align-items:center;gap:6px}
+
+/* ---------- ماذا أرجّع؟ ---------- */
+.gb-card{padding:var(--space-2) var(--space-4)}
+.kv{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-3);padding:10px 0;border-bottom:1px solid var(--neutral-200)}
+.kv:last-child{border-bottom:0}
+.kv > span:first-child{flex:none;color:var(--color-muted);font-size:14px}
+.kv > b{text-align:end}
+.gb-tip{display:flex;gap:var(--space-2);margin:var(--space-3) 0;padding:var(--space-3);border-radius:var(--radius-md);background:var(--warn-100);color:var(--warn-800);font-size:14px}
+.gb-tip svg{flex:none}
+.gb-hero{margin-bottom:var(--space-4)}
+
+/* ---------- موافقة المدير من جواله ---------- */
+.remote-ok{margin-top:var(--space-3)}
+.remote-wait{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3);border-radius:var(--radius-md);background:var(--blue-100);color:var(--blue-700);font-weight:700}
+.remote-wait .spinner{flex:none;width:20px;height:20px;border:3px solid currentColor;border-top-color:transparent;border-radius:50%;animation:remote-spin 1s linear infinite}
+@keyframes remote-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.remote-wait .spinner{animation-duration:4s}}
+.remote-no{display:flex;align-items:center;gap:var(--space-2);color:var(--warn-800);font-weight:700}
+
+/* ---------- الشركاء ---------- */
+.partner-edit{align-items:center}
+.partner-pct{display:flex;align-items:center;gap:6px;flex:none;width:104px;font-weight:700}
+.partner-pct .input{text-align:center}
+.row-end.two{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+
+/* ---------- أجهزة معًا بلا إنترنت ---------- */
+.nearby-top{text-align:center;margin:var(--space-4) 0}
+.nearby-top h2{font-size:1.2rem;margin:var(--space-2) 0}
+.nearby-lead{text-align:center;font-weight:700;margin:var(--space-3) 0}
+.nearby-qr{width:80vw;max-width:320px;margin:var(--space-3) auto;padding:var(--space-2);background:#fff;border-radius:var(--radius-md)}
+.nearby-qr svg{display:block;width:100%;height:auto}
+.nearby-steps{list-style:none;margin:0;padding:0}
+.nearby-steps li{display:flex;gap:var(--space-2);align-items:flex-start;margin-bottom:var(--space-2)}
+.nearby-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.nearby-note{margin-top:var(--space-3)}

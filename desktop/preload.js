@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('cashierDesktop', {
   warm: () => ipcRenderer.invoke('warm'),
   send: (target, data) => ipcRenderer.invoke('send', target, data),
   scanNet: () => ipcRenderer.invoke('net:scan'),
+  ips: () => ipcRenderer.invoke('net:ips'),
   ports: () => ipcRenderer.invoke('com:list'),
   // الميزان: onText(نص) لكل ما يصل، و onEnd() إن فُصل
   scaleStart: (opts, onText, onEnd) => {

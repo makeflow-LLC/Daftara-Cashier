@@ -32,6 +32,7 @@ import { renderPurchaseReturn } from './inventory/purchase-return.js';
 import { renderCount } from './inventory/count.js';
 import { renderAssistant } from './inventory/assistant.js';
 import { renderSupplies, renderSupply } from './inventory/supply.js';
+import { renderGoodsBack } from './inventory/goodsback.js';
 import { renderWarehouses, renderWarehouse, renderTransfer } from './inventory/warehouses.js';
 import { renderExpenses } from './expenses/expenses.js';
 import { renderPayroll } from './expenses/payroll.js';
@@ -43,6 +44,9 @@ import { renderCheques } from './accounting/cheques.js';
 import { renderTrial, renderLedger, renderJournal, renderStatements } from './accounting/books.js';
 import { renderCenters } from './accounting/centers.js';
 import { renderClosing } from './accounting/closing.js';
+import { renderNearby } from './tools/nearby.js';
+import { renderGifts } from './offers/gifts.js';
+import { renderPartners } from './accounting/partners.js';
 import { renderLiquidity } from './liquidity/liquidity.js';
 import { renderOrders } from './orders/orders.js';
 import { renderQuotes } from './quotes/quotes.js';
@@ -139,6 +143,9 @@ export const MODULES = [
     ],
   },
   // ميزان الكاش والتطبيق: لصاحب المحل وحده
+  { id: 'nearby', routes: [{ path: '/nearby', tab: 'settings', chrome: false, render: renderNearby }] },
+  { id: 'gifts', routes: [{ path: '/gifts', tab: 'settings', chrome: false, render: renderGifts }] },
+  { id: 'partners', routes: [{ path: '/partners', perm: 'owner', tab: 'settings', chrome: false, render: renderPartners }] },
   { id: 'liquidity', routes: [{ path: '/liquidity', perm: 'owner', tab: 'settings', chrome: false, render: renderLiquidity }] },
   { id: 'chat', routes: [{ path: '/chat', tab: 'settings', chrome: false, render: renderChat }] },
   {
@@ -193,6 +200,7 @@ export const MODULES = [
       { path: '/inventory/purchase-return', perm: 'purchases', write: true, chrome: false, render: renderPurchaseReturn },
       { path: '/inventory/assistant', perm: 'purchases', chrome: false, render: renderAssistant },
       { path: '/inventory/orders', perm: 'purchases', chrome: false, render: renderSupplies },
+      { path: '/inventory/goodsback', perm: 'purchases', chrome: false, render: renderGoodsBack },
       { path: '/inventory/orders/view', perm: 'purchases', chrome: false, render: renderSupply },
       { path: '/inventory/count', perm: 'purchases', write: true, chrome: false, render: renderCount },
       { path: '/inventory/warehouses', perm: 'purchases', tab: 'settings', chrome: false, render: renderWarehouses },

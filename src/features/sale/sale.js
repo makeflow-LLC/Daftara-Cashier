@@ -5,6 +5,8 @@ import { icon } from '../../ui/icons.js';
 import { header, iconButton, money, emptyState, input, button, field, switchRow } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
+import { isGift, couponProblem, couponDiscount, couponValue } from '../../domain/gifts.js';
+import { codeSheet } from '../offers/gifts.js';
 import { startInlineScanner } from '../../ui/scanner.js';
 import { listenKeyScanner, isDesktop } from '../../ui/keyscan.js';
 import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
@@ -120,7 +122,8 @@ export function renderSale(el, params = {}) {
       h('div', { class: 'paybar-tools' },
         // مبلغ حر = سعر يكتبه البائع: لمن يملك صلاحية «يعطي خصمًا ويغيّر السعر» (وصاحب المحل والمحل بلا موظفين)
         app.can('discount') ? labeled('coins', 'مبلغ', 'مبلغ بلا صنف', openCustom, 'pill', 'F7') : null,
-        app.can('discount') ? labeled('tag', 'خصم', 'خصم على الفاتورة', openDiscount, 'pill', 'F4') : null,
+        app.can('discount') ? labeled('tag', 'خصم', 'خصم على الفاتورة', openDiscount, 'pill', 'F4')
+          : labeled('tag', 'قسيمة', 'قسيمة أو بطاقة هدية', openCode, 'pill'),
         labeled('user', 'زبون', 'الزبون', chooseCustomer, 'pill', 'F6'),
         labeled('clipboard', 'علّق', 'علّق السلة', holdCart, 'pill', 'F8')),
       h('div', { class: 'paybar-main' }, totalEl, cashBtn, payBtn)),
@@ -179,7 +182,7 @@ export function renderSale(el, params = {}) {
   }
   function pointsChip(pl) {
     const rules = app.loyalty.rules();
-    if (!rules || !cart.customer || pts.loading || pts.id !== cart.customer.id) return null;
+    if (!rules || !cart.customer || cart.customer.gift || pts.loading || pts.id !== cart.customer.id) return null;
     if (pl.points > 0) {
       return h('div', { class: 'cust-chip points-chip' }, icon('star', 16),
         h('span', null, 'نقاط: ', num(pointsText(pl.points)), ' = خصم ', money(pl.value)),
@@ -264,6 +267,8 @@ export function renderSale(el, params = {}) {
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إلغاء التبديل', onclick: () => { cart.exchange = null; changed(); toast('أُلغي التبديل — رُدّ للزبون مبلغ المرتجع نقدًا', { kind: 'info', ms: 4000 }); } }, icon('x', 16))) : null,
       // المندوب يبيع من سيارته لا من المحل
       app.place ? h('div', { class: 'cust-chip place-chip' }, icon('truck', 16), h('span', null, 'من بضاعة ', app.place.name)) : null,
+      cart.discount?.coupon ? h('div', { class: 'cust-chip' }, icon('tag', 16), h('span', null, 'قسيمة ', num(cart.discount.coupon)),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة القسيمة', onclick: () => { cart.discount = null; customerDiscount(); changed(); } }, icon('x', 16))) : null,
       buyerChip(),
       h('div', { class: 'sale-offers' }, tierChip(), pointsChip(pl), quoteChip(t), memoChip()));
     fill(totalEl,
@@ -679,12 +684,52 @@ export function renderSale(el, params = {}) {
     const hit = await app.products.resolveScan(code, app.shop?.settings?.scale);
     if (hit && hit.scale) return addScaled(hit, code);
     if (!hit && await addBySerial(code)) return;
+    if (!hit && await applyCode(code, true)) return;
     if (!hit) {
       feedback.error();
       offerNew(code); // الورقة نفسها تقول «غير مسجّل» وتسأل ما هو
       return;
     }
     await addProduct(hit.product, hit.pack);
+  }
+
+  /**
+   * رمز بطاقة هدية: تصير الفاتورة عليها وتُدفع من رصيدها. أو رمز قسيمة: خصمها على الفاتورة (domain/gifts.js).
+   * quiet: لا يقول «غير معروف» (المسح يكمل إلى «غير مسجّل»). يرجع true إن كان رمزًا نعرفه.
+   */
+  async function applyCode(raw, quiet = false) {
+    const say = (m) => { feedback.error(); toast(m, { kind: 'error', ms: 4500 }); return true; };
+    const card = await app.gifts.find(raw);
+    if (card) {
+      if (cart.edit || cart.order || cart.quote || cart.raff || cart.exchange) return say('بطاقة الهدية لبيع عادي — ليست لتعديل فاتورة أو تبديل أو طلبية');
+      if (!card.left) return say('انتهى رصيد هذه البطاقة');
+      cart.customer = card; cart.name = null; cart.due = undefined;
+      customerDiscount(); changed(); customerPrices(); feedback.ok();
+      toast(`بطاقة هدية فيها ${formatMoney(card.left, base)} — تُخصم عند الدفع`, { kind: 'ok', ms: 4000 });
+      return true;
+    }
+    const c = await app.gifts.coupon(raw);
+    if (!c) { if (!quiet) say('رمز غير معروف'); return false; }
+    if (!cart.lines.length) return say('أضف الأصناف أولًا ثم القسيمة');
+    if (cart.edit) return say('القسيمة لبيع جديد — لا تُضاف إلى فاتورة تُعدَّل');
+    const sub = cartTotals(priced().lines, null, 0, tax).subtotal;
+    const bad = couponProblem(c, { subtotal: sub, today: localDay(), used: c.used, currency: base });
+    if (bad) return say(bad);
+    cart.discount = couponDiscount(c, sub);
+    changed(); feedback.ok();
+    toast(`طُبّقت القسيمة ${c.code}: خصم ${couponValue(c, base)}`, { kind: 'ok' });
+    return true;
+  }
+  /** قبل الدفع: السلة تغيّرت بعد القسيمة أو استُعملت في مكان آخر ← تُزال ويُقال السبب. يرجع true إن بقيت صالحة. */
+  async function couponStillOk(subtotal) {
+    const code = cart.discount?.coupon;
+    if (!code || cart.edit) return true;
+    const c = await app.gifts.coupon(code);
+    const bad = c ? couponProblem(c, { subtotal, today: localDay(), used: c.used, currency: base }) : 'هذه القسيمة متوقفة';
+    if (!bad) return true;
+    cart.discount = null; customerDiscount(); changed();
+    feedback.error(); toast(`أُزيلت القسيمة ${code}: ${bad}`, { kind: 'error', ms: 5000 });
+    return false;
   }
 
   /** مسح رقم جهاز (IMEI): الموجود يدخل السلة مباشرة، والمباع تُفتح بطاقته (لمن بِيع ومتى). false = رقم غير معروف. */
@@ -962,6 +1007,7 @@ export function renderSale(el, params = {}) {
   }
 
   // ---------- الخصم والزبون والتعليق ----------
+  const openCode = () => codeSheet((v) => applyCode(v));
   function openDiscount() {
     const t = cartTotals(cart.lines);
     if (!t.count) return;
@@ -984,6 +1030,7 @@ export function renderSale(el, params = {}) {
       },
     }, h('p', { class: 'muted' }, 'الإجمالي قبل الخصم: ', num(formatMoney(t.subtotal, base))), chips, field('الخصم', v),
       button('طبّق الخصم', { type: 'submit', block: true, icon: 'check' }),
+      button('معه قسيمة أو بطاقة هدية؟', { kind: 'text', onclick: () => { close(); openCode(); } }),
       cart.discount ? button('بلا خصم', { kind: 'text', onclick: () => { cart.discount = null; close(); changed(); } }) : null,
     ), { title: 'خصم على الفاتورة' });
     setTimeout(() => v.focus(), 150);
@@ -1055,6 +1102,7 @@ export function renderSale(el, params = {}) {
     const pl = plan(pr);
     const t = pl.totals;
     if (!t.count) return;
+    if (!(await couponStillOk(t.subtotal))) return;
     const edit = cart.edit;
     const raffOrder = cart.raff;
     // تسليم طلبية: عربونها (بحاله الآن) يُسجَّل في الفاتورة والزبون يدفع الباقي. لم تعد جارية ← تُفصل عن السلة
@@ -1077,11 +1125,13 @@ export function renderSale(el, params = {}) {
       // حد دين الزبون: ما يزيد على حسابه الآن (تعديل فاتورة آجلة لنفس الزبون = الفرق فقط)
       const credit = payments.filter((p) => p.kind === 'credit').reduce((a, p) => a + p.amount, 0);
       const add = credit - (edit && customer && edit.customerId === customer.id ? edit.credit : 0);
+      // بطاقة هدية: لا يُسجَّل عليها أكثر من رصيدها (قد يكون صُرف على صندوق آخر منذ مُسحت)
+      if (customer?.gift && add > 0 && add > Math.max(0, -(await app.customers.balance(customer.id)))) throw new Error('رصيد البطاقة لا يكفي — أعد مسحها');
       if (customer && add > 0 && !(await creditGate(customer.id, add))) throw new Error('لم يُحفظ — فوق حد دين الزبون');
       // النقاط لزبون السلة: تغيّر الزبون في نافذة الدفع ← تُزال النقاط أولًا (الإجمالي يتغير)
       if (pl.points > 0 && !(customer && cart.customer && customer.id === cart.customer.id)) throw new Error('النقاط المصروفة لزبون آخر — أزل النقاط من السلة أو أعد اختيار زبونها');
       const r = await app.sales.checkout({
-        lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax, fromBalance,
+        lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax, fromBalance, gift: !!customer?.gift, coupon: cart.discount?.coupon || null,
         note: customer ? null : name, contact, memo, due, removed: edit ? null : removedFrom(cart.seen, cart.lines), replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
@@ -1161,16 +1211,17 @@ export function renderSale(el, params = {}) {
     const pl = plan(pr);
     const t = pl.totals;
     if (!t.count) return;
-    if (cart.edit || cart.exchange || cart.order || cart.quote || t.total <= 0) { pay(); return; }
+    if (cart.edit || cart.exchange || cart.order || cart.quote || cart.customer?.gift || t.total <= 0) { pay(); return; }
     directBusy = true;
     try {
+      if (!(await couponStillOk(t.subtotal))) return;
       const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash');
       const customer = cart.customer;
       const raffOrder = cart.raff;
       const payments = [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }];
       const r = await app.sales.checkout({
         lines: pr.lines, discount: pl.discount, points: pl.points, payments,
-        customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact, memo: cart.memo, removed: removedFrom(cart.seen, cart.lines),
+        customerId: customer ? customer.id : null, currency: base, tax, coupon: cart.discount?.coupon || null, note: customer ? null : cart.name, contact: cart.contact, memo: cart.memo, removed: removedFrom(cart.seen, cart.lines),
       });
       afterSale(r.invoice.id, payments);
       showPaid(r.invoice.total, payments);
@@ -1224,7 +1275,7 @@ export function renderSale(el, params = {}) {
       .map((p) => ({ method_id: p.method_id, kind: p.method_kind, amount: p.amount, ...(p.amount_currency ? { currency: p.currency, amount_currency: p.amount_currency, rate: p.rate } : {}) }));
     cart = {
       ...empty(), ...cartFromInvoice(inv, pv.lines),
-      customer: cu && !cu.deleted ? { id: cu.id, name: cu.name, phone: cu.phone } : null,
+      customer: cu && !cu.deleted ? { id: cu.id, name: cu.name, phone: cu.phone, ...(isGift(cu) ? { gift: true } : {}) } : null,
       name: cu ? null : inv.note || null,
       contact: inv.contact_phone || inv.contact_address ? { phone: inv.contact_phone || null, address: inv.contact_address || null } : null,
       edit: { id: inv.id, number: inv.number, total: inv.total, prior, credit: pv.credit, customerId: inv.customer_id || null },
@@ -1233,7 +1284,7 @@ export function renderSale(el, params = {}) {
     const red = app.loyalty.rules() && cart.customer ? await app.loyalty.redeemedOn(inv) : { points: 0, value: 0 };
     if (red.points > 0) {
       cart.points = red.points; cart.pointsFor = cart.customer.id; cart.edit.points = red.points;
-      cart.discount = inv.discount - red.value > 0 ? { type: 'amount', value: inv.discount - red.value } : null;
+      cart.discount = inv.discount - red.value > 0 ? { type: 'amount', value: inv.discount - red.value, ...(inv.notes?.coupon ? { coupon: inv.notes.coupon } : {}) } : null;
     }
     changed();
   }

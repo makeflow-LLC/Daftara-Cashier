@@ -19,6 +19,7 @@ import { createSms } from './sms.js';
 import { createReminders } from './reminders.js';
 import { createSupabase } from '../sync/supabase.js';
 import { createSyncEngine } from '../sync/engine.js';
+import { createNearby } from './nearby.js';
 import { startScheduler } from '../sync/scheduler.js';
 import { createMediaSync } from '../sync/media.js';
 import { createMedia } from './media.js';
@@ -26,7 +27,10 @@ import { createProductRepo } from '../features/products/repo.js';
 import { createSaleRepo } from '../features/sale/repo.js';
 import { createCustomerRepo } from '../features/customers/repo.js';
 import { createCustomerPrices } from '../features/customers/prices-repo.js';
+import { createGifts } from '../features/offers/gifts-repo.js';
+import { createPartners } from '../features/accounting/partners-repo.js';
 import { createSupplyRepo } from '../features/inventory/supply-repo.js';
+import { createGoodsBack } from '../features/inventory/goodsback-repo.js';
 import { createInventoryRepo } from '../features/inventory/repo.js';
 import { createCashRepo } from '../features/cash/repo.js';
 import { createTransferRepo } from '../features/transfers/repo.js';
@@ -41,6 +45,7 @@ import { createShops, openActive } from './shops.js';
 import { createShared } from './shared.js';
 import { createRepsRepo } from '../features/staff/reps-repo.js';
 import { createChat } from './chat.js';
+import { createApprovals } from './approvals.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
 import { createOrderRepo } from '../features/orders/repo.js';
 import { createQuoteRepo } from '../features/quotes/repo.js';
@@ -178,6 +183,7 @@ export const app = {
     app.custPrices = createCustomerPrices(deps);
     app.inventory = createInventoryRepo({ ...deps, clock, serials: app.serials });
     app.supply = createSupplyRepo({ ...deps, clock });
+    app.goodsBack = createGoodsBack({ db: app.db, clock, inventory: app.inventory, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch) });
     app.reps = createRepsRepo({ db: app.db, getSettings: () => app.shop?.settings || {} });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
@@ -186,6 +192,8 @@ export const app = {
       ...deps, clock, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch),
       inventory: app.inventory, customers: app.customers,
     });
+    app.gifts = createGifts({ db: app.db, store: app.store, customers: app.customers, products: app.products, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch) });
+    app.partners = createPartners({ accounting: app.accounting, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch), allowed: () => !app.staff || !!app.user?.owner });
     app.trail = createTrailRepo({ db: app.db, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.orders = createOrderRepo({ ...deps, clock });
     const base = () => app.shop?.base_currency || 'ILS';
@@ -219,6 +227,8 @@ export const app = {
     app.agenda = createAgenda(app);
     app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, lock: () => lockOf(app.shop?.settings), getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
+    app.approvals = createApprovals(app, { clock });
+    app.nearby = createNearby(app, { bus });
     app.raff = createRaff(app, { toast: (...a) => bus.emit('toast', a) });
     bus.on('data', async (e) => {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب

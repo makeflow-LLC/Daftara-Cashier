@@ -29,7 +29,7 @@ export function renderReturns(el, params = {}) {
 
   async function load() {
     sales = await app.sales.recentSales(200);
-    customers = new Map((await app.customers.list()).map((c) => [c.id, c]));
+    customers = new Map((await app.customers.list({ gifts: true })).map((c) => [c.id, c]));
     paint();
   }
   function paint() {

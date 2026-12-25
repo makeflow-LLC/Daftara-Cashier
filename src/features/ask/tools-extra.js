@@ -17,6 +17,8 @@ import { debtActivity, statementRow, bulkPrice, searchHelp, SCREENS, toMilli } f
 import { app } from '../../core/app.js';
 import { rowsBy } from '../../core/db.js';
 import { loadHealth } from '../reports/health.js';
+import { deadlineText, worthReturning, canReturn, missingTerms } from '../../domain/goodsback.js';
+import { couponText, couponValue } from '../../domain/gifts.js';
 import { SUPPLY_STATE } from '../../domain/supply.js';
 import { inboxState, diffText, missingValue } from '../../domain/shared.js';
 import { removedByPerson } from '../../domain/removed.js';
@@ -285,7 +287,33 @@ export function extraTools(env) {
         return { period: r.label, currency: code, note: 'أصناف أُزيلت من السلة قبل حفظ الفاتورة. أغلبها أخطاء مسح: لا تتهم أحدًا.', people: removedByPerson(events).slice(0, 12).map((p) => ({ name: staffName(st, p.by), times: p.times, value: money(p.value) })),
           latest: events.filter((e) => e.kind === 'cart').slice(0, 10).map((e) => ({ at: `${localDay(new Date(e.at))} ${new Date(e.at).toTimeString().slice(0, 5)}`, by: staffName(st, e.by), items: e.lines.slice(0, 4) })) };
       }
-      return { error: 'kind: credit_dues | special_prices | supplier_orders | shared_invoices | shops | reps | cash_app_balance | removed_items' };
+      if (kind === 'goods_back') {
+        if (!can('purchases')) return NO;
+        const rows = await app.goodsBack.list();
+        const hit = name ? new Set(findByName([...new Map(rows.map((r) => [r.supplier.id, r.supplier])).values()], String(name), 1).map((x) => x.id)) : null;
+        const list = hit ? rows.filter((r) => hit.has(r.supplier.id)) : rows;
+        link('/inventory/goodsback', 'ماذا أرجّع؟');
+        const view = (r) => ({ product: r.p.name, supplier: r.supplier.name, invoice: r.number, left: qty(r.left), value: money(r.worth), return_state: deadlineText(r.v), ...(r.extra ? { will_not_sell_before_deadline: qty(r.extra), money_back: money(r.extraWorth) } : {}) });
+        return { currency: code, return_now: worthReturning(list).slice(0, 12).map(view), can_return: list.filter((r) => canReturn(r) && !r.extra).slice(0, 12).map(view),
+          suppliers_without_terms: missingTerms(list).slice(0, 8).map((x) => x.supplier.name), note: 'will_not_sell_before_deadline تقدير من سرعة البيع في آخر 30 يومًا.' };
+      }
+      if (kind === 'partners') {
+        if (!owner) return NO;
+        link('/partners', 'الشركاء');
+        const r = rangeOf(from || to || period ? { period, from, to } : { period: 'this_month' });
+        const rep = await app.partners.report({ from: r.cur.from, to: r.cur.to });
+        if (!rep.since) return { note: 'لم يكتب الشركاء ونسبهم بعد. يفتح «الشركاء» ويضيفهم مرة واحدة.' };
+        return { period: r.label, currency: code, split_since: rep.since, net_profit: money(rep.net), partners: rep.rows.map((x) => ({ name: x.partner.name, percent: x.bp / 100, share: money(x.profit), withdrew: money(x.out), deposited: money(x.in), balance_until_today: money(x.balance) })) };
+      }
+      if (kind === 'gift_cards') {
+        const [cards, use] = await Promise.all([app.gifts.list(), app.gifts.usage()]);
+        link('/gifts', 'القسائم والهدايا');
+        const open = cards.filter((c) => c.left > 0);
+        // الرمز لا يُرسل: من يعرفه يشتري به
+        return { currency: code, open_cards: open.length, money_left_in_cards: money(open.reduce((a, c) => a + c.left, 0)), cards: open.slice(0, 15).map((c) => ({ card: c.name, sold_for: money(c.sold), left: money(c.left), sold_on: localDay(new Date(c.created_at)) })),
+          coupons: app.gifts.coupons().map((c) => ({ code: c.code, discount: couponValue(c, code), conditions: couponText(c, code), stopped: c.active === false, invoices: use.get(c.code)?.count || 0, sales: money(use.get(c.code)?.total || 0) })) };
+      }
+      return { error: 'kind: goods_back | partners | gift_cards | credit_dues | special_prices | supplier_orders | shared_invoices | shops | reps | cash_app_balance | removed_items' };
     },
 
     // ---------- شرح التطبيق وفتح الشاشات ----------

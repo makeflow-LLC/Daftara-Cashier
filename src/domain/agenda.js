@@ -12,6 +12,7 @@ import { liquidityItem } from './liquidity.js';
 import { creditsDue, invoicesText } from './terms.js';
 import { suppliesDue, supplyDueText, progressText } from './supply.js';
 import { formatQty } from './units.js';
+import { goodsAgenda } from './goodsback.js';
 
 /**
  * src (كلها اختيارية، وما لا يحق للمستخدم رؤيته يُترك فارغًا):
@@ -26,6 +27,7 @@ import { formatQty } from './units.js';
  *   supplies   [{ ...order, progress }]      طلبيات المحل من التجار (domain/supply.js)
  *   liquidity  { cfg, have }                 ميزان الكاش والتطبيق (domain/liquidity.js)
  *   shared     عناصر جاهزة من الفواتير المشتركة (domain/shared.js sharedAgenda)
+ *   goodsback  [صف]                         ما يُرجَع للتجار وحتى متى (domain/goodsback.js)
  * within: الأقساط التي يحلّ موعدها خلال كم يوم (0 = اليوم وما تأخر).
  * stock: هل نضيف المخزون؟ (حاله الآن فقط، فلا معنى له ليوم بعيد). perGroup: أقصى عدد من كل نوع.
  * كل عنصر: { kind, key, icon, title, sub, tone: danger|warn|info, days (من ذلك اليوم؛ null للمخزون), route }.
@@ -69,6 +71,7 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
   for (const d of cap(supplierDues(src.suppliers || [], src.supplierDues, day))) {
     out.push({ kind: 'supplier', key: `supplier:${d.supplier.id}`, icon: 'truck', title: `ادفع لـ ${d.supplier.name}: ${m(d.supplier.balance)}`, sub: `موعد الدفع ${dueText(d.days)}`, tone: d.state === 'overdue' || d.state === 'today' ? 'danger' : 'warn', days: d.days, route: `/suppliers/view?id=${d.supplier.id}` });
   }
+  out.push(...cap(goodsAgenda(src.goodsback || [], day, currency)));
   if (stock) {
     const soon = (src.soon || []).filter((x) => x.p.qty > 0);
     const soonIds = new Set(soon.map((x) => x.p.id));
@@ -86,7 +89,7 @@ export function dueOnDay(items) {
   return items.filter((x) => x.days !== null && x.days !== undefined && x.days <= 0);
 }
 
-const MONEY_KINDS = new Set(['liquidity', 'installment', 'credit', 'order', 'cheque', 'salary', 'supplier', 'supply']);
+const MONEY_KINDS = new Set(['liquidity', 'installment', 'credit', 'order', 'cheque', 'salary', 'supplier', 'supply', 'goodsback']);
 
 /** عنوان ونص تنبيه الصباح من قائمة اليوم، أو null إن لم يكن فيها ما يستحق. */
 export function morningMessage(items) {

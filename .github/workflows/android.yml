@@ -225,6 +225,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
+          (cd .. && npm ci --ignore-scripts) # zxing-wasm: قارئ رمز QR لوصل جهازين
           npm ci
           npm run dist
       - name: Run the desktop app (smoke test)

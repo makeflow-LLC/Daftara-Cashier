@@ -95,6 +95,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
      * sale.inTx(w, r): خطوة إضافية داخل المعاملة بعد كتابة الفاتورة (تسليم طلبية).
      * sale.removed = ما أُزيل من السلة قبل الدفع (domain/removed.js): سطر واحد في سجل العمليات مع الفاتورة.
      * sale.points = نقاط ولاء تُصرف على الفاتورة (قيمتها داخلة في sale.discount — domain/loyalty.js redeemPlan).
+     * sale.gift = الفاتورة على بطاقة هدية: لا نقاط لها (domain/gifts.js). sale.coupon = رمز قسيمة الخصم.
      * sale.replaces = رقم فاتورة تُعدَّل: تُلغى الأصلية وتُحفظ هذه مكانها برقمها وتاريخها — في المعاملة نفسها.
      */
     async checkout(sale) {
@@ -125,7 +126,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
         // تسليم طلبية من دفتر الطلبيات: تُغلق على هذه الفاتورة في المعاملة نفسها (فشلها يلغي البيع)
         if (sale.inTx) await sale.inTx(w, r);
         // نقاط الولاء: صرف sale.points (إن طُلب) وكسب هذه الفاتورة — نقاط لا تكفي تلغي البيع كله
-        const points = loyalty ? await loyalty.onSale(w, r.invoice, { redeem: sale.points || 0 }) : null;
+        const points = loyalty && !sale.gift ? await loyalty.onSale(w, r.invoice, { redeem: sale.points || 0 }) : null;
         if (red) await loyalty.onEdit(w, old.invoice, r.invoice, red);
         if (at) {
           await w.append('audit_log', {

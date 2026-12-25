@@ -7,7 +7,7 @@ const FORMATS_NATIVE = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_3
 const FORMATS_ZXING = ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128', 'Code39', 'ITF'];
 const MAX_W = 960; // تصغير الإطار قبل القراءة: أسرع، والباركود ما زال واضحًا
 
-let pending = null;
+let pending = null, pendingQr = null;
 
 export function createDetector() {
   if (!pending) {
@@ -17,13 +17,22 @@ export function createDetector() {
   return pending;
 }
 
-async function build() {
+/** قارئ لرموز QR وحدها (وصل جهازين): منفصل، فلا يلتقط البيعُ رمز QR مطبوعًا على علبة. */
+export function createQrDetector() {
+  if (!pendingQr) {
+    pendingQr = build(['qr_code'], ['QRCode']).catch((e) => { console.warn('detector', e); return null; });
+    pendingQr.then((d) => { if (!d) pendingQr = null; });
+  }
+  return pendingQr;
+}
+
+async function build(wanted = FORMATS_NATIVE, zxing = FORMATS_ZXING) {
   const BD = globalThis.BarcodeDetector;
   if (BD) {
     try {
-      const supported = typeof BD.getSupportedFormats === 'function' ? await BD.getSupportedFormats() : FORMATS_NATIVE;
-      const formats = FORMATS_NATIVE.filter((f) => supported.includes(f));
-      if (formats.includes('ean_13')) {
+      const supported = typeof BD.getSupportedFormats === 'function' ? await BD.getSupportedFormats() : wanted;
+      const formats = wanted.filter((f) => supported.includes(f));
+      if (formats.includes(wanted[0])) {
         const d = new BD({ formats });
         return { kind: 'native', detect: async (video) => (await d.detect(video)).map((r) => r.rawValue) };
       }
@@ -43,7 +52,7 @@ async function build() {
       canvas.height = Math.round(vh * k);
       g.drawImage(video, 0, 0, canvas.width, canvas.height);
       const img = g.getImageData(0, 0, canvas.width, canvas.height);
-      const res = await Z.readBarcodes(img, { formats: FORMATS_ZXING, tryHarder: true, maxNumberOfSymbols: 1 });
+      const res = await Z.readBarcodes(img, { formats: zxing, tryHarder: true, maxNumberOfSymbols: 1 });
       return res.filter((r) => r.isValid && r.text).map((r) => r.text);
     },
   };

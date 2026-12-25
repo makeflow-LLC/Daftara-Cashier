@@ -182,17 +182,17 @@ export const cleanMemo = (v) => tidy(v, MEMO_MAX);
 export const cleanLineNote = (v) => tidy(v, LINE_NOTE_MAX);
 /**
  * ما يُحفظ في invoices.notes: { memo?, lines?: { موضع السطر: ملاحظته }, serials?: { موضع السطر: [أجهزته] }, due?: موعد السداد,
- * bal?: ما دُفع منها من رصيد الزبون عندنا } أو null.
+ * bal?: ما دُفع منها من رصيد الزبون عندنا, coupon?: رمز قسيمة الخصم } أو null.
  * at: وقت البيع، يُحسب منه انتهاء ضمان الجهاز (domain/serials.js).
  */
-export function buildNotes(memo, lines, at = null, due = null, fromBalance = 0) {
+export function buildNotes(memo, lines, at = null, due = null, fromBalance = 0, coupon = null) {
   const m = cleanMemo(memo);
   const by = {};
   lines.forEach((l, i) => { const n = cleanLineNote(l.note); if (n) by[i] = n; });
   const has = Object.keys(by).length > 0;
   const serials = serialsOf(lines, at);
   const expiry = expiryNotes(lines); // فاتورة شراء: تاريخ انتهاء ما وصل
-  return m || has || serials || expiry || due || fromBalance > 0 ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}), ...(serials ? { serials } : {}), ...(expiry ? { expiry } : {}), ...(due ? { due } : {}), ...(fromBalance > 0 ? { bal: fromBalance } : {}) } : null;
+  return m || has || serials || expiry || due || fromBalance > 0 || coupon ? { ...(m ? { memo: m } : {}), ...(has ? { lines: by } : {}), ...(serials ? { serials } : {}), ...(expiry ? { expiry } : {}), ...(due ? { due } : {}), ...(fromBalance > 0 ? { bal: fromBalance } : {}), ...(coupon ? { coupon } : {}) } : null;
 }
 export const invoiceMemo = (invoice) => cleanMemo(invoice?.notes?.memo);
 /** ملاحظة سطر محفوظ من فاتورته، أو null. */
@@ -224,7 +224,7 @@ export function backdateAt(day, now = new Date()) {
  * env.at: فاتورة قديمة تُدخل الآن بتاريخها (backdateProblem) — كل سجلاتها بهذا التاريخ، فلا تدخل درج اليوم
  * ولا تقاريره، ولا حركات مخزون لها (البضاعة خرجت قبل جرد المحل في التطبيق).
  */
-export function buildSale({ lines, discount = null, payments, customerId = null, note = null, memo = null, tax = null, contact = null, due = null, fromBalance = 0 }, env) {
+export function buildSale({ lines, discount = null, payments, customerId = null, note = null, memo = null, tax = null, contact = null, due = null, fromBalance = 0, coupon = null }, env) {
   // env.replaces: فاتورة تُعدَّل — الجديدة تأخذ رقمها وتاريخها وتشير إليها (الأصلية تُلغى في المعاملة نفسها)
   const replaces = env.replaces || null;
   const at = env.at || null;
@@ -263,7 +263,7 @@ export function buildSale({ lines, discount = null, payments, customerId = null,
     contact_phone: cleanContact(contact).phone,
     contact_address: cleanContact(contact).address,
     // موعد السداد (domain/terms.js) لما بقي على الحساب فقط: فاتورة دُفعت كلها لا موعد لها
-    notes: buildNotes(memo, lines, replaces ? replaces.created_at : stamp, pay.credit > 0 && isDay(due) ? due : null, Math.min(fromBalance || 0, pay.credit)),
+    notes: buildNotes(memo, lines, replaces ? replaces.created_at : stamp, pay.credit > 0 && isDay(due) ? due : null, Math.min(fromBalance || 0, pay.credit), totals.discount > 0 ? coupon : null),
     device_id: env.deviceId ?? null,
     ...(env.branchId ? { branch_id: env.branchId } : {}),
     created_at: replaces ? replaces.created_at : stamp,
@@ -489,7 +489,7 @@ export function cartFromInvoice(invoice, lines) {
       ...(lineNote(invoice, l) ? { note: lineNote(invoice, l) } : {}),
       ...(lineSerials(invoice, l).length ? { serial: lineSerials(invoice, l)[0] } : {}),
     })),
-    discount: invoice.discount > 0 ? { type: 'amount', value: invoice.discount } : null,
+    discount: invoice.discount > 0 ? { type: 'amount', value: invoice.discount, ...(invoice.notes?.coupon ? { coupon: invoice.notes.coupon } : {}) } : null,
     memo: invoiceMemo(invoice),
     due: isDay(invoice?.notes?.due) ? invoice.notes.due : null,
   };

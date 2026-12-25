@@ -20,6 +20,8 @@ import { dateInput } from '../accounting/common.js';
 import { debtTabs } from '../customers/tabs.js';
 import { partyCard, offsetSheet, undoOffsetSheet } from '../customers/party.js';
 import { showReceipt } from '../sale/receipt.js';
+import { termsSheet } from './goodsback.js';
+import { termsText } from '../../domain/goodsback.js';
 import { dueStatus, supplierDues } from '../../domain/dues.js';
 import { localDay } from '../../domain/offers.js';
 import { shootInvoice } from './read-invoice.js';
@@ -231,6 +233,14 @@ export async function renderSupplier(el, params) {
         miniBtn('receipt', 'كشف واتساب', sendStatement, !s.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
         app.can('purchases') ? miniBtn('clipboard', 'اطلب منه', () => orderFrom({ id: s.id, name: s.name, phone: s.phone })) : null),
+      app.can('purchases') ? h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'إرجاع البضاعة'), h('div', { class: 'list' },
+        h('button', { class: 'row row-tap', type: 'button', onclick: () => termsSheet({ id: s.id, name: s.name, phone: s.phone }, paint) },
+          h('span', { class: 'row-ic' }, icon('undo', 20)),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, termsText(app.goodsBack.terms(s.id))), h('span', { class: 'row-sub' }, app.goodsBack.terms(s.id)?.note || 'نذكّرك قبل أن يفوت موعد إرجاع بضاعته')),
+          h('span', { class: 'link-btn' }, app.goodsBack.terms(s.id) ? 'غيّر' : 'اكتبه')),
+        h('button', { class: 'row row-tap', type: 'button', onclick: () => navigate(`/inventory/goodsback?supplier=${s.id}`) },
+          h('span', { class: 'row-ic' }, icon('box', 20)),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'ما بقي من بضاعته'), h('span', { class: 'row-sub' }, 'وما يُرجَع منها وحتى متى'))))) : null,
       openSupplies(supplies));
     if (isWide() && s.entries.length) {
       const amt = (v) => num(formatMoney(v, cur(), { symbol: false }));

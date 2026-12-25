@@ -277,6 +277,21 @@ public class ThermalPrinterPlugin extends Plugin {
         }).start();
     }
 
+    /** عناوين هذا الجهاز على شبكاته المحلية (واي فاي أو نقطة اتصال): {ips: [...]} — لوصل جهازين بلا إنترنت. */
+    @PluginMethod
+    public void netIps(PluginCall call) {
+        List<String> own = new ArrayList<>();
+        try {
+            for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!n.isUp() || n.isLoopback()) continue;
+                for (InetAddress a : Collections.list(n.getInetAddresses())) if (a instanceof Inet4Address && a.isSiteLocalAddress()) own.add(a.getHostAddress());
+            }
+        } catch (Exception ignored) { }
+        JSObject r = new JSObject();
+        r.put("ips", new JSArray(own));
+        call.resolve(r);
+    }
+
     /** الأجهزة التي تفتح المنفذ 9100 (طابعات) على شبكة هذا الجهاز: {hosts: [...]} */
     @PluginMethod
     public void netScan(PluginCall call) {

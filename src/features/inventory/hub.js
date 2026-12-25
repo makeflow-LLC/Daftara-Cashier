@@ -82,6 +82,7 @@ export function renderInventory(el, params) {
     app.feature('stockCount') ? act('box', 'جرد', () => navigate('/inventory/count')) : null,
     act('trash', 'تالف', damage),
     act('undo', 'مرتجع للتاجر', () => navigate('/inventory/purchase-return')),
+    act('calendar', 'ماذا أرجّع؟', () => navigate('/inventory/goodsback')),
     act('warehouse', 'المخازن والنقل', () => navigate('/inventory/warehouses')));
 
   function paint() {

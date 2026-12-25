@@ -1,4 +1,5 @@
 // الزبائن على الجهاز. الرصيد لا يُحفظ أبدًا: مجموع قيود الزبون (دين +، دفعة −، مرتجع −).
+import { isGift } from '../../domain/gifts.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { keepHistory, oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
@@ -104,11 +105,12 @@ export function createCustomerRepo({ db, store, getContext = () => ({}), transfe
 
   const repo = {
     /** كل الزبائن مع أرصدتهم؛ الأكثر دينًا أولًا. */
-    async list() {
+    /** بطاقات الهدايا (domain/gifts.js) ليست زبائن: لا تظهر إلا بـ gifts (لأسماء الفواتير). */
+    async list({ gifts = false } = {}) {
       const [cs, entries] = await Promise.all([db.customers.toArray(), db.customer_entries.toArray()]);
       const bal = new Map();
       for (const e of entries) bal.set(e.customer_id, (bal.get(e.customer_id) || 0) + e.amount);
-      return cs.filter((c) => !c.deleted).map((c) => ({ ...c, balance: bal.get(c.id) || 0 }))
+      return cs.filter((c) => !c.deleted && (gifts || !isGift(c))).map((c) => ({ ...c, balance: bal.get(c.id) || 0 }))
         .sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name, 'ar'));
     },
     search(list, query) {

@@ -20,7 +20,7 @@ export function createStore({ db, clock, getContext, emit = () => {}, guard = ()
     const key = `${table}:${id}`;
     const old = await db.outbox.where('key').equals(key).first();
     if (old) await db.outbox.delete(old.seq);
-    await db.outbox.add({ key, table, id, rev: (old?.rev || 0) + 1, tries: 0, ...(MERGED.has(table) ? { base: (old ? old.base : before) || null, full: !!old?.full } : {}) });
+    await db.outbox.add({ key, table, id, rev: (old?.rev || 0) + 1, tries: 0, ...(MERGED.has(table) ? { base: (old ? old.base : before) || null, full: !!old?.full, ...(old?.peer ? { peer: old.peer } : {}) } : {}) }); // peer: sync/nearby.js
   }
 
   function writer(changed, edits) {

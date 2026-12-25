@@ -31,21 +31,23 @@ const cfg = {
   build,
 };
 writeFileSync(`${out}/config.js`, `window.CASHIER_CONFIG = ${JSON.stringify(cfg)};\n`);
+if (cfg.flavor === 'web' || cfg.flavor === 'desktop') copyZxing(out); // الحاسوب: كاميرته تقرأ رمز وصل الأجهزة فقط
 if (cfg.flavor === 'web') buildWeb(out, cfg);
 console.log(`www ready in ${out} — sync ${cfg.supabaseUrl ? 'ON' : 'OFF (no SUPABASE_URL)'}, version ${cfg.version}`);
 
 // نسخة الويب (آيفون وأي متصفح): قارئ باركود ZXing للكاميرا، ملف التثبيت (manifest)، أيقونات آيفون،
 // وعامل الخدمة sw.js الذي يخزّن كل الملفات فيعمل التطبيق بلا إنترنت بعد أول فتح.
+function copyZxing(dir) {
+  const z = 'node_modules/zxing-wasm/dist';
+  mkdirSync(`${dir}/vendor/zxing`, { recursive: true });
+  cpSync(`${z}/iife/reader/index.js`, `${dir}/vendor/zxing/zxing_reader.js`);
+  cpSync(`${z}/reader/zxing_reader.wasm`, `${dir}/vendor/zxing/zxing_reader.wasm`);
+}
 function buildWeb(dir, c) {
   // كتالوج المحل للزبائن (رابط واتساب): نفس الإعداد config.js ونفس وحدات src/domain
   cpSync('shop.html', `${dir}/shop.html`);
   // فاتورة وصلت برابط: يؤكد الزبون ما وصله منها بلا تطبيق
   cpSync('receive.html', `${dir}/receive.html`);
-  const z = 'node_modules/zxing-wasm/dist';
-  mkdirSync(`${dir}/vendor/zxing`, { recursive: true });
-  cpSync(`${z}/iife/reader/index.js`, `${dir}/vendor/zxing/zxing_reader.js`);
-  cpSync(`${z}/reader/zxing_reader.wasm`, `${dir}/vendor/zxing/zxing_reader.wasm`);
-
   writeFileSync(`${dir}/manifest.webmanifest`, JSON.stringify({
     name: 'دفترة كاشير', short_name: 'دفترة كاشير', lang: 'ar', dir: 'rtl',
     description: 'نقطة بيع ومخزون وفواتير للمحلات الصغيرة — تعمل بلا إنترنت.',
