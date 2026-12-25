@@ -28,6 +28,7 @@ export const ACTIONS = [
   { id: 'customers', label: 'الزبائن', long: 'الزبائن وديونهم', icon: 'users', tone: 'pink', path: '/customers', keys: 'ديون لك عندهم' },
   { id: 'suppliers', label: 'التجار', long: 'ديون التجار', icon: 'truck', tone: 'teal', path: '/suppliers', perm: ['purchases'], pin: true, keys: 'مورد موردين عليك لهم' },
   { id: 'products', label: 'الأصناف', icon: 'box', tone: 'blue', path: '/products', keys: 'منتجات اسعار' },
+  { id: 'supply', label: 'طلبيات التجار', icon: 'clipboard', tone: 'violet', path: '/inventory/orders', perm: ['purchases'], pin: true, keys: 'طلبيه تاجر مورد امر شراء طلب بضاعه وصول ناقص' },
   { id: 'orders', label: 'الطلبيات', icon: 'clipboard', tone: 'teal', path: '/orders', feature: 'orders', pin: true, keys: 'حجز تسليم عربون' },
   { id: 'quotes', label: 'عروض الأسعار', icon: 'receipt', tone: 'blue', path: '/quotes', perm: ['sell'], feature: 'quotes', pin: true, keys: 'عرض سعر تسعيره' },
   { id: 'installments', label: 'التقسيط', icon: 'calendar', tone: 'pink', path: '/installments', perm: ['see_debts'], feature: 'installments', pin: true, keys: 'اقساط قسط' },

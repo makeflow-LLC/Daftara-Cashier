@@ -29,6 +29,7 @@ import { renderSuppliers, renderSupplier } from './inventory/suppliers.js';
 import { renderPurchaseReturn } from './inventory/purchase-return.js';
 import { renderCount } from './inventory/count.js';
 import { renderAssistant } from './inventory/assistant.js';
+import { renderSupplies, renderSupply } from './inventory/supply.js';
 import { renderWarehouses, renderWarehouse, renderTransfer } from './inventory/warehouses.js';
 import { renderExpenses } from './expenses/expenses.js';
 import { renderPayroll } from './expenses/payroll.js';
@@ -184,6 +185,8 @@ export const MODULES = [
       { path: '/inventory/purchase', perm: 'purchases', write: true, chrome: false, render: renderPurchase },
       { path: '/inventory/purchase-return', perm: 'purchases', write: true, chrome: false, render: renderPurchaseReturn },
       { path: '/inventory/assistant', perm: 'purchases', chrome: false, render: renderAssistant },
+      { path: '/inventory/orders', perm: 'purchases', chrome: false, render: renderSupplies },
+      { path: '/inventory/orders/view', perm: 'purchases', chrome: false, render: renderSupply },
       { path: '/inventory/count', perm: 'purchases', write: true, chrome: false, render: renderCount },
       { path: '/inventory/warehouses', perm: 'purchases', tab: 'settings', chrome: false, render: renderWarehouses },
       { path: '/inventory/warehouse', perm: 'purchases', tab: 'settings', chrome: false, render: renderWarehouse },

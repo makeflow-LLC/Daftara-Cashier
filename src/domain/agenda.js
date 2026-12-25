@@ -10,6 +10,7 @@ import { payrollDue } from './expenses.js';
 import { daysLeftText } from './inventory.js';
 import { liquidityItem } from './liquidity.js';
 import { creditsDue, invoicesText } from './terms.js';
+import { suppliesDue, supplyDueText, progressText } from './supply.js';
 import { formatQty } from './units.js';
 
 /**
@@ -22,6 +23,7 @@ import { formatQty } from './units.js';
  *   suppliers  [{ id, name, balance }], supplierDues: settings.supplierDues
  *   soon       [{ p, daysLeft, qty }]        مساعد المخزون (يخلص قريبًا)
  *   alerts     { out, low, expiring }        تنبيهات المخزون
+ *   supplies   [{ ...order, progress }]      طلبيات المحل من التجار (domain/supply.js)
  *   liquidity  { cfg, have }                 ميزان الكاش والتطبيق (domain/liquidity.js)
  * within: الأقساط التي يحلّ موعدها خلال كم يوم (0 = اليوم وما تأخر).
  * stock: هل نضيف المخزون؟ (حاله الآن فقط، فلا معنى له ليوم بعيد). perGroup: أقصى عدد من كل نوع.
@@ -48,6 +50,10 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
   for (const x of cap(ordersDue(src.orders || [], day))) {
     const o = x.order;
     out.push({ kind: 'order', key: `order:${o.id}`, icon: 'clipboard', title: `طلبية ${o.customer_name || o.number}${o.title ? ` — ${o.title}` : ''}`, sub: `${orderDueText(o, day)}${o.status === 'ready' ? ' · جاهزة' : ''}`, tone: x.due.state === 'late' ? 'danger' : 'warn', days: x.due.days, route: `/orders?id=${o.id}` });
+  }
+  for (const x of cap(suppliesDue(src.supplies || [], day))) {
+    const o = x.order;
+    out.push({ kind: 'supply', key: `supply:${o.id}`, icon: 'truck', title: `بضاعة من ${o.supplier_name || o.number}`, sub: `${supplyDueText(o, day)}${o.progress.state === 'part' ? ` — ${progressText(o.progress)}` : ''}`, tone: x.days < 0 ? 'danger' : 'warn', days: x.days, route: `/inventory/orders/view?id=${o.id}` });
   }
   for (const x of cap(chequesDue(src.cheques || [], day))) {
     const c = x.cheque;
@@ -78,7 +84,7 @@ export function dueOnDay(items) {
   return items.filter((x) => x.days !== null && x.days !== undefined && x.days <= 0);
 }
 
-const MONEY_KINDS = new Set(['liquidity', 'installment', 'credit', 'order', 'cheque', 'salary', 'supplier']);
+const MONEY_KINDS = new Set(['liquidity', 'installment', 'credit', 'order', 'cheque', 'salary', 'supplier', 'supply']);
 
 /** عنوان ونص تنبيه الصباح من قائمة اليوم، أو null إن لم يكن فيها ما يستحق. */
 export function morningMessage(items) {

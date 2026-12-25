@@ -27,6 +27,7 @@ import { createProductRepo } from '../features/products/repo.js';
 import { createSaleRepo } from '../features/sale/repo.js';
 import { createCustomerRepo } from '../features/customers/repo.js';
 import { createCustomerPrices } from '../features/customers/prices-repo.js';
+import { createSupplyRepo } from '../features/inventory/supply-repo.js';
 import { createInventoryRepo } from '../features/inventory/repo.js';
 import { createCashRepo } from '../features/cash/repo.js';
 import { createTransferRepo } from '../features/transfers/repo.js';
@@ -165,6 +166,7 @@ export const app = {
     app.customers = createCustomerRepo({ ...deps, transfers: app.transfers });
     app.custPrices = createCustomerPrices(deps);
     app.inventory = createInventoryRepo({ ...deps, clock, serials: app.serials });
+    app.supply = createSupplyRepo({ ...deps, clock });
     app.cash = createCashRepo({ ...deps, clock, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.expenses = createExpenseRepo({ ...deps, clock });
     app.wallet = createWalletRepo({ ...deps, customers: app.customers, transfers: app.transfers });

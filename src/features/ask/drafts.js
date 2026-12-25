@@ -73,7 +73,7 @@ async function openPurchase(d) {
     const i = lines.findIndex((x) => x.key === line.key);
     if (i >= 0) lines[i] = { ...lines[i], qty: lines[i].qty + line.qty, unit_cost: l.cost ?? lines[i].unit_cost }; else lines.push(line);
   }
-  await app.inventory.saveDraft({ lines, supplier: d.supplier || cur?.supplier || null });
+  await app.inventory.saveDraft({ lines, supplier: d.supplier || cur?.supplier || null, supply: cur?.supply || null });
   navigate('/inventory/purchase');
 }
 

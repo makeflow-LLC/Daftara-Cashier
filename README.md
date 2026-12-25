@@ -481,6 +481,20 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - The page, its reminder and the reports row are owner-only; nothing reaches receipts or the customer display, and no price changes.
   The vouchers and the commission expense of a conversion are ordinary records, visible to whoever has the cash permission.
 
+## Orders to suppliers and faster reports (1.60.0)
+
+- **Supplier order**: table `cashier_supplier_orders` (migration `0029`), numbered `A-B0001`, with its items as JSON. It is not a
+  purchase: no stock and no debt until goods arrive. A purchase invoice points at it with `notes.supply`, and what arrived is
+  always recomputed from the live purchase invoices (`supplyProgress` in `domain/supply.js`), so voiding or editing a purchase
+  corrects the order by itself. Its own status is only `open`, `closed` (the rest will not come) or `cancelled`.
+- `/inventory/purchase?order=<id>` starts with what is still missing (`&scan=1` starts empty). `compareArrival` lists what is
+  missing, short, over or never ordered before the purchase is saved.
+- **Reads on big shops**: `rowsBy(db, table, index, keys)` in `core/db.js` replaces Dexie's `anyOf`, which walks a cursor row by
+  row. Use it whenever rows are wanted for many ids. The daily report and shop health read one period and cut it up with
+  `sliceData`; the books read only opening, count and damage movements (index `movements.type`, local database version 12).
+  Measured with 60,000 invoices on a CPU slowed four times: daily report 10.2 s to 2.4 s, reports 2.9 s to 0.5 s,
+  shop health 6.9 s to 3.3 s, accounting 7.2 s to 4.9 s.
+
 ## Due dates, customer prices and removed cart items (1.59.0)
 
 - **Due date** of a credit invoice lives in `cashier_invoices.notes.due` (`YYYY-MM-DD`), so no server change.

@@ -13,6 +13,7 @@ import { currentLines } from '../../core/links.js';
 import { isModel, modelCost } from '../../domain/variants.js';
 import { EXPIRY_REF, cleanDay, pickLots, lotsByPlace, sortLots, expiryRows, expiringSoon, expirySummary } from '../../domain/lots.js';
 import { localDay } from '../../domain/offers.js';
+import { rowsBy } from '../../core/db.js';
 import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 export function createInventoryRepo({ db, store, getContext, clock, serials = null }) {
@@ -453,7 +454,7 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
         : await db.movements.where('expiry_date').above('').toArray();
       if (productId) return lotsByPlace(dated.some((m) => m.expiry_date) ? dated : []);
       const ids = [...new Set(dated.map((m) => m.product_id))];
-      return ids.length ? lotsByPlace(await db.movements.where('product_id').anyOf(ids).toArray()) : new Map();
+      return ids.length ? lotsByPlace(await rowsBy(db, 'movements', 'product_id', ids)) : new Map();
     },
     /** كل ما له تاريخ وفيه كمية، الأقرب أولًا: [{ p, branch_id, date, qty, days, undated }]. days: ما ينتهي خلالها فقط. */
     async expiries({ products = null, days = null } = {}) {

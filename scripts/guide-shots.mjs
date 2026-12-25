@@ -246,6 +246,20 @@ const duesOn = async () => {
   for (const [k, inv] of credit.entries()) if (days[k] !== undefined) await app.db.invoices.update(inv.id, { created_at: new Date(Date.now() - 20 * 86400000).toISOString() }).then(() => app.customers.setDue(inv.id, addDays(localDay(), days[k])));
   return list.length;
 };
+// طلبية لتاجر وصل بعضها. ids.supply: رقمها
+const supplyOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { supplyItem } = await import('/src/domain/supply.js');
+  const { purchaseLine } = await import('/src/domain/inventory.js');
+  const { addDays } = await import('/src/domain/dues.js');
+  const { localDay } = await import('/src/domain/offers.js');
+  const all = await app.products.list(), s = (await app.inventory.suppliers())[0], by = (n) => all.find((x) => x.name.startsWith(n));
+  const items = [['حليب', 24], ['شاي', 12], ['سائل جلي', 10], ['تونة', 48]].map(([n, q]) => supplyItem(by(n), { qty: q * 1000 }));
+  const o = await app.supply.save({ supplier: s, items, due_date: addDays(localDay(), 1) }, { sent: true });
+  await app.inventory.savePurchase({ lines: [purchaseLine(by('حليب'), { qty: 24000 }), purchaseLine(by('شاي'), { qty: 5000 })], supplierId: s.id, paid: 'credit', supplyId: o.id });
+  await app.inventory.saveDraft({ lines: [purchaseLine(by('سائل جلي'), { qty: 8000 }), purchaseLine(by('تونة'), { qty: 48000 })], supplier: { id: s.id, name: s.name }, supply: { id: o.id, number: o.number } });
+  return { ids: { supply: o.id } };
+};
 // سعر خاص لكل زبون: ثلاثة أصناف لزبون واحد
 const custPricesOn = async () => {
   const { app } = await import('/src/core/app.js');
@@ -271,6 +285,7 @@ const SHOTS = [
   { name: 'dues', path: '/customers/dues', before: duesOn }, { name: 'custprices', path: '/customers/prices?id={customer}', before: custPricesOn },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
+  { name: 'supply', path: '/inventory/orders/view?id={supply}', before: supplyOn }, { name: 'supply-arrive', path: '/inventory/purchase', steps: [{ click: '.paybtn' }] },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },
   { name: 'transfer', path: '/inventory/transfer?from={warehouse}' },
   { name: 'liquidity', path: '/liquidity', before: liquidityOn, wait: 1200 },

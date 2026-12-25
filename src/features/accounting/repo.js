@@ -3,7 +3,7 @@
 // وتُحفظ نتيجتها في الذاكرة حتى يتغيّر شيء.
 import {
   makeChart, shopBoxes, customAccounts, buildJournal, boxProblem, accountProblem, voucherProblem, position, moneyAccounts,
-  balances, liveVoucher, DRAWER, VOUCHER_TITLES, contraChoices,
+  balances, liveVoucher, DRAWER, VOUCHER_TITLES, contraChoices, needsFullHistory,
 } from '../../domain/accounting.js';
 import { chequeProblem, chequeEntries, chequeUndoEntry, chequesDue, chequeActions } from '../../domain/cheques.js';
 import { cancelledIds, isVoidEntry } from '../../domain/ledger.js';
@@ -17,6 +17,7 @@ import { costCenters, centerProblem, centerReport } from '../../domain/centers.j
 import { shopClosings, closingProblem, closingFigures, closingDrift, dayEnd } from '../../domain/closing.js';
 import { localDay } from '../../domain/offers.js';
 import { uuid } from '../../core/ids.js';
+import { rowsBy } from '../../core/db.js';
 import { openSessionId as sessionIdFor } from '../cash/session.js';
 
 /**
@@ -36,6 +37,14 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
   }
   async function openSessionId() {
     return sessionIdFor(db, getContext());
+  }
+  /** ما تحتاجه الدفاتر من حركات المخزون: الجرد والتالف وبضاعة أول المدة (البيع والشراء قيودهما من الفواتير). */
+  async function stockMoves() {
+    const own = await rowsBy(db, 'movements', 'type', ['opening', 'adjustment', 'damage']);
+    const old = needsFullHistory(own);
+    if (!old.length) return own;
+    const full = new Set(old);
+    return [...own.filter((m) => !full.has(m.product_id)), ...(await rowsBy(db, 'movements', 'product_id', old))];
   }
   async function stockNow() {
     if (!inventory) return null;
@@ -69,7 +78,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
     async books() {
       if (cache) return cache;
       const [invoices, payments, customerEntries, supplierEntries, movements, expenses, sessions, vouchers, cheques, chart, stock, cs, ss, old] = await Promise.all([
-        db.invoices.toArray(), db.payments.toArray(), db.customer_entries.toArray(), db.supplier_entries.toArray(), db.movements.toArray(),
+        db.invoices.toArray(), db.payments.toArray(), db.customer_entries.toArray(), db.supplier_entries.toArray(), stockMoves(),
         db.expenses.toArray(), db.cash_sessions.toArray(), db.vouchers.toArray(), db.cheques.toArray(), repo.chart(), stockNow(),
         db.customers.toArray(), db.suppliers.toArray(), db.audit_log.where('action').equals('invoice_backdated').toArray(),
       ]);
@@ -309,7 +318,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       const [chart, payments] = await Promise.all([repo.chart(), only === 'rest' ? [] : range('payments', 'created_at')]);
       // رسوم فاتورة قبل المدة أُلغيت فيها: تعود ناقصة رسومها، فنحتاج دفعتها الأولى
       const back = [...new Set(payments.filter((p) => p.direction === 'out' && p.invoice_id && p.method_kind === 'transfer').map((p) => p.invoice_id))];
-      const older = back.length ? (await db.payments.where('invoice_id').anyOf(back).toArray()).filter((p) => p.created_at < from) : [];
+      const older = (await rowsBy(db, 'payments', 'invoice_id', back)).filter((p) => p.created_at < from);
       const [expenses, vouchers, cheques] = only === 'payments' ? [] : await Promise.all([range('expenses', 'spent_at'), db.vouchers.toArray(), db.cheques.toArray()]);
       return moneyFlows({ payments: [...older.sort((x, y) => (x.created_at < y.created_at ? -1 : 1)), ...payments], expenses, vouchers, cheques }, chart)
         .filter((f) => f.at >= from && (!to || f.at < to));

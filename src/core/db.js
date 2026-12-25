@@ -60,5 +60,24 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(10).stores({ movements: 'id, product_id, created_at, [ref_type+ref_id], expiry_date', products: 'id, barcode, scale_code, category_id, name, updated_at, parent_id' });
   // 11: سعر خاص لكل زبون
   db.version(11).stores({ customer_prices: 'id, customer_id, product_id' });
+  // 12: طلبيات المحل من التجار، والحركات بنوعها (الدفاتر تقرأ الجرد والتالف وبضاعة أول المدة، لا حركات البيع كلها)
+  db.version(12).stores({ supplier_orders: 'id, supplier_id, status', movements: 'id, product_id, created_at, [ref_type+ref_id], expiry_date, type' });
   return db;
+}
+
+/** فوق هذا العدد من المفاتيح (نسبة من الجدول) قراءة الجدول كله أسرع من مفتاح مفتاح. */
+const WHOLE_TABLE = 1 / 15;
+
+/**
+ * سجلات جدول قيمة حقلها المفهرس واحدة من keys. كـ where(index).anyOf(keys) لكن أسرع بعشرات المرات:
+ * anyOf يمشي بمؤشر سجلًا سجلًا، وهذا يقرأ كل مفتاح دفعة واحدة، أو الجدول كله إن كانت المفاتيح كثيرة.
+ */
+export async function rowsBy(db, table, index, keys) {
+  const list = [...new Set(keys)].filter((k) => k !== null && k !== undefined);
+  if (!list.length) return [];
+  if (list.length > 300 && list.length > await db[table].count() * WHOLE_TABLE) {
+    const want = new Set(list);
+    return db[table].filter((r) => want.has(r[index])).toArray();
+  }
+  return (await db.transaction('r', db[table], () => Promise.all(list.map((k) => db[table].where(index).equals(k).toArray())))).flat();
 }

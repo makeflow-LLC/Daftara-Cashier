@@ -93,8 +93,19 @@ update cashier_customer_prices set price = 9900, updated_at = '2026-01-01T00:00:
 select pg_temp.check((select price from cashier_customer_prices) = 2300, 'customer price: the latest edit wins');
 select pg_temp.check((select (heads->>'cashier_customer_prices')::bigint from cashier_shop_heads) > 0, 'shop heads track customer prices');
 select pg_temp.expect_error($q$delete from cashier_customer_prices$q$, 'hard delete of a customer price');
+-- طلبية تاجر (0029): آخر تعديل يغلب، لا حذف نهائي، ولا يراها محل آخر
+insert into cashier_supplier_orders (id, shop_id, number, seq, supplier_id, items, updated_at)
+values ('a5a5a5a5-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'A-B0001', 1, gen_random_uuid(), '[{"product_id": null, "name": "أرز", "factor": 1000, "qty": 5000}]', '2026-02-01T00:00:00Z');
+update cashier_supplier_orders set status = 'closed', updated_at = '2026-02-02T00:00:00Z';
+update cashier_supplier_orders set status = 'open', updated_at = '2026-01-01T00:00:00Z';
+select pg_temp.check((select status from cashier_supplier_orders) = 'closed', 'supplier order: the latest edit wins');
+select pg_temp.check((select (heads->>'cashier_supplier_orders')::bigint from cashier_shop_heads) > 0, 'shop heads track supplier orders');
+select pg_temp.expect_error($q$delete from cashier_supplier_orders$q$, 'hard delete of a supplier order');
+select pg_temp.expect_error($q$update cashier_supplier_orders set status = 'lost', updated_at = '2026-03-01T00:00:00Z'$q$, 'an unknown supplier order status');
 select set_config('request.jwt.claim.sub', :B, false);
 select pg_temp.check((select count(*) from cashier_customer_prices) = 0, 'customer prices of another shop are hidden');
+select pg_temp.check((select count(*) from cashier_supplier_orders) = 0, 'supplier orders of another shop are hidden');
+select pg_temp.expect_error($q$insert into cashier_supplier_orders (id, shop_id, number, seq, supplier_id) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'A-B0002', 2, gen_random_uuid())$q$, 'a supplier order in another shop');
 select pg_temp.expect_error($q$insert into cashier_customer_prices (id, shop_id, customer_id, product_id, price) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', gen_random_uuid(), gen_random_uuid(), 1)$q$, 'customer price into another shop');
 select set_config('request.jwt.claim.sub', :A, false);
 

@@ -15,6 +15,7 @@ import { chequeTotals, chequeLabel } from '../../domain/cheques.js';
 import { findByName } from '../../domain/ask.js';
 import { debtActivity, statementRow, bulkPrice, searchHelp, SCREENS, toMilli } from '../../domain/assistant.js';
 import { app } from '../../core/app.js';
+import { rowsBy } from '../../core/db.js';
 import { loadHealth } from '../reports/health.js';
 
 const INVOICE_TYPE = { sale: 'بيع', sale_return: 'مرتجع بيع', purchase: 'شراء', purchase_return: 'مرتجع شراء' };
@@ -135,7 +136,7 @@ export function extraTools(env) {
         .filter((i) => !i.deleted && (type ? i.type === type : (i.type === 'sale' || i.type === 'sale_return' || can('purchases'))) && (!cust || i.customer_id === cust.id))
         .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
       const shown = all.slice(0, Math.min(30, Math.max(1, Number(args.limit) || 15)));
-      const pays = await app.db.payments.where('invoice_id').anyOf(shown.map((i) => i.id)).toArray();
+      const pays = await rowsBy(app.db, 'payments', 'invoice_id', shown.map((i) => i.id));
       const { customers, suppliers } = await data();
       const cn = new Map(customers.map((c) => [c.id, c.name])), sn = new Map(suppliers.map((s) => [s.id, s.name]));
       const paid = (id) => { const k = new Set(pays.filter((p) => p.invoice_id === id && p.direction === 'in').map((p) => (p.method_kind === 'credit' ? 'آجل' : p.method_kind === 'cash' ? 'نقدًا' : 'تحويل'))); return [...k].join(' + ') || null; };

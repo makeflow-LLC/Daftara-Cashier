@@ -7,10 +7,11 @@ export function createAgenda(app) {
     async sources({ stock = true, liquidity = true } = {}) {
       if (!app.shop) return {};
       const purchases = app.can('purchases');
-      const [credits, plans, orders, cheques, payroll, suppliers, assistant, alerts, balance] = await Promise.all([
+      const [credits, plans, orders, supplies, cheques, payroll, suppliers, assistant, alerts, balance] = await Promise.all([
         app.can('see_debts') ? app.customers.duesList() : [],
         app.feature('installments') && app.can('see_debts') ? app.installments.list() : [],
         app.feature('orders') ? app.orders.list() : [],
+        purchases ? app.supply.list() : [],
         app.feature('accounting') && app.can('cash') ? app.accounting.cheques() : [],
         app.payroll.allowed() && app.payroll.employees().length ? app.expenses.all().then((expenses) => ({ employees: app.payroll.employees(), expenses })) : null,
         purchases ? app.inventory.suppliers() : [],
@@ -20,7 +21,7 @@ export function createAgenda(app) {
       ]);
       return {
         plans: plans.filter((r) => r.progress.status === 'active').map((r) => ({ plan: r.plan, customer: r.customer, paid: r.progress.paid })),
-        credits, orders, cheques, payroll, suppliers, supplierDues: app.shop?.settings?.supplierDues,
+        credits, orders, supplies: supplies.filter((o) => o.progress.open), cheques, payroll, suppliers, supplierDues: app.shop?.settings?.supplierDues,
         soon: assistant ? assistant.soon : [], alerts, liquidity: balance,
       };
     },

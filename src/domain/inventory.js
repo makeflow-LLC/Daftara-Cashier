@@ -1,6 +1,6 @@
 // منطق المخزون النقي: فاتورة الشراء، التنبيهات (نفد، منخفض، ينتهي قريبًا، راكد)، الجرد، ورسالة طلب البضاعة.
 import { sum, divRound, assertInt, cappedReturn, allocate } from './money.js';
-import { lineAmount, packToBase, formatQty, unit as unitOf, QTY_SCALE } from './units.js';
+import { lineAmount, packToBase, QTY_SCALE } from './units.js';
 import { signedQty, stockLevel, stockValue, stockCost, fineCost, costFields, knownCostFields, costValue, packCost, lineBaseCost, COST_SCALE, PURCHASE_VOID } from './stock.js';
 import { formatInvoiceNumber } from './numbering.js';
 import { returnableLines, lineRefund, buildNotes } from './cart.js';
@@ -48,7 +48,7 @@ export function purchaseTax(lines, tax = null) {
  * يحوّل الشراء إلى سجلات: فاتورة شراء، سطورها، حركات دخول بتكلفة الوحدة الأساسية (تدخل في متوسط التكلفة)،
  * قيد على حساب المورّد، ودفعة خارجة إن دُفع نقدًا. paid: 'cash' | 'credit'.
  */
-export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash', note = null, attachmentPath = null, branchId = null, tax = null }, env) {
+export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash', note = null, attachmentPath = null, branchId = null, tax = null, supplyId = null }, env) {
   if (!entered.length) throw new Error('أضف صنفًا واحدًا على الأقل');
   if (paid === 'credit' && !supplierId) throw new Error('اختر التاجر للشراء على الحساب');
   for (const l of entered) {
@@ -68,7 +68,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'purchase', env.seq), seq: env.seq, type: 'purchase', status: 'final',
     supplier_id: supplierId, branch_id: branchId || null, currency: env.currency || 'ILS', subtotal, discount: 0, total, tax: px.tax, cost_total: subtotal, fee_total: 0,
     paid: paid === 'cash' ? total : 0, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
-    notes: buildNotes(null, entered),
+    notes: supplyId ? { ...buildNotes(null, entered), supply: supplyId } : buildNotes(null, entered), // supply: طلبية التاجر التي وصلت بها
   };
   // مجموع السطور = صافي الفاتورة تمامًا: في الأسعار الشاملة يُوزَّع الصافي على السطور (تقريب تكلفة الوحدة ثم ضربها
   // بالكمية يبتعد عنه)، فالمرتجع الجزئي يردّ حصته الصحيحة لا أكثر
@@ -336,14 +336,6 @@ export function suggestedOrderQty(p) {
   const t = Math.max(thresholdOf(p), QTY_SCALE);
   const want = t * 2 - Math.max(0, p.qty);
   return Math.max(QTY_SCALE, Math.ceil(want / QTY_SCALE) * QTY_SCALE);
-}
-
-/** رسالة واتساب جاهزة للمورّد. items: [{ name, unit, qty }] */
-export function reorderText({ shopName, supplierName = '', items }) {
-  const lines = [`مرحبًا${supplierName ? ` ${supplierName}` : ''}،`, `طلبية ${shopName}:`];
-  items.forEach((it, i) => lines.push(`${i + 1}. ${it.name} — ${formatQty(it.qty)} ${unitOf(it.unit).short}`));
-  lines.push('شكرًا لك.');
-  return lines.join('\n');
 }
 
 // ---------- الجرد ----------

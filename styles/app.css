@@ -389,6 +389,8 @@ html.scanning-inline body .view{padding-bottom:0}
 .stepper button{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--brand-700)}
 .stepper button:active{background:var(--color-card)}
 .stepper-val{min-width:36px;text-align:center;font-weight:700}
+.stepper-in{width:52px;height:40px;padding:0;border:0;background:transparent;font:inherit;font-weight:700;color:inherit;border-radius:var(--radius-md)}
+.stepper-in:focus{background:var(--color-card);outline:2px solid var(--brand)}
 .paybar{
   position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;gap:var(--space-2);
   padding:var(--space-2) var(--space-3) calc(var(--space-2) + var(--sab));
@@ -2471,3 +2473,28 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .lq-real{background:var(--brand-100)}
 .lq-real .row-title,.lq-real .row-end{font-weight:700}
 .rep-top + .notice-row{margin-top:var(--space-3)}
+
+/* طلبيات التجار: الورقة، وصفحة الطلبية، وشريط المقارنة في فاتورة الشراء */
+.supply-form{display:flex;flex-direction:column;gap:var(--space-3)}
+.supply-form .list{margin:0}
+.supply-item{gap:var(--space-2);padding-right:var(--space-3);padding-left:var(--space-2)}
+.supply-item .stepper button{width:36px}
+.supply-who{width:100%}
+.supply-head{display:flex;flex-direction:column;gap:4px}
+.supply-title{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);font-size:20px;font-weight:700}
+.supply-title .link-btn{font-size:inherit;font-weight:inherit;text-align:start}
+.supply-acts{display:flex;flex-direction:column;gap:var(--space-2);margin-top:var(--space-4)}
+.state-chip.warn{background:var(--warn-100);color:var(--warn-800)}
+.supply-bar{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-3) var(--space-4) 0;padding:4px 12px;border-radius:var(--radius-md);background:var(--blue-100);color:var(--blue-700)}
+.supply-bar.ok{background:var(--brand-100);color:var(--brand-700)}
+.supply-bar.diff{background:var(--warn-100);color:var(--warn-800)}
+.supply-bar-main{flex:1;min-width:0;min-height:48px;display:flex;flex-direction:column;justify-content:center;text-align:start;background:none;border:0;font:inherit;color:inherit;cursor:pointer}
+.supply-bar-main span{font-size:14px}
+.supply-check{margin:var(--space-3) 0}
+.supply-diff{margin:var(--space-2) 0;max-height:34vh;overflow:auto}
+.supply-diff .row{min-height:52px}
+.supply-diff .row-ic{width:34px;height:34px;border-radius:10px}
+.list.supply-diff > .supply-none .row-ic{background:var(--danger-100);color:var(--danger-700)}
+.list.supply-diff > .supply-less .row-ic{background:var(--warn-100);color:var(--warn-800)}
+.list.supply-diff > .supply-more .row-ic,.list.supply-diff > .supply-extra .row-ic{background:var(--blue-100);color:var(--blue-700)}
+.due-chips + .pay-methods{margin-top:var(--space-3)}

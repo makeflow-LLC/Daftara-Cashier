@@ -8,7 +8,7 @@ import { formatQty, unit as unitOf } from '../../domain/units.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { productThumb } from '../products/thumb.js';
-import { openReorder } from './hub.js';
+import { openReorder } from './supply.js';
 
 const perDayText = (milli, u) => {
   const d = milli / 1000;

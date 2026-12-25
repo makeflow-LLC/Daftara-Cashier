@@ -25,6 +25,7 @@ import { localDay } from '../../domain/offers.js';
 import { shootInvoice } from './read-invoice.js';
 import { duePicker, dueSheet, dueStrip, dueBadge, setSupplierDue } from './due.js';
 import { POCKET } from '../../domain/liquidity.js';
+import { orderFrom, openSupplies } from './supply.js';
 
 export { dueSheet, dueBadge, setSupplierDue };
 
@@ -187,6 +188,8 @@ export function renderSuppliers(el) {
 export async function renderSupplier(el, params) {
   let s = await app.inventory.supplier(params.id);
   if (!s) { navigate('/suppliers', { replace: true }); return undefined; }
+  const suppliesOf = () => (app.can('purchases') ? app.supply.openFor(params.id) : []);
+  let supplies = await suppliesOf(); // ما طلبته منه ولم يصل كاملًا
   // قيود الشيكات (payment_id = رقم الشيك) تُفتح على الشيك نفسه ولا تُعدَّل من الكشف
   let chequeIds = await app.accounting.chequeIds();
   // هو زبون عندك أيضًا؟ حساب الزبون المرتبط به، وخطط تقسيطه (للمقاصّة)
@@ -227,7 +230,8 @@ export async function renderSupplier(el, params) {
         miniBtn('camera', 'صوّر فاتورة', () => shootInvoice(s.id)),
         miniBtn('receipt', 'كشف واتساب', sendStatement, !s.entries.length),
         miniBtn('phone', 'اتصال', () => openLink(`tel:+${phone}`), !phone),
-        miniBtn('clipboard', 'طلبية', () => navigate('/inventory?reorder=1'))));
+        app.can('purchases') ? miniBtn('clipboard', 'اطلب منه', () => orderFrom({ id: s.id, name: s.name, phone: s.phone })) : null),
+      openSupplies(supplies));
     if (isWide() && s.entries.length) {
       const amt = (v) => num(formatMoney(v, cur(), { symbol: false }));
       const tapOf = (e) => (e.cancelled ? null : e.payment_id && chequeIds.has(e.payment_id) ? () => openCheque(e.payment_id, load) : e.invoice_id ? (e.type === 'purchase' || e.type === 'return' ? () => showReceipt(e.invoice_id, { doneLabel: 'إغلاق', doneIcon: 'x' }) : null) : editableEntry(e) && app.can('delete') ? () => entrySheet(e) : isOffsetEntry(e) && app.can('delete') ? () => undoOffsetSheet(e, 'supplier', load) : null);
@@ -402,7 +406,7 @@ export async function renderSupplier(el, params) {
     setTimeout(() => { amt.focus(); amt.select(); }, 150);
   }
 
-  async function load() { const n = await app.inventory.supplier(params.id); chequeIds = await app.accounting.chequeIds(); if (n) { cust = await app.inventory.customerOfSupplier(n); plans = await plansOf(); s = n; paint(); } }
+  async function load() { const n = await app.inventory.supplier(params.id); supplies = await suppliesOf(); chequeIds = await app.accounting.chequeIds(); if (n) { cust = await app.inventory.customerOfSupplier(n); plans = await plansOf(); s = n; paint(); } }
   paint();
-  return bus.on('data', (e) => { if (e.source === 'remote' && (e.tables.includes('suppliers') || e.tables.includes('supplier_entries'))) load(); });
+  return bus.on('data', (e) => { if (e.tables.includes('supplier_orders') || (e.source === 'remote' && (e.tables.includes('suppliers') || e.tables.includes('supplier_entries')))) load(); });
 }

@@ -9,6 +9,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { startInlineScanner } from '../../ui/scanner.js';
 import { purchaseLine, purchaseKey, purchaseTotal, purchaseTax } from '../../domain/inventory.js';
+import { compareArrival, compareText } from '../../domain/supply.js';
 import { taxConfig, rateText } from '../../domain/tax.js';
 import { normalizeBarcode } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, QTY_SCALE, packQtyText, unit as unitOf } from '../../domain/units.js';
@@ -34,7 +35,9 @@ import { normalizeSerial } from '../../domain/serials.js';
 export async function renderPurchase(el, params) {
   const base = app.shop?.base_currency || 'ILS';
   const minor = CURRENCIES[base].minor;
-  let draft = { lines: [], supplier: null };
+  let draft = { lines: [], supplier: null, supply: null }; // supply: { id, number } طلبية التاجر التي وصلت
+  let order = null;            // الطلبية بما وصل منها قبل هذه الفاتورة
+  let waiting = [];            // طلبيات التاجر المفتوحة حين لا تكون الفاتورة مرتبطة بطلبية
   let products = [];           // كل الأصناف ومعها الموديلات
   const expiryOn = app.feature('expiry');
   let scanner = null;
@@ -69,11 +72,11 @@ export async function renderPurchase(el, params) {
     supEl, readBox, listEl,
     h('div', { class: 'paybar' }, totalEl, h('div', { class: 'paybar-actions' }, photoBtn, iconButton('truck', 'التاجر', chooseSupplier, 'pb-icon'), saveBtn))));
 
-  function changed() { paint(); app.inventory.saveDraft({ lines: draft.lines, supplier: draft.supplier }); }
+  function changed() { paint(); app.inventory.saveDraft({ lines: draft.lines, supplier: draft.supplier, supply: draft.supply }); }
 
   function paint() {
     fill(supEl, draft.supplier ? h('div', { class: 'cust-chip' }, icon('truck', 16), h('span', null, draft.supplier.name),
-      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة التاجر', onclick: () => { draft.supplier = null; changed(); } }, icon('x', 16))) : null);
+      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة التاجر', onclick: () => { draft.supplier = null; draft.supply = null; order = null; waiting = []; changed(); } }, icon('x', 16))) : null, supplyBar());
     fill(listEl, draft.lines.length ? h('div', { class: 'list cart-list' }, ...draft.lines.map((l, i) => h('button', { class: 'row row-tap cart-line', type: 'button', onclick: () => editLine(i) },
       h('span', { class: 'cl-main' }, h('span', { class: 'row-title' }, l.name),
         h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ' × ', num(formatMoney(l.unit_cost, base))),
@@ -85,6 +88,55 @@ export async function renderPurchase(el, params) {
     saveBtn.disabled = !draft.lines.length;
     readBox.classList.toggle('small', !!draft.lines.length);
     photoBtn.classList.toggle('on', !!photo);
+  }
+
+  // الطلبية: ما بقي منها مقابل ما في الفاتورة الآن
+  const diffs = () => (order ? compareArrival(order.progress, draft.lines) : []);
+  function supplyBar() {
+    if (order) {
+      const d = diffs();
+      return h('div', { class: `supply-bar ${d.length ? 'diff' : 'ok'}` }, icon(d.length ? 'clipboard' : 'check', 20),
+        h('button', { class: 'supply-bar-main', type: 'button', onclick: () => compareSheet() }, h('strong', null, 'طلبية ', num(order.number)),
+          h('span', null, !d.length ? 'مطابقة لما طلبت' : draft.lines.length ? `${d.length === 1 ? 'فرق واحد' : d.length === 2 ? 'فرقان' : `${d.length} ${d.length > 10 ? 'فرقًا' : 'فروق'}`} عما طلبت — اعرضها` : `تنتظر ${order.progress.missing} من ${order.progress.ordered} أصناف`)),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'افصل الفاتورة عن الطلبية', onclick: () => { draft.supply = null; order = null; changed(); findWaiting(); } }, icon('x', 16)));
+    }
+    if (!waiting.length) return null;
+    return h('div', { class: 'supply-bar' }, icon('clipboard', 20), h('button', { class: 'supply-bar-main', type: 'button', onclick: () => linkOrder(waiting[0].id) },
+      h('strong', null, 'له طلبية لم تصل ', num(waiting[0].number)), h('span', null, 'اضغط لتقارن هذه الفاتورة بها')));
+  }
+  const diffRows = (list) => h('div', { class: 'list supply-diff' }, ...list.map((r) => h('div', { class: `row supply-${r.kind}` },
+    h('span', { class: 'row-ic' }, icon(r.kind === 'none' ? 'x' : r.kind === 'less' ? 'minus' : 'plus', 18)),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, r.name), h('span', { class: 'row-sub' }, compareText(r))))));
+  function compareSheet() {
+    const list = diffs();
+    if (scanner) scanner.pause();
+    openSheet(() => h('div', null, list.length ? diffRows(list) : emptyState('check', 'كل شيء مطابق', 'الأصناف والكميات كما طلبتها.')), { title: `الفاتورة مقابل الطلبية ${order.number}`, onClose: () => { if (scanner) scanner.resume(); } });
+  }
+  async function findWaiting() {
+    const id = draft.supplier && !draft.supply ? draft.supplier.id : null;
+    waiting = id ? await app.supply.openFor(id) : [];
+    if (alive) paint();
+  }
+  /** يربط الفاتورة بطلبية. fill: يضيف ما بقي منها إلى الفاتورة كأنه وصل كله. */
+  async function linkOrder(id, { fillLines = false } = {}) {
+    const o = await app.supply.get(id);
+    if (!o || !o.progress.open) { draft.supply = null; order = null; if (o) toast('هذه الطلبية وصلت أو أُغلقت', { kind: 'info' }); return false; }
+    order = o; waiting = [];
+    draft.supply = { id: o.id, number: o.number };
+    const s = o.supplier_id && await app.inventory.supplier(o.supplier_id);
+    if (s) draft.supplier = { id: s.id, name: s.name };
+    if (fillLines) {
+      for (const r of o.progress.rows) {
+        const p = r.left > 0 && products.find((x) => x.id === r.item.product_id);
+        if (!p) continue;
+        const pack = r.item.unit_id ? (p.pack && p.pack.id === r.item.unit_id ? p.pack : { id: r.item.unit_id, name: r.item.unit, factor: r.item.factor }) : null;
+        const line = purchaseLine(p, { pack, qty: r.left });
+        line.unit_cost = withTax(line.unit_cost);
+        if (!draft.lines.some((l) => l.key === line.key)) draft.lines = [...draft.lines, line];
+      }
+    }
+    changed();
+    return true;
   }
 
   /** يمسح أرقام أجهزة السطر. أرقام أكثر من الكمية ← الكمية تصير بعددها. */
@@ -261,7 +313,9 @@ export async function renderPurchase(el, params) {
 
   async function chooseSupplier() {
     const s = await pickSupplier({ title: 'ممّن تشتري؟', customers: true });
-    if (s) { draft.supplier = { id: s.id, name: s.name }; changed(); }
+    if (!s) return;
+    if (order && order.supplier_id !== s.id) { draft.supply = null; order = null; }
+    draft.supplier = { id: s.id, name: s.name }; changed(); findWaiting();
   }
 
   async function takePhoto() {
@@ -283,10 +337,11 @@ export async function renderPurchase(el, params) {
         const i = draft.lines.findIndex((x) => x.key === l.key);
         draft.lines = i >= 0 ? draft.lines.map((x, j) => (j === i ? l : x)) : [...draft.lines, l];
       }
-      if (supplier) draft.supplier = supplier;
+      if (supplier && !order) draft.supplier = supplier;
       products = await app.products.list({ models: true });
       if (files && files[0]) { try { photo = await compressImage(files[0]); } catch { /* تبقى بلا صورة */ } }
       changed();
+      if (!order) findWaiting();
       again();
     } });
     if (ready) review(ready); else openPhotoReader({ ...INVOICE_READER, onRead: review, onClose: again });
@@ -321,6 +376,14 @@ export async function renderPurchase(el, params) {
       ...[{ id: null, name: 'المحل' }, ...warehouses].map((w) => h('button', { class: `chip ${dest === w.id ? 'on' : ''}`, type: 'button', onclick: () => { dest = w.id; paintDest(); } }, w.name)));
     if (warehouses.length) paintDest();
     const lack = missing();
+    // مرتبطة بطلبية: ما الفرق، وهل ننتظر الباقي؟
+    const gaps = diffs();
+    const short = gaps.some((r) => r.kind === 'none' || r.kind === 'less');
+    let restComes = true;
+    const restChips = h('div', { class: 'chips due-chips' });
+    const paintRest = () => fill(restChips, h('span', { class: 'muted small' }, 'الباقي من الطلبية:'),
+      ...[[true, 'ننتظره'], [false, 'لن يصل']].map(([v, l]) => h('button', { class: `chip ${restComes === v ? 'on' : ''}`, type: 'button', onclick: () => { restComes = v; paintRest(); } }, l)));
+    if (short) paintRest();
     openSheet((close) => {
       async function save(paid) {
         if (busy) return;
@@ -333,15 +396,17 @@ export async function renderPurchase(el, params) {
             attachmentPath = `${app.ctx.shopId}/purchases/${id}.webp`;
             await app.db.files.put({ id, kind: 'purchase', path: attachmentPath, blob: photo.blob, thumb: photo.thumb, state: 'pending' });
           }
-          const r = await app.inventory.savePurchase({ lines: draft.lines, supplierId: draft.supplier ? draft.supplier.id : null, paid, attachmentPath, branchId: dest, tax: taxOf() });
+          const r = await app.inventory.savePurchase({ lines: draft.lines, supplierId: draft.supplier ? draft.supplier.id : null, paid, attachmentPath, branchId: dest, tax: taxOf(), supplyId: draft.supply ? draft.supply.id : null });
+          if (draft.supply && short && !restComes) await app.supply.close(draft.supply.id);
           if (paid === 'credit' && draft.supplier && dueDays) await setSupplierDue(draft.supplier.id, addDays(localDay(), dueDays));
-          draft = { lines: [], supplier: null }; photo = null;
+          draft = { lines: [], supplier: null, supply: null }; order = null; photo = null;
           feedback.ok(); close(); paint();
           showReceipt(r.invoice.id, { doneLabel: 'تم', doneIcon: 'check', onClose: () => history.back() });
         } catch (e) { busy = false; feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); }
       }
       return h('div', null,
         totalBox, taxCfg ? taxChips : null,
+        order ? h('div', { class: 'supply-check' }, h('strong', null, gaps.length ? `فرق عن الطلبية ${order.number}` : `مطابق للطلبية ${order.number}`), gaps.length ? diffRows(gaps) : null, short ? restChips : null) : null,
         draft.supplier ? h('div', { class: 'pay-cust' }, icon('truck', 18), h('span', null, draft.supplier.name)) : null,
         warehouses.length ? destChips : null,
         lack ? h('p', { class: 'muted small' }, `${lack === 1 ? 'جهاز واحد' : `${lack} من الأجهزة`} بلا رقم — احفظ الآن إن شئت، وسجّل الرقم لاحقًا من «أرقام الأجهزة».`) : null,
@@ -352,6 +417,15 @@ export async function renderPurchase(el, params) {
     }, { title: 'كيف دفعت؟', onClose: () => { if (scanner) scanner.resume(); } });
   }
 
+  /** في الشاشة فاتورة لم تُحفظ: هل نتركها ونبدأ بالطلبية؟ */
+  const replaceDraft = () => new Promise((resolve) => {
+    let yes = false;
+    openSheet((close) => h('div', null,
+      h('p', { class: 'muted' }, `هنا فاتورة شراء لم تُحفظ فيها ${draft.lines.length} ${draft.lines.length > 10 ? 'صنفًا' : 'أصناف'}${draft.supplier ? ` من ${draft.supplier.name}` : ''}.`),
+      button('امسحها وابدأ بالطلبية', { block: true, size: 'lg', icon: 'truck', onclick: () => { yes = true; close(); } }),
+      button('أكمل الفاتورة المفتوحة', { kind: 'outline', block: true, onclick: close })), { title: 'فاتورة لم تُحفظ', onClose: () => resolve(yes) });
+  });
+
   async function startCam() {
     if (isDesktop()) return;
     scanBox.hidden = false;
@@ -360,9 +434,13 @@ export async function renderPurchase(el, params) {
   }
 
   const saved = await app.inventory.loadDraft();
-  if (saved && saved.lines.length) draft = { lines: saved.lines, supplier: saved.supplier || null };
+  if (saved && saved.lines.length) draft = { lines: saved.lines, supplier: saved.supplier || null, supply: saved.supply || null };
   if (params.supplier) { const s = await app.inventory.supplier(params.supplier); if (s) draft.supplier = { id: s.id, name: s.name }; }
   products = await app.products.list({ models: true });
+  if (params.order && draft.supply?.id !== params.order) {
+    if (draft.lines.length && !(await replaceDraft())) { /* يكمل المسودة كما هي */ } else { draft = { lines: [], supplier: null, supply: null }; await linkOrder(params.order, { fillLines: !params.scan }); }
+  } else if (draft.supply) await linkOrder(draft.supply.id);
+  else if (draft.supplier) findWaiting();
   paint();
   const ready = takeWaiting(); // فاتورة قُرئت في محادثة المساعد
   if (ready || params.photo) readFromPhoto(ready); else if (isDesktop()) setTimeout(() => search.focus(), 50); else startCam();
