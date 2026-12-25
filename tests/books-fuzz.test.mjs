@@ -14,7 +14,9 @@ import { createInventoryRepo } from '../src/features/inventory/repo.js';
 import { createCashRepo } from '../src/features/cash/repo.js';
 import { createExpenseRepo } from '../src/features/expenses/repo.js';
 import { createAccountingRepo } from '../src/features/accounting/repo.js';
-import { makeLine, cartTotals } from '../src/domain/cart.js';
+import { makeLine, makeCustomLine, cartTotals } from '../src/domain/cart.js';
+import { costBook, withItemCost } from '../src/domain/costing.js';
+import { todaySummary } from '../src/core/queries.js';
 import { purchaseLine } from '../src/domain/inventory.js';
 import { makeClock } from '../src/domain/merge.js';
 import { stockCost } from '../src/domain/stock.js';
@@ -24,6 +26,8 @@ import { uuid } from '../src/core/ids.js';
 import { POCKET } from '../src/domain/liquidity.js';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+const g0 = (b, k) => balances(b.entries).get(k) || 0;
 
 async function run(seed, steps, taxMode, staff = null) {
   const R = rng(seed);
@@ -47,7 +51,7 @@ async function run(seed, steps, taxMode, staff = null) {
   const ptax = () => (tax && R() < 0.7 ? { rate: 1600, mode: R() < 0.5 ? 'inclusive' : 'exclusive' } : null);
 
   const P = [];
-  for (const [name, sell, cost, unit] of [['سكر', 1160, 700, 'piece'], ['أرز', 1745, 1100, 'piece'], ['بندورة', 399, 250, 'kg'], ['زيت', 2599, 1990, 'piece']]) {
+  for (const [name, sell, cost, unit] of [['سكر', 1160, 700, 'piece'], ['أرز', 1745, 1100, 'piece'], ['بندورة', 399, 250, 'kg'], ['زيت', 2599, 1990, 'piece'], ['بلا تكلفة', 1350, 0, 'piece']]) {
     const { product } = await products.save({ name, sell_price: sell, cost_price: cost, unit });
     await products.save({ ...product }, { qty: int(20, 60) * 1000 });
     P.push(product.id);
@@ -65,9 +69,19 @@ async function run(seed, steps, taxMode, staff = null) {
     const qty = p.unit === 'kg' ? int(1, 12) * 250 : int(1, 4) * 1000;
     return makeLine(p, { qty, avgCost: s ? s.avgCost : null });
   };
+  const BYHAND = ['دجاجة', 'طباعة ورق', 'خردة', ''];
   const ops = {
+    // تكلفة اليوم لصنف (دجاج، خضار)، ولو كان رصيده صفرًا أو أقل
+    async today() { await products.setToday([{ id: pick(P), cost: int(100, 2000), ...(R() < 0.5 ? { sell: int(300, 3000) } : {}) }]); },
+    // صاحب المحل يحدّد تكلفة ما بيع بلا تكلفة أو يزيلها: تتغير الأرباح السابقة في كل الشاشات معًا
+    async itemCost() {
+      const line = R() < 0.3 ? { product_id: pick(P), name: 'صنف' } : { product_id: null, name: pick(BYHAND.slice(0, 3)) };
+      settings.itemCosts = withItemCost(settings, line, pick([null, { m: 10000 }, { m: int(0, 100) * 100 }, { c: int(1, 1500) }]), pick([null, '2026-12-20', '2099-01-01']));
+    },
     async sale() {
       const lines = []; for (let i = int(1, 3); i > 0; i--) lines.push(await lineOf(pick(P)));
+      // ما كُتب باليد: بتكلفة أو بلا تكلفة
+      if (R() < 0.4) lines.push(makeCustomLine({ name: pick(BYHAND), amount: int(100, 2500), key: `c${log.length}`, qty: int(1, 5) * 500, cost: R() < 0.3 ? int(50, 1500) : 0 }));
       const discount = R() < 0.3 ? (R() < 0.5 ? { type: 'percent', value: int(1, 20) * 100 } : { type: 'amount', value: int(1, 300) }) : null;
       const total = cartTotals(lines, discount, 0, tax).total;
       if (total <= 0) return;
@@ -174,7 +188,7 @@ async function run(seed, steps, taxMode, staff = null) {
     },
     async correct() { const m = (await acc.money()).find((x) => x.id === safe.id); await acc.correctBalance(safe.id, Math.max(0, m.balance + pick([500, -300])), pick(['opening', 'diff'])); },
   };
-  const weights = { sale: 10, saleReturn: 4, voidSale: 2, editSale: 2, purchase: 5, purchaseReturn: 3, debt: 3, customerPay: 4, supplierPay: 3, voidCustomerEntry: 2, expense: 4, damage: 1, voucher: 4, expenseVoucher: 2, voidVoucher: 2, cheque: 4, chequeMove: 6, drawer: staff ? 6 : 2, correct: 1, ...(staff ? { shift: 12 } : {}) };
+  const weights = { sale: 10, saleReturn: 4, voidSale: 2, editSale: 2, purchase: 5, purchaseReturn: 3, debt: 3, customerPay: 4, supplierPay: 3, voidCustomerEntry: 2, expense: 4, damage: 1, voucher: 4, expenseVoucher: 2, voidVoucher: 2, cheque: 4, chequeMove: 6, drawer: staff ? 6 : 2, correct: 1, itemCost: 3, today: 3, ...(staff ? { shift: 12 } : {}) };
   const bag = Object.entries(weights).flatMap(([k, n]) => Array(n).fill(k));
 
   async function check(step, name) {
@@ -239,8 +253,11 @@ async function run(seed, steps, taxMode, staff = null) {
   const b = await check(steps + 1, 'end');
   const report = buildReport({
     invoices: await db.invoices.toArray(), lines: await db.invoice_lines.toArray(), payments: await db.payments.toArray(), products: await db.products.toArray(),
-    expenses: await db.expenses.toArray(), movements: await db.movements.toArray(), from: '2000-01-01T00:00:00.000Z', to: '2100-01-01T00:00:00.000Z',
+    expenses: await db.expenses.toArray(), movements: await db.movements.toArray(), from: '2000-01-01T00:00:00.000Z', to: '2100-01-01T00:00:00.000Z', book: costBook(settings),
   });
+  const today = await todaySummary(db, costBook(settings));
+  assert.deepEqual([today.profit, today.uncosted], [report.profit, report.uncosted], `home = reports — seed ${seed} tax ${taxMode}`);
+  assert.equal(g0(b, 'uncosted'), report.uncosted, `uncosted in the books — seed ${seed} tax ${taxMode}`);
   const bal = balances(b.entries); const g = (k) => bal.get(k) || 0; const z = (v) => v || 0;
   // رسوم دفعات الزبائن بالمحفظة لا تدخل تقرير الأرباح (ليست في فاتورة): نقارن بما عداها
   const extra = -g('other_income') - g('other_expense') - g('cash_diff') - g('stock_diff');

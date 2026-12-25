@@ -83,6 +83,7 @@ export function dailyDigest({ day, today, yesterday, lastWeek, week, invoices = 
       if (p !== null && Math.abs(p) >= 5) notes.push({ tone: p > 0 ? 'up' : 'down', text: `${p > 0 ? 'فوق' : 'تحت'} متوسط أيامك الأخيرة (${m(avg)}) بـ ${Math.abs(p)}%.` });
     }
   }
+  if (showProfit && today.uncosted > 0) notes.push({ tone: 'warn', text: `مبيعات بـ ${m(today.uncosted)} بلا تكلفة مسجّلة، فلم تُحسب في الربح.` });
   if (extra.offersSaved) notes.push({ tone: 'info', text: `الخصومات والعروض: ${m(extra.offersSaved)} اليوم.` });
   if (extra.newDebt) notes.push({ tone: 'warn', text: `بيع بالآجل اليوم: ${m(extra.newDebt)}${extra.collected ? `، واستلمت من الديون ${m(extra.collected)}` : ''}.` });
   else if (extra.collected) notes.push({ tone: 'up', text: `استلمت من ديون الزبائن ${m(extra.collected)}.` });

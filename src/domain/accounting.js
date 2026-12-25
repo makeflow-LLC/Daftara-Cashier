@@ -8,7 +8,7 @@
 //   حساب الزبائن  = مجموع كشوف الزبائن          حساب التجار = مجموع كشوف التجار
 //   حساب الدرج    = «يجب أن يكون في الدرج الآن»   حساب البضاعة = قيمة المخزون بالتكلفة
 //   شيكات برسم التحصيل = الشيكات الواردة التي لم تُصرف بعد
-import { byTime, costFields, costValue, fineCost, foldProduct, REVALUE_NOTE } from './stock.js';
+import { byTime, costFields, costValue, fineCost, foldProduct, knownFine, REVALUE_NOTE } from './stock.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
 import { isVoidEntry, isDiscountEntry, isPayoutEntry, isOffsetEntry, DISCOUNT_NOTE } from './ledger.js';
 import { formatMoney } from './currency.js';
@@ -16,6 +16,7 @@ import { dateTimeText, replacedIds } from './invoice.js';
 import { closingLabel } from './closing.js';
 import { isLinkMovement } from './link.js';
 import { splitDrawers } from './cash.js';
+import { missingCosts } from './costing.js';
 
 export const DRAWER = 'drawer';
 
@@ -41,6 +42,8 @@ const FIXED = Object.freeze({
   deposits: ['2401', 'عربون الطلبيات (مقدَّم من الزبائن)', 'liability'],
   capital: ['3101', 'رأس المال والأرصدة الافتتاحية', 'equity'],
   owner: ['3201', 'جاري صاحب المحل (مسحوبات وإيداعات)', 'equity'],
+  // مقابل تكلفة ما بيع ولم يدخل المخزون بتكلفته (صنف كُتب باليد): حساب البضاعة لا يتغيّر
+  unrecorded: ['3301', 'بضاعة بيعت ولم تُسجَّل في المخزون', 'equity'],
   suspense: ['3901', 'فروقات تحتاج مراجعة', 'equity'],
   sales: ['4101', 'المبيعات', 'income'],
   sales_returns: ['4102', 'مردودات المبيعات', 'income'],
@@ -49,6 +52,7 @@ const FIXED = Object.freeze({
   purchases_misc: ['5102', 'بضاعة بالدين بلا فاتورة أصناف', 'expense'],
   damage: ['5103', 'بضاعة تالفة', 'expense'],
   stock_diff: ['5104', 'فروقات الجرد وتقييم المخزون', 'expense'],
+  uncosted: ['5105', 'مبيعات بلا تكلفة معروفة (لم تُحسب ربحًا)', 'expense'],
   fees: ['5201', 'رسوم التحويل', 'expense'],
   cash_diff: ['5202', 'عجز وزيادة الصندوق', 'expense'],
   other_expense: ['5299', 'مصاريف أخرى', 'expense'],
@@ -330,7 +334,7 @@ export function buildJournal(data, chart) {
   const {
     invoices = [], payments = [], customerEntries = [], supplierEntries = [], movements = [], expenses = [],
     sessions = [], vouchers = [], cheques = [], boxes = [], stockValue = null, now = null, closings = [], backdated = new Set(),
-    customerNames = new Map(), supplierNames = new Map(), userNames = () => 'موظف',
+    customerNames = new Map(), supplierNames = new Map(), userNames = () => 'موظف', uncosted = null,
   } = data;
   const cn = (id) => customerNames.get(id) || 'زبون';
   const sn = (id) => supplierNames.get(id) || 'تاجر';
@@ -365,6 +369,16 @@ export function buildJournal(data, chart) {
   const replaced = replacedIds(invoices);
   const last = (rows, fallback) => rows.reduce((m, r) => (r.created_at > m ? r.created_at : m), '') || fallback;
 
+  // ما بيع بلا تكلفة (domain/costing.js): تكلفته من بطاقته أو مما حدّده صاحب المحل، وغير المعروف حساب وحده فلا يصير ربحًا.
+  // سنة أُقفلت قبل هذا الحساب (صورتها بلا حسابه) تبقى أرقامها كما أُقفلت
+  const missing = uncosted ? missingCosts({ invoices: [...invById.values()], ...uncosted }).byInvoice : new Map();
+  const frozen = (inv) => { const c = closings.find((x) => inv.created_at < x.end); return !!c && !c.snap?.unrecorded; };
+  const extraCost = (e, inv, sign) => {
+    const x = missing.get(inv.id);
+    if (!x || frozen(inv)) return;
+    e.dr('cogs', sign * (x.cost - x.unknown)).dr('uncosted', sign * x.unknown).cr('unrecorded', sign * x.cost);
+  };
+
   // ----- الفواتير -----
   for (const inv of invById.values()) {
     const pays = paysOf.get(inv.id) || [];
@@ -382,13 +396,14 @@ export function buildJournal(data, chart) {
       for (const p of normal) { put(e, p, p.fee || 0); e.dr('fees', p.fee || 0); if (p.fee) feeOf.set(p.method_id, (feeOf.get(p.method_id) || 0) + p.fee); }
       for (const x of ce) if (!isVoidEntry(x)) e.dr('ar', x.amount);
       e.dr('cogs', inv.cost_total || 0).cr(stock, inv.cost_total || 0);
+      extraCost(e, inv, 1);
       e.done();
       const undo = ce.filter(isVoidEntry);
       if (inv.status === 'void' || back.length || undo.length) {
         // المعدَّلة حلّت مكانها فاتورة بتاريخها هي: إلغاؤها بالتاريخ نفسه، وإلا تضاعفت مبيعات ذلك الشهر وضريبته ونقصت من شهر التعديل
         const at = replaced.has(inv.id) ? inv.created_at : last([...back, ...undo], inv.updated_at || inv.created_at);
         const v = entry(`inv:${inv.id}:void`, at, 'void', `${replaced.has(inv.id) ? 'تعديل' : 'إلغاء'} فاتورة ${inv.number}`, { number: inv.number, ref });
-        if (inv.status === 'void') { v.dr('sales', inv.total - tax).dr('vat', tax); v.dr(stock, inv.cost_total || 0).cr('cogs', inv.cost_total || 0); }
+        if (inv.status === 'void') { v.dr('sales', inv.total - tax).dr('vat', tax); v.dr(stock, inv.cost_total || 0).cr('cogs', inv.cost_total || 0); extraCost(v, inv, -1); }
         for (const p of back) {
           const fee = Math.min(feeOf.get(p.method_id) || 0, p.amount);
           if (fee) feeOf.set(p.method_id, feeOf.get(p.method_id) - fee);
@@ -404,6 +419,7 @@ export function buildJournal(data, chart) {
       for (const p of pays) money(e, p);
       for (const x of ce) e.dr('ar', x.amount);
       e.dr('inventory', inv.cost_total || 0).cr('cogs', inv.cost_total || 0);
+      extraCost(e, inv, -1);
       e.done();
     } else if (inv.type === 'purchase' || inv.type === 'purchase_return') {
       const buy = inv.type === 'purchase';
@@ -474,6 +490,7 @@ export function buildJournal(data, chart) {
 
   // ----- المخزون خارج الفواتير: رصيد افتتاحي، جرد وتعديل، تالف — قيد واحد لكل يوم ونوع -----
   const stockDays = new Map();
+  const cards = new Map((uncosted?.products || []).map((p) => [p.id, p]));
   // إعادة تقييم التكلفة (غُيّرت من بطاقة الصنف): خروج بالتكلفة القديمة ثم دخول بالجديدة، بالكمية نفسها. لا بضاعة دخلت
   // ولا خرجت، فالقيد فرق القيمة وحده. وصنف لم تكن له تكلفة ثم كُتبت: بضاعة أول المدة عُرفت قيمتها، لا ربح.
   const revalued = revaluations(movements);
@@ -482,9 +499,11 @@ export function buildJournal(data, chart) {
     // كمية كُتبت في بطاقة الصنف (لا جرد): بضاعة دخلت بلا فاتورة = بضاعة أول المدة، لا ربح
     const type = revalued.get(m.id)?.type || (m.type === 'adjustment' && m.qty > 0 && m.ref_type !== 'stock_count' ? 'opening' : m.type);
     const key = `${dayKey(m.created_at)}:${type}`;
-    const g = stockDays.get(key) || { type, at: m.created_at, value: 0, count: 0 };
+    const g = stockDays.get(key) || { type, at: m.created_at, value: 0, bare: 0, count: 0 };
     const v = costOf(revalued.get(m.id)?.m || m);
     g.value += m.type === 'damage' ? -v : m.qty >= 0 ? v : -v;
+    // تلف قبل أن تُكتب تكلفته: خسارته بتكلفة بطاقته كما في التقارير
+    if (m.type === 'damage' && !fineCost(m.unit_cost, m.cost_milli) && !frozen(m)) g.bare += costValue(Math.abs(m.qty), knownFine(null, cards.get(m.product_id)));
     if (type !== 'revalue' || m.qty > 0) g.count += 1;
     if (m.created_at > g.at) g.at = m.created_at;
     stockDays.set(key, g);
@@ -494,6 +513,7 @@ export function buildJournal(data, chart) {
     const memo = g.type === 'opening' ? 'بضاعة أول المدة (أُدخلت بلا فاتورة شراء)' : g.type === 'damage' ? 'بضاعة تالفة' : g.type === 'revalue' ? 'تغيير تكلفة بضاعة موجودة' : 'جرد وتعديل كميات';
     const e = entry(`stock:${key}`, g.at, 'stock', `${memo} (${g.count} صنف)`);
     e.dr('inventory', g.value).cr(contra, g.value);
+    e.dr('damage', g.bare).cr('unrecorded', g.bare);
     e.done();
   }
 

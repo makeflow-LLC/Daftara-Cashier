@@ -1791,6 +1791,27 @@ select.input{appearance:auto;min-height:48px}
 .mi-opt .ic{flex:none;color:var(--brand-700)}
 .mi-opt-mem .ic{color:var(--color-muted)}
 .mi-opt-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cost-box{margin-top:14px}
+.chips.cost-box{margin-bottom:14px}
+.td-list{display:grid;gap:var(--space-2);margin-bottom:var(--space-3)}
+.td-row{padding:12px;border:1px solid var(--frame);border-radius:14px;background:var(--color-card)}
+.td-row.is-changed{border-color:var(--green-700,#0b6b50);box-shadow:0 0 0 1px var(--green-700,#0b6b50)}
+.td-head{display:flex;align-items:center;gap:var(--space-2);min-height:36px}
+.td-head strong{flex:1;min-width:0}
+.td-boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:var(--space-2);max-width:420px}
+.td-boxes span{display:block;font-size:13px;color:var(--color-muted);margin-bottom:4px}
+.td-boxes .input{text-align:center;font-weight:600}
+.td-hint{display:block;margin-top:6px;font-size:14px;color:var(--color-muted)}
+.td-hint:empty{display:none}
+.td-hint.bad{color:var(--danger-700)}
+.mi-cost{display:flex;align-items:center;gap:var(--space-2);margin-top:6px;padding-top:6px;border-top:1px dashed var(--frame)}
+.mi-cost[hidden]{display:none}
+.mi-cost-label{flex:none;font-size:14px;font-weight:600;color:var(--color-muted)}
+.mi-cost .input{flex:none;width:96px;text-align:center;font-family:var(--font-num);font-weight:700}
+.mi-cost-hint{flex:1;min-width:0;font-size:14px;font-weight:600;color:var(--color-muted)}
+.mi-cost.is-loss .mi-cost-hint{color:var(--pink-700)}
+.mi-cost-lg{margin:0 0 var(--space-3);border-top:0;padding-top:0}
+.mi-cost-lg .input{width:120px}
 .mi-add{margin-top:var(--space-2)}
 .mi-foot{position:sticky;bottom:calc(-1 * (var(--space-4) + var(--sab)));z-index:2;margin-top:var(--space-2);padding:var(--space-2) 0 calc(var(--space-4) + var(--sab));margin-bottom:calc(-1 * (var(--space-4) + var(--sab)));background:var(--color-bg)}
 .mi-total{display:flex;align-items:center;justify-content:space-between;margin:0 0 var(--space-2);padding:6px var(--space-3);border-radius:var(--radius-md);background:var(--neutral-200);font-weight:700}

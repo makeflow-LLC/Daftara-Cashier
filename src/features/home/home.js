@@ -8,6 +8,8 @@ import { feedback } from '../../ui/feedback.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { todaySummary, weekPulse } from '../../core/queries.js';
+import { costBook } from '../../domain/costing.js';
+import { uncostedRow } from '../reports/uncosted.js';
 import { navigate } from '../../core/router.js';
 import { openFeedback } from '../help/feedback.js';
 import { licenseBanner } from '../subscribe/subscribe.js';
@@ -167,7 +169,7 @@ export function renderHome(el) {
   }
 
   async function paint() {
-    const s = await todaySummary(app.db);
+    const s = await todaySummary(app.db, costBook(app.shop?.settings));
     // مجموع ما لك عند الزبائن: لصاحب المحل ومن أعطاه صلاحية «يرى مجموع الديون»
     const debts = app.can('see_debts') ? await app.customers.totals() : null;
     const owed = app.can('purchases') ? await app.inventory.supplierTotals() : null;
@@ -205,6 +207,7 @@ export function renderHome(el) {
     src.alerts = a;
     const items = agendaFor(src, localDay(), { currency: app.shop?.base_currency || 'ILS', perGroup: 3 })
       .map((x) => row({ icon: x.icon, title: x.title, sub: x.sub, tone: x.tone, onclick: x.route ? () => navigate(x.route) : undefined }));
+    if (showProfit && app.can('reports') && s.uncosted > 0) items.unshift(uncostedRow(s.uncosted, '/reports/costs?period=today'));
     fill(alerts, items.length
       ? h('div', null, h('div', { class: 'list' }, ...items), h('button', { class: 'btn btn-text', type: 'button', onclick: () => navigate('/inventory?tab=alerts') }, 'كل التنبيهات وطلب البضاعة'))
       : emptyState('check', 'لا تنبيهات الآن', 'ننبهك هنا حين ينخفض مخزون صنف أو يقترب انتهاؤه.'));

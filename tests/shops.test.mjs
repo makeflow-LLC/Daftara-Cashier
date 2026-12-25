@@ -49,7 +49,7 @@ test('the numbers of a shop, and totals that never mix currencies', () => {
     customerEntries: [{ customer_id: 'a', amount: 4000 }, { customer_id: 'b', amount: -500 }, { customer_id: 'gone', amount: 90 }], customers: new Set(['a', 'b']),
     supplierEntries: [{ supplier_id: 's', amount: 800 }], suppliers: new Set(['s']), from: '2026-12-20T00:00:00.000Z', to: '2026-12-21T00:00:00.000Z',
   });
-  assert.deepEqual(n, { sales: 10000, returns: 1000, count: 1, profit: 2600, credit: 4000, cash: 3000, app: 2000, expenses: 300, owed: 4000, owing: 800, last_sale: at });
+  assert.deepEqual(n, { sales: 10000, returns: 1000, count: 1, profit: 2600, uncosted: 0, credit: 4000, cash: 3000, app: 2000, expenses: 300, owed: 4000, owing: 800, last_sale: at });
   const t = groupTotals([{ ...n, currency: 'ILS' }, { ...n, currency: 'JOD' }, { ...n, currency: 'ILS' }]);
   assert.deepEqual(t.map((x) => [x.currency, x.shops, x.net, x.left]), [['ILS', 2, 18000, 4600], ['JOD', 1, 9000, 2300]]);
   assert.equal(quietDays({ last_sale: at }, Date.parse('2026-12-23T11:00:00Z')), 3);

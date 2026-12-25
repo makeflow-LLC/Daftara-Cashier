@@ -250,6 +250,31 @@ export function createProductRepo({ db, store, getContext }) {
     },
 
     /**
+     * تكلفة اليوم وسعره لعدة أصناف في معاملة واحدة: [{ id, cost?, sell? }] للوحدة الأساسية. الموجود يُعاد تقييمه بالتكلفة الجديدة،
+     * ولو كانت كما في البطاقة والمتوسط غيرها. يرجع ما لم تكن له تكلفة من قبل: [{ id, name, cost, currency }].
+     */
+    async setToday(list) {
+      const first = [];
+      await store.write(async (w) => {
+        for (const x of list) {
+          const p = await db.products.get(x.id);
+          if (!p || p.deleted) continue;
+          const next = { ...p, ...(x.cost > 0 ? { cost_price: x.cost, cost_milli: null } : {}), ...(x.sell > 0 ? { sell_price: x.sell } : {}) };
+          await w.put('products', next);
+          if (p.sell_price !== next.sell_price || p.cost_price !== next.cost_price) {
+            await w.append('price_history', { product_id: p.id, old_sell: p.sell_price, new_sell: next.sell_price, old_cost: p.cost_price, new_cost: next.cost_price, reason: 'manual' });
+          }
+          if (!(x.cost > 0)) continue;
+          if (!(fineCost(p.cost_price, p.cost_milli) > 0)) first.push({ id: p.id, name: p.name, cost: x.cost, currency: p.currency });
+          for (const m of revalueMovements(await db.stock.get(p.id), fineCost(x.cost))) await w.append('movements', { product_id: p.id, ...m });
+        }
+      });
+      return first;
+    },
+    /** هل بيع من الصنف شيء بلا تكلفة؟ */
+    async soldBare(id) { return !!(await db.invoice_lines.where('product_id').equals(id).filter((l) => !l.unit_cost).first()); },
+
+    /**
      * يحفظ موديلًا بمقاساته وألوانه في معاملة واحدة (domain/variants.js). input: حقول الموديل (id للتعديل، أو صنف موجود يصير موديلًا).
      *   sizes, colors  القوائم كاملة، بترتيبها
      *   qty            { variantKey: كمية } للمقاسات الجديدة: رصيدها الافتتاحي (أو نصيبها من مخزون الصنف الذي صار موديلًا)
