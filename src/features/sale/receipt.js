@@ -15,6 +15,8 @@ import { toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { billsFor } from '../../domain/pulse.js';
+import { keptNote } from '../../domain/ledger.js';
+import { pickCustomer } from '../customers/picker.js';
 import { dueOf } from '../../domain/terms.js';
 import { localDay } from '../../domain/offers.js';
 import { dateTimeText } from '../../domain/invoice.js';
@@ -162,11 +164,38 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
 function wonCard(won, invoice) {
   const cur = app.shop?.base_currency || 'ILS';
   const change = h('div', { class: 'won-change', 'aria-live': 'polite' });
-  const show = (v) => { change.hidden = !(v > 0); fill(change, h('span', null, icon('cash', 24), 'رجّع للزبون'), h('b', null, num(formatMoney(v, cur)))); };
+  // لا فكة في الدرج؟ «احفظ له الباقي»: يُسجَّل دفعة على حساب الزبون فيصير رصيدًا له، والنقد كله في الدرج
+  const keepBox = h('div', { class: 'won-keep' });
+  const canKeep = won.keep !== false && app.can('credit') && invoice.type === 'sale';
+  let kept = null, busy = false, left = 0;
+  const show = (v) => {
+    left = v; change.hidden = !(v > 0) || !!kept;
+    fill(change, h('span', null, icon('cash', 24), 'رجّع للزبون'), h('b', null, num(formatMoney(v, cur))));
+    fill(keepBox, canKeep && v > 0 && !kept ? h('button', { class: 'btn btn-outline btn-block', type: 'button', onclick: () => keep(v) }, icon('wallet', 20), h('span', null, 'لا فكة؟ احفظ له الباقي')) : null);
+  };
+  async function keep(amount) {
+    if (busy || kept) return;
+    busy = true;
+    try {
+      const c = invoice.customer_id ? await app.db.customers.get(invoice.customer_id) : await pickCustomer({ title: `احفظ ${formatMoney(amount, cur)} لمن؟` });
+      if (!c || left !== amount) return;
+      const cash = (await app.sales.paymentMethods()).find((m) => m.kind === 'cash') || null;
+      kept = await app.customers.recordPayment(c.id, amount, cash, { note: keptNote(invoice.number) });
+      const bal = -(await app.customers.balance(c.id));
+      feedback.ok(); show(amount);
+      for (const x of chips) x.disabled = true;
+      if (won.onGiven && won.change > 0) won.onGiven(invoice.total, 0);
+      fill(keepBox, h('div', { class: 'won-kept' }, h('span', null, icon('check', 20), h('b', null, `حُفظ ${formatMoney(amount, cur)} لـ ${c.name}`),
+        h('small', null, bal > 0 ? ` صار له عندك ${formatMoney(bal, cur)}` : bal < 0 ? ' نزل من حسابه' : ' وسُدّد حسابه')),
+      h('button', { class: 'link-btn', type: 'button', onclick: async () => {
+        try { await app.customers.voidEntry(kept); kept = null; for (const x of chips) x.disabled = false; show(amount); toast('أُلغي الحفظ — رجّع له الباقي نقدًا', { kind: 'ok' }); } catch (e) { feedback.error(); toast(e.message || 'تعذّر التراجع', { kind: 'error' }); }
+      } }, 'تراجع')));
+    } catch (e) { feedback.error(); toast(e.errors ? Object.values(e.errors)[0] : e.message || 'تعذّر الحفظ', { kind: 'error', ms: 4500 }); } finally { busy = false; }
+  }
+  const chips = [];
   show(won.change);
   const bills = won.cash > 0 && !(won.change > 0) ? billsFor(won.cash, cur, CURRENCIES[cur]?.minor ?? 2) : [];
   // «المبلغ كامل» مختار من البداية: من دفع بالضبط لا يحتاج أي ضغطة، ومن ضغط ورقة خطأ يعود إليه
-  const chips = [];
   const chip = (given, cls, ...label) => { const c = h('button', { class: `won-bill ${cls}`.trim(), type: 'button', 'aria-pressed': given === won.cash ? 'true' : 'false', onclick: () => {
     feedback.tap(); show(given - won.cash);
     for (const x of chips) x.setAttribute('aria-pressed', x === c ? 'true' : 'false');
@@ -179,7 +208,7 @@ function wonCard(won, invoice) {
     h('div', { class: 'won-main', role: 'status' }, h('strong', null, 'تم البيع'), h('span', null, won.note)),
     h('b', { class: 'won-total' }, num(formatMoney(invoice.total, invoice.currency || cur))),
     chips.length ? h('div', { class: 'won-bills', role: 'group', 'aria-label': 'كم أعطاك الزبون؟' }, h('span', { class: 'won-ask' }, 'كم أعطاك الزبون؟'), h('div', { class: 'won-notes' }, ...chips)) : null,
-    change);
+    change, keepBox);
 }
 
 const shareTile = (tone, ic, label, onclick) => h('button', { class: `quick-btn q-${tone}`, type: 'button', onclick }, icon(ic, 26), h('span', null, label));

@@ -20,7 +20,7 @@ export const BULK_LIMIT = 20;
 // الحقول المتابَعة: [الاسم, نوع العرض]. ما ليس هنا لا يُسجَّل.
 const T = 'text', M = 'money', B = 'bool', D = 'date';
 export const WATCHED = Object.freeze({
-  products: { entity: 'product', label: 'الصنف', fields: { name: ['الاسم', T], barcode: ['الباركود', T], category_id: ['التصنيف', 'category'], unit: ['وحدة البيع', T], wholesale_price: ['سعر الجملة', M], track_serial: ['رقم لكل جهاز', B], warranty_months: ['أشهر الضمان', T], low_stock: ['حد التنبيه', 'qty'], expiry_date: ['تاريخ الانتهاء', D] } },
+  products: { entity: 'product', label: 'الصنف', fields: { name: ['الاسم', T], barcode: ['الباركود', T], extra_codes: ['باركودات أخرى', 'codes'], category_id: ['التصنيف', 'category'], unit: ['وحدة البيع', T], wholesale_price: ['سعر الجملة', M], track_serial: ['رقم لكل جهاز', B], warranty_months: ['أشهر الضمان', T], low_stock: ['حد التنبيه', 'qty'], expiry_date: ['تاريخ الانتهاء', D] } },
   product_units: { entity: 'product_unit', label: 'عبوة', fields: { name: ['اسم العبوة', T], factor: ['ما فيها', 'qty'], barcode: ['باركود العبوة', T], sell_price: ['سعر العبوة', M], wholesale_price: ['سعر جملة العبوة', M] } },
   customers: { entity: 'customer', label: 'الزبون', fields: { name: ['الاسم', T], phone: ['الجوال', T], credit_limit: ['حد الدين', M], note: ['الملاحظة', T] } },
   suppliers: { entity: 'supplier', label: 'التاجر', fields: { name: ['الاسم', T], phone: ['الجوال', T], note: ['الملاحظة', T] } },
@@ -162,6 +162,7 @@ export function trailEvents(data, ctx) {
       case B: return v ? 'نعم' : 'لا';
       case D: return day(v);
       case 'qty': return q(v);
+      case 'codes': return Array.isArray(v) ? v.join('، ') : String(v);
       case 'percent': return `${v / 100}%`;
       case 'category': return nameIn(ctx.categories, v) || 'تصنيف محذوف';
       case 'method': return v === 'drawer' ? 'الدرج' : nameIn(ctx.methods, v) || 'صندوق آخر';

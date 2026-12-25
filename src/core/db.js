@@ -62,6 +62,8 @@ export function createDb(Dexie, name = DB_NAME) {
   db.version(11).stores({ customer_prices: 'id, customer_id, product_id' });
   // 12: طلبيات المحل من التجار، والحركات بنوعها (الدفاتر تقرأ الجرد والتالف وبضاعة أول المدة، لا حركات البيع كلها)
   db.version(12).stores({ supplier_orders: 'id, supplier_id, status', movements: 'id, product_id, created_at, [ref_type+ref_id], expiry_date, type' });
+  // 13: باركودات أخرى للصنف نفسه (كل رقم في القائمة مفهرس)
+  db.version(13).stores({ products: 'id, barcode, scale_code, category_id, name, updated_at, parent_id, *extra_codes' });
   return db;
 }
 

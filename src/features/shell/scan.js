@@ -10,6 +10,7 @@ import { formatQty, unit } from '../../domain/units.js';
 import { app } from '../../core/app.js';
 import { navigate } from '../../core/router.js';
 import { openSerial } from '../serials/ui.js';
+import { sameFlow } from '../products/link.js';
 
 export async function handleGlobalScan(raw) {
   if (!app.ctx.shopId || app.locked || app.account?.required) return;
@@ -24,7 +25,8 @@ export async function handleGlobalScan(raw) {
     if (!app.can('products')) { toast('باركود غير مسجّل — اطلب من صاحب المحل إضافته', { kind: 'error' }); return; }
     openSheet((close) => h('div', null,
       h('p', { class: 'muted' }, 'هذا الباركود ليس لأي صنف عندك: ', num(code)),
-      button('أضفه صنفًا جديدًا', { block: true, size: 'lg', icon: 'plus', onclick: () => { close(); navigate(`/products/edit?barcode=${encodeURIComponent(code)}`); } })),
+      button('أضفه صنفًا جديدًا', { block: true, size: 'lg', icon: 'plus', onclick: () => { close(); navigate(`/products/edit?barcode=${encodeURIComponent(code)}`); } }),
+      button('هو صنف عندي بباركود آخر', { kind: 'outline', block: true, icon: 'scan', onclick: () => { close(); sameFlow(code, () => handleGlobalScan(code)); } })),
     { title: 'باركود غير مسجّل' });
     return;
   }

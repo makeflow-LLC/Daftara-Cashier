@@ -63,6 +63,8 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
   let methods = [];
   let cust = customer;
   let custInfo = null;    // حد دين الزبون المختار ومتاحه (يظهر تحت اسمه لمن يبيع بالآجل)
+  let own = 0;            // رصيد له عندنا (باقٍ محفوظ أو دفعة زائدة)، و useOwn: يُخصم من هذه الفاتورة
+  let useOwn = false;
   let late = null;        // ما فات موعده من فواتيره (domain/terms.js)
   let termOpen = false;
   let split = false;
@@ -134,7 +136,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
       busy = true;
       const change = paymentSummary(total, payments).change;
       try {
-        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), memo: memoInput.value, at: when.at, due: payments.some((p) => p.kind === 'credit') ? payByNow() : null });
+        await onConfirm({ payments, customer: cust, name: cust ? null : nameInput.value, contact: contactNow(), memo: memoInput.value, at: when.at, due: payments.some((p) => p.kind === 'credit' && p.amount > (p.own || 0)) ? payByNow() : null, fromBalance: payments.reduce((a, p) => a + (p.own || 0), 0) });
         close();
         // دُفع بعملة أخرى أكثر من المطلوب: الباقي بالعملة الأساسية واضحًا أمام البائع
         if (change > 0 && !when.at && payments.some((p) => p.currency && p.currency !== base)) toast(`رُدّ للزبون الباقي: ${formatMoney(change, base)}`, { kind: 'ok', ms: 8000 });
@@ -165,9 +167,26 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         if (same) same.amount += due; else rows.push(pay(m, due));
         return rows;
       }
+      const o = ownUsed();
+      if (o) {
+        const creditM = methods.find((x) => x.kind === 'credit');
+        if (m.kind === 'credit') return [{ ...pay(creditM, total), own: o }]; // كلها على حسابه: رصيده يغطي منها ما يغطي
+        return [{ ...pay(creditM, o), own: o }, ...(total > o ? [pay(m, total - o)] : [])];
+      }
       const cashM = methods.find((x) => x.kind === 'cash') || m;
       if (!credit || m === cashM) return [pay(m, total)];
       return due > 0 ? [pay(cashM, Math.min(credit, total)), pay(m, due)] : [pay(cashM, total)];
+    }
+
+    /** ما يُخصم من رصيده الآن: فقط لبيع عادي اليوم بعملة المحل، ولمن يبيع على الحساب. */
+    const canOwn = () => own > 0 && cust && !credit && !prior && !day && payCur === base && methods.some((x) => x.kind === 'credit');
+    const ownUsed = () => (useOwn && canOwn() ? Math.min(own, total) : 0);
+    function ownRow() {
+      if (!canOwn()) return null;
+      const o = ownUsed();
+      return h('div', { class: `pay-own ${o ? 'on' : ''}` },
+        h('span', null, icon('wallet', 20), o ? ['من رصيده ', money(o), total > o ? [' · يدفع ', money(total - o)] : ' · لا يدفع شيئًا'] : ['له عندك ', money(own)]),
+        h('button', { class: 'btn btn-outline', type: 'button', onclick: () => { useOwn = !useOwn; feedback.tap(); paintMain(); } }, o ? 'لا تخصم' : 'اخصمه الآن'));
     }
 
     // تاريخ الفاتورة: اليوم، أو فاتورة قديمة من دفتر سابق تُدخل الآن بتاريخها
@@ -244,7 +263,8 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         credit ? h('div', { class: 'rc-kv' }, h('span', null, order ? 'العربون المدفوع' : prior ? 'دفعه الزبون من قبل' : 'رصيد المرتجع'), money(-credit)) : null,
         credit ? h('div', { class: `pay-change ${back ? 'bad' : 'ok'}` }, h('span', null, back ? 'رُدّ للزبون الفرق' : due ? (order ? 'يدفع الزبون الباقي' : 'يدفع الزبون الفرق') : order ? 'مدفوعة كاملة — لا باقي' : 'متساويان — لا فرق'), money(back || due)) : null,
         cust ? h('div', { class: 'pay-cust' }, icon('user', 18), h('span', null, cust.name),
-          h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; paintMain(); } }, 'إزالة')) : nameField,
+          h('button', { class: 'link-btn', type: 'button', onclick: () => { cust = null; custInfo = null; own = 0; useOwn = false; paintMain(); } }, 'إزالة')) : nameField,
+        ownRow(),
         cust && custInfo && custInfo.id === cust.id && app.can('credit') ? limitLine(custInfo) : null,
         lateLine(),
         termRow(paintMain),
@@ -255,6 +275,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
         foreign.length && !credit ? curChips(paintMain) : null,
         payCur !== base && !credit ? foreignPanel() : credit && !due
           ? button(order ? 'سلّم الطلبية' : prior ? 'احفظ التعديل' : 'تم التبديل', { block: true, size: 'lg', icon: 'check', onclick: () => { const m = methods.find((x) => x.kind === 'cash') || methods[0]; if (m || prior) confirm(build(m)); } })
+          : ownUsed() === total && total > 0 ? button('ادفع من رصيده', { block: true, size: 'lg', icon: 'check', onclick: () => confirm(build(methods.find((x) => x.kind === 'credit'))) })
           : h('div', { class: 'pay-methods' }, ...methods.map((m, i) => h('button', {
             class: `pay-method pay-${m.kind}`, type: 'button', onclick: () => confirm(build(m)),
           }, i < 9 ? kbd(String(i + 1)) : null, icon(KIND_ICON[m.kind], 26), h('span', null, m.name)))),
@@ -342,7 +363,7 @@ export function openPay({ total, customer, credit = 0, prior = null, order = fal
     }
 
     if (cust && app.can('credit')) app.customers.duesOf(cust.id).then((d) => { late = { ...d, id: cust?.id }; if (!split && d.late) paintMain(); }).catch(() => {});
-    if (cust && app.can('credit')) app.customers.creditInfo(cust.id).then((i) => { custInfo = { ...i, id: cust.id }; if (!split && i.limited) paintMain(); });
+    if (cust && app.can('credit')) app.customers.creditInfo(cust.id).then((i) => { if (!cust) return; custInfo = { ...i, id: cust.id }; own = Math.max(0, -i.balance); if (!split && (i.limited || own)) paintMain(); });
     // البيع بالآجل لمن يملك صلاحيته فقط
     app.sales.paymentMethods().then((m) => { methods = m.filter((x) => x.kind !== 'credit' || app.can('credit')); if (!split) paintMain(); });
     paintMain();
