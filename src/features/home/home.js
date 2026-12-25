@@ -11,6 +11,7 @@ import { bus } from '../../core/bus.js';
 import { todaySummary, weekPulse } from '../../core/queries.js';
 import { costBook } from '../../domain/costing.js';
 import { uncostedRow } from '../reports/uncosted.js';
+import { auditorBanner } from '../auditor/auditor.js';
 import { navigate } from '../../core/router.js';
 import { openFeedback } from '../help/feedback.js';
 import { licenseBanner } from '../subscribe/subscribe.js';
@@ -50,6 +51,7 @@ export function renderHome(el) {
 
   const guide = h('div');
   const dailyBox = h('div', null, dailyReportBanner());
+  const auditBox = h('div'); // المدقق المالي: يظهر حين يجد جديدًا، أو مرة كل أسبوع
   const chatBox = h('div');
   const okBox = h('div'); // طلبات تنتظر موافقتي
   const updateBox = updateBanner();
@@ -97,6 +99,7 @@ export function renderHome(el) {
             urgent ? null : licenseBanner(),
             reminderBanner(),
             dailyBox,
+            auditBox,
             accountBanner(),
             notifyBanner(),
             backupBanner())),
@@ -241,7 +244,11 @@ export function renderHome(el) {
   const offShop = bus.on('shop', paint);
   const offDaily = bus.on('dailyReport', () => fill(dailyBox, dailyReportBanner()));
   if (near) near.observe(talk);
-  return () => { if (near) near.disconnect(); document.body.classList.remove('talk-near'); off(); offChat(); offOk(); offShop(); offDaily(); if (updateBox.cleanup) updateBox.cleanup(); };
+  // الفحص مرة كل يوم، بعد أن ترتسم الرئيسية وفي لحظة فراغ: محل كبير على جوال ضعيف يحتاج ثوانيَ لقراءة 90 يومًا
+  let left = false;
+  const showAudit = async () => { if (left) return; const b = await auditorBanner(); if (!left) fill(auditBox, b); };
+  const auditTimer = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(showAudit, { timeout: 5000 }) : showAudit()), 1500);
+  return () => { left = true; clearTimeout(auditTimer); if (near) near.disconnect(); document.body.classList.remove('talk-near'); off(); offChat(); offOk(); offShop(); offDaily(); if (updateBox.cleanup) updateBox.cleanup(); };
 }
 
 // الرئيسية تُرسم من جديد بعد كل بيع: حساب «يخلص قريبًا» (حركات 30 يومًا) يكفي مرة في الدقيقة وهي مفتوحة

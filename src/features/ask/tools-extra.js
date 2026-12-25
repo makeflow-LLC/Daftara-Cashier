@@ -18,6 +18,7 @@ import { app } from '../../core/app.js';
 import { rowsBy } from '../../core/db.js';
 import { loadHealth } from '../reports/health.js';
 import { deadlineText, worthReturning, canReturn, missingTerms } from '../../domain/goodsback.js';
+import { AUDIT_KINDS } from '../../domain/auditor.js';
 import { couponText, couponValue } from '../../domain/gifts.js';
 import { SUPPLY_STATE } from '../../domain/supply.js';
 import { inboxState, diffText, missingValue } from '../../domain/shared.js';
@@ -287,6 +288,15 @@ export function extraTools(env) {
         return { period: r.label, currency: code, note: 'أصناف أُزيلت من السلة قبل حفظ الفاتورة. أغلبها أخطاء مسح: لا تتهم أحدًا.', people: removedByPerson(events).slice(0, 12).map((p) => ({ name: staffName(st, p.by), times: p.times, value: money(p.value) })),
           latest: events.filter((e) => e.kind === 'cart').slice(0, 10).map((e) => ({ at: `${localDay(new Date(e.at))} ${new Date(e.at).toTimeString().slice(0, 5)}`, by: staffName(st, e.by), items: e.lines.slice(0, 4) })) };
       }
+      if (kind === 'auditor') {
+        if (!owner) return NO;
+        if (!app.feature('auditor')) return { error: '«المدقق المالي» ميزة غير مفعّلة — تُفعَّل من الإعدادات ← الميزات' };
+        link('/auditor', 'المدقق المالي');
+        const r = await app.auditor.report();
+        return { period: `آخر ${r.days} يومًا`, currency: code, confirmed_loss: money(r.totals.lost), missed_or_to_review: money(r.totals.check), stuck_money: money(r.totals.stuck),
+          findings: r.findings.slice(0, 10).map((f) => ({ kind: AUDIT_KINDS[f.kind].label, title: f.title, amount: f.amount ? money(f.amount) : null, details: f.text })),
+          could_not_check: r.coverage.map((x) => x.title), note: 'لا تجمع الأنواع الثلاثة معًا. ما يخص موظفًا «يحتاج مراجعة» لا اتهام.' };
+      }
       if (kind === 'goods_back') {
         if (!can('purchases')) return NO;
         const rows = await app.goodsBack.list();
@@ -313,7 +323,7 @@ export function extraTools(env) {
         return { currency: code, open_cards: open.length, money_left_in_cards: money(open.reduce((a, c) => a + c.left, 0)), cards: open.slice(0, 15).map((c) => ({ card: c.name, sold_for: money(c.sold), left: money(c.left), sold_on: localDay(new Date(c.created_at)) })),
           coupons: app.gifts.coupons().map((c) => ({ code: c.code, discount: couponValue(c, code), conditions: couponText(c, code), stopped: c.active === false, invoices: use.get(c.code)?.count || 0, sales: money(use.get(c.code)?.total || 0) })) };
       }
-      return { error: 'kind: goods_back | partners | gift_cards | credit_dues | special_prices | supplier_orders | shared_invoices | shops | reps | cash_app_balance | removed_items' };
+      return { error: 'kind: auditor | goods_back | partners | gift_cards | credit_dues | special_prices | supplier_orders | shared_invoices | shops | reps | cash_app_balance | removed_items' };
     },
 
     // ---------- شرح التطبيق وفتح الشاشات ----------

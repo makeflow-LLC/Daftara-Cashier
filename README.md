@@ -499,6 +499,21 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
+## Financial auditor (1.67.0, experimental)
+`/auditor`, owner only, behind the `auditor` feature flag (off for every shop type until the owner turns it on). No new table or column.
+
+- **Rules find, AI explains.** `domain/auditor.js` (`runAudit`) is pure and runs on the device: 19 checks over 90/30/7 days. Every
+  check in `tests/auditor.test.mjs` has a case it must find and a look-alike it must stay silent about. Add both with a new check.
+- Money has three kinds that are never added together: `lost` (gone), `check` (missed profit, or needs a look) and `stuck` (still
+  yours). Texts about an employee say "needs a look", never blame. Findings below `auditFloor` are not shown.
+- `features/auditor/repo.js` loads the records and keeps `settings.auditor = { known, fixes }`: what the owner already knows about, and
+  the prices corrected here. `fixGains` counts what those corrections earned from real later sales only.
+- `glance()` runs once a day after the home page is drawn: a line appears for something new, or once a week. Nothing new, no line.
+- **Explanation**: `domain/audit-explain.js` builds the text (employees and suppliers become `EMP_A`/`SUP_A`; customer names and
+  transfer senders are left out) and `task: 'audit'` in `site/ai/index.php` answers in a strict JSON shape. `readExplain` drops every
+  sentence with a number that is not in that finding, an accusation, a link or an unknown code. It costs one daily question.
+- The assistant reads the same results through `get_more_records` kind `auditor` (tools version 5).
+
 ## Returns to suppliers, remote approval, partners, gift cards and nearby tills (1.66.0)
 None of these adds a table or a column.
 

@@ -349,6 +349,34 @@ const goodsBackOn = async () => {
   const last = (await app.db.invoices.where('type').equals('purchase').toArray()).filter((i) => i.supplier_id === a.id).sort((x, y) => (x.created_at < y.created_at ? 1 : -1))[0];
   await app.db.invoices.update(last.id, { created_at: new Date(Date.now() - 10 * 86400000).toISOString() });
 };
+// المدقق المالي: صنف يُباع تحت تكلفته، وآخر غلا على المحل وسعره كما هو، ودرج نقص مرتين، وبضاعة واقفة
+const auditorOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { makeLine } = await import('/src/domain/cart.js');
+  if (app.feature('auditor')) return;
+  await app.updateShopSettings({ features: { ...app.features, auditor: true } });
+  const at = (days, h = 12) => { const d = new Date(Date.now() - days * 86400000); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+  const make = async (name, cost_price, sell_price, opening_qty) => {
+    const { product } = await app.products.save({ name, sell_price, cost_price, currency: 'ILS', unit_id: 'pcs', opening_qty });
+    await app.db.products.update(product.id, { created_at: at(80) });
+    return { ...product, created_at: at(80) };
+  };
+  const oil = await make('زيت ذرة 1.8 لتر', 1650, 1500, 60000), rice = await make('أرز بسمتي 5 كيلو', 2600, 3000, 90000);
+  await make('مكسرات مشكلة 500 غم', 1800, 2600, 30000);
+  const sell = async (p, qty, days) => {
+    const line = makeLine(p, { qty, avgCost: p.cost_price });
+    const { invoice } = await app.sales.checkout({ lines: [line], payments: [{ kind: 'cash', method_id: null, amount: Math.round((line.unit_price * qty) / 1000) }] });
+    await app.db.invoices.update(invoice.id, { created_at: at(days) });
+    await app.db.invoice_lines.where('invoice_id').equals(invoice.id).modify({ created_at: at(days) });
+  };
+  for (let i = 0; i < 14; i++) await sell(oil, 2000, 2 + i * 2);
+  for (let i = 0; i < 10; i++) await sell(rice, 1000, 30 + i * 3);
+  await app.db.price_history.add({ id: crypto.randomUUID(), product_id: rice.id, old_sell: 3000, new_sell: 3000, old_cost: 2200, new_cost: 2600, reason: 'purchase', created_at: at(24) });
+  for (let i = 0; i < 12; i++) await sell(rice, 2000, 1 + i);
+  for (const [days, difference] of [[3, -6500], [10, -4000]]) {
+    await app.db.cash_sessions.add({ id: crypto.randomUUID(), opened_at: at(days, 8), closed_at: at(days, 22), opening_cash: 20000, counted: 80000, difference, expected: {}, updated_at: at(days, 22) });
+  }
+};
 const partnersOn = async () => {
   const { app } = await import('/src/core/app.js');
   await app.partners.save({ people: [{ name: 'أبو محمد', bp: 6000 }, { name: 'سعيد', bp: 4000 }], from: `${new Date().toLocaleDateString('en-CA').slice(0, 8)}01` });
@@ -377,6 +405,7 @@ const SHOTS = [
   { name: 'goodsback', path: '/inventory/goodsback', before: goodsBackOn, wait: 900 }, { name: 'goodsback-terms', path: '/inventory/goodsback', wait: 900, steps: [{ click: '.section .row-tap' }] },
   { name: 'nearby', path: '/nearby' }, { name: 'nearby-code', path: '/nearby', steps: [{ click: 'text=ابدأ من هذا الجهاز', wait: 3800 }] },
   { name: 'gifts', path: '/gifts', before: giftsOn }, { name: 'gifts-pay', path: '/sale', wait: 900, steps: [{ click: '.paybar .btn-primary' }] },
+  { name: 'auditor', path: '/auditor', before: auditorOn, wait: 1500 }, { name: 'auditor-price', path: '/auditor', wait: 1500, steps: [{ click: '.aud-acts .btn-primary' }] },
   { name: 'partners', path: '/partners', before: partnersOn, wait: 900 }, { name: 'partners-one', path: '/partners', wait: 900, steps: [{ click: '.page .list .row:nth-child(2)' }] },
   { name: 'supply', path: '/inventory/orders/view?id={supply}', before: supplyOn }, { name: 'supply-arrive', path: '/inventory/purchase', steps: [{ click: '.paybtn' }] },
   { name: 'shared', path: '/shared', before: sharedOn }, { name: 'shared-review', path: '/inventory/purchase?shared=ABCD23EFGHJK', wait: 900 }, { name: 'shared-short', path: '/shared?sent={short}', wait: 900 },

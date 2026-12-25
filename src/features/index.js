@@ -33,6 +33,7 @@ import { renderCount } from './inventory/count.js';
 import { renderAssistant } from './inventory/assistant.js';
 import { renderSupplies, renderSupply } from './inventory/supply.js';
 import { renderGoodsBack } from './inventory/goodsback.js';
+import { renderAuditor } from './auditor/auditor.js';
 import { renderWarehouses, renderWarehouse, renderTransfer } from './inventory/warehouses.js';
 import { renderExpenses } from './expenses/expenses.js';
 import { renderPayroll } from './expenses/payroll.js';
@@ -189,6 +190,8 @@ export const MODULES = [
     { path: '/transfers/match', perm: 'cash', tab: 'settings', chrome: false, render: renderMatch },
   ] },
   { id: 'cash', routes: [{ path: '/cash', perm: 'drawer', tab: 'settings', chrome: false, render: renderCash }] },
+  // المدقق المالي: أين ضاع المال وبكم (صاحب المحل وحده)
+  { id: 'auditor', routes: [{ path: '/auditor', perm: 'owner', tab: 'settings', chrome: false, render: renderAuditor }] },
   // سجل التعديلات: من غيّر ماذا ومتى (صاحب المحل وحده)
   { id: 'trail', routes: [{ path: '/trail', perm: 'owner', tab: 'settings', chrome: false, render: renderTrail }] },
   { id: 'invoices', routes: [{ path: '/invoices', tab: 'settings', chrome: false, render: renderInvoices }] },

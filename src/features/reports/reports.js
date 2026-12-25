@@ -18,6 +18,7 @@ import { sendFile } from '../invoices/share.js';
 import { staffName } from '../../domain/staff.js';
 import { navigate } from '../../core/router.js';
 import { healthBanner } from './health.js';
+import { auditorLink } from '../auditor/auditor.js';
 import { uncostedNotice } from './uncosted.js';
 
 const KINDS = [['today', 'اليوم'], ['week', '7 أيام'], ['month', 'هذا الشهر'], ['lastMonth', 'الشهر الماضي'], ['year', 'هذه السنة'], ['lastYear', 'السنة الماضية'], ['custom', 'مخصص']];
@@ -211,6 +212,7 @@ export function renderReports(el) {
       h('button', { class: 'beta-banner daily-banner', type: 'button', onclick: () => navigate('/reports/daily') },
         icon('chart', 26), h('span', { class: 'row-main' }, h('strong', null, 'تقرير اليوم بالرسوم البيانية'), h('span', null, 'ملف PDF ملوّن: مقارنة بأمس والأسبوع الماضي، الساعات، الأكثر مبيعًا')), icon('chevron', 20)),
       healthBanner(),
+      auditorLink(),
       h('div', { class: 'product-actions' },
         button('PDF', { kind: 'outline', icon: 'receipt', onclick: () => exportFile('pdf') }),
         button('Excel', { kind: 'outline', icon: 'clipboard', onclick: () => exportFile('xlsx') })),

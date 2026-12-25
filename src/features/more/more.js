@@ -62,6 +62,7 @@ export function renderMore(el) {
       tile('scale', 'ميزان الكاش والتطبيق', 'blue', go('/liquidity'), isOwner),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
       tile('scale', 'المحاسبة والشيكات', 'green', go('/accounting'), can('cash') && app.feature('accounting')),
+      tile('search', 'المدقق المالي', 'teal', go('/auditor'), isOwner),
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner),
       tile('users', 'الشركاء', 'teal', go('/partners'), isOwner)),
     ...group('البضاعة',

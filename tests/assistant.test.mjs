@@ -86,13 +86,14 @@ test('proxy and app agree: every tool the proxy offers is implemented on the dev
   // تطبيق قديم (بلا v) لا يرى إلا ما كان يعرفه
   for (const n of names(v1)) assert.ok(app.includes(n), n);
   assert.ok(names(v1).length < names(v2).length);
-  assert.match(php, /\$v = max\(1, min\(4, \(int\)\(\$req\['v'\] \?\? 1\)\)\);/);
-  assert.equal(TOOLS_VERSION, 4);
+  assert.match(php, /\$v = max\(1, min\(5, \(int\)\(\$req\['v'\] \?\? 1\)\)\);/);
+  assert.equal(TOOLS_VERSION, 5);
   // نسخة 3 (1.62): أداة الميزات الأحدث وشاشاتها لا تُعرض على تطبيق أقدم، وأنواعها هي التي ينفّذها التطبيق
   assert.match(php, /if \(\$v >= 3\) \$tools\[\] = tool\('get_more_records'/);
   // ونسخة 4 (1.66) تضيف أنواعًا إليها
-  const four = php.match(/'enum' => \[\.\.\.\(\$v >= 4 \? \[([^\]]+)\] : \[\]\), ('credit_dues'[^\]]+)\]/);
-  const kinds = `${four[1]},${four[2]}`.split(',').map((x) => x.trim().replace(/'/g, ''));
+  // ونسخة 5 (1.67): المدقق المالي
+  const four = php.match(/'enum' => \[\.\.\.\(\$v >= 5 \? \[([^\]]+)\] : \[\]\), \.\.\.\(\$v >= 4 \? \[([^\]]+)\] : \[\]\), ('credit_dues'[^\]]+)\]/);
+  const kinds = `${four[1]},${four[2]},${four[3]}`.split(',').map((x) => x.trim().replace(/'/g, ''));
   const extra = read('src/features/ask/tools-extra.js');
   for (const k of kinds) assert.ok(extra.includes(`if (kind === '${k}')`), k);
   // النداءات لكل سؤال تكفي جولات النموذجين
@@ -102,7 +103,8 @@ test('proxy and app agree: every tool the proxy offers is implemented on the dev
   // كل شاشة يذكرها الوسيط يعرفها التطبيق
   const newer = php.match(/\$newScreens = \$v >= 3 \? '([a-z_, ]+)' : '';/)[1];
   const newest = php.match(/if \(\$v >= 4\) \$newScreens \.= '([a-z_, ]+)';/)[1];
-  const screens = (newer + newest + php.match(/screen واحدة من: ' \. \$newScreens \. '([a-z_, ]+) —/)[1]).split(',').map((x) => x.trim());
+  const fifth = php.match(/if \(\$v >= 5\) \$newScreens \.= '([a-z_, ]+)';/)[1];
+  const screens = (newer + newest + fifth + php.match(/screen واحدة من: ' \. \$newScreens \. '([a-z_, ]+) —/)[1]).split(',').map((x) => x.trim());
   assert.deepEqual(screens.sort(), Object.keys(SCREENS).sort());
 });
 
