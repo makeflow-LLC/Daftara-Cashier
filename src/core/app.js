@@ -35,6 +35,7 @@ import { createDues } from './dues.js';
 import { createExpenseRepo } from '../features/expenses/repo.js';
 import { createPayroll } from './payroll.js';
 import { createAgenda } from './agenda.js';
+import { createLiquidity } from './liquidity.js';
 import { createChat } from './chat.js';
 import { createAccountingRepo } from '../features/accounting/repo.js';
 import { createOrderRepo } from '../features/orders/repo.js';
@@ -193,12 +194,14 @@ export const app = {
     app.reminders = createReminders(app, { toast: (...a) => bus.emit('toast', a), emit: () => bus.emit('reminders', app.reminders.due) });
     app.dues = createDues(app, { toast: (...a) => bus.emit('toast', a), emit: () => bus.emit('dues') });
     app.payroll = createPayroll(app, { toast: (...a) => bus.emit('toast', a) });
+    app.liquidity = createLiquidity(app, { clock });
     app.agenda = createAgenda(app);
     app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, lock: () => lockOf(app.shop?.settings), getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
     app.raff = createRaff(app, { toast: (...a) => bus.emit('toast', a) });
     bus.on('data', async (e) => {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب
+      app.liquidity.invalidate(e.tables);
       if (e.tables.includes('shops')) await app.loadShop();
       if (e.source === 'remote' && e.tables.some((t) => ['invoices', 'invoice_lines', 'payments', 'customer_entries'].includes(t))) app.invoicesPulled = true;
       if (e.source === 'remote' && e.tables.includes('serial_entries')) app.serialsPulled = true;

@@ -8,6 +8,7 @@ import { dueStatus, isDay } from './dues.js';
 
 export const SALARY = 'salary';
 export const ADVANCE = 'advance'; // سلفة موظف: تُخصم من راتب شهرها (period)
+export const CONVERT_FEE = 'عمولة تحويل'; // عمولة تحويل الكاش إلى رصيد أو العكس (domain/liquidity.js). المفتاح عربي ليُقرأ في إصدار أقدم
 
 export const EXPENSE_CATEGORIES = Object.freeze([
   { key: 'rent', name: 'إيجار', icon: 'store' },
@@ -22,6 +23,7 @@ export const EXPENSE_CATEGORIES = Object.freeze([
   { key: 'taxes', name: 'رسوم وضرائب', icon: 'clipboard' },
   { key: 'other', name: 'أخرى', icon: 'tag' },
   { key: ADVANCE, name: 'سلف الموظفين', icon: 'users' }, // في الآخر: رقم الحساب في الدفاتر من ترتيب القائمة
+  { key: CONVERT_FEE, name: CONVERT_FEE, icon: 'swap' },
 ]);
 
 /** البنود بترتيب الاختيار: السلف بعد الرواتب. advances: لصاحب المحل وحده. */

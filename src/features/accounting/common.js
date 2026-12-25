@@ -57,7 +57,7 @@ export function moneyPicker(choices, { selected = undefined, outside = null, onc
   const el = h('div', { class: 'chips' });
   const paint = () => fill(el,
     ...choices.filter((c) => c.id !== hidden).map((c) => h('button', { class: `chip ${cur0 === c ? 'on' : ''}`, type: 'button', onclick: () => { cur0 = c; paint(); if (onchange) onchange(c); } },
-      icon(c.drawer ? 'cash' : c.box ? 'safe' : 'bank', 16), c.name)),
+      icon(c.drawer ? 'cash' : c.pocket ? 'wallet' : c.box ? 'safe' : 'bank', 16), c.name)),
     outside ? h('button', { class: `chip ${cur0 ? '' : 'on'}`, type: 'button', onclick: () => { cur0 = null; paint(); if (onchange) onchange(null); } }, outside) : null);
   paint();
   return {

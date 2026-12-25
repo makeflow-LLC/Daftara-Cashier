@@ -7,6 +7,7 @@ import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { addDays, dueStatus, dueText, isDay } from '../../domain/dues.js';
 import { localDay, AR_DATE } from '../../domain/offers.js';
+import { ACCEPTS } from '../../domain/liquidity.js';
 import { app } from '../../core/app.js';
 
 /** «الخميس، 26 تشرين الثاني» */
@@ -48,10 +49,21 @@ export function duePicker(initial = null) {
   return { el: h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'موعد الدفع (نذكّرك قبله)'), chips, label, date), value: () => value };
 }
 
+/** ماذا يقبل التاجر منك؟ حقل لصاحب المحل إن شغّل ميزان الكاش والتطبيق، وإلا null. value() → 'any' | 'app' | 'cash'. */
+export function acceptsPicker(supplierId) {
+  if (!app.liquidity.config()) return null;
+  let value = app.liquidity.accepts(supplierId);
+  const chips = h('div', { class: 'chips' });
+  const paint = () => fill(chips, ...Object.entries(ACCEPTS).map(([k, label]) => h('button', { class: `chip ${value === k ? 'on' : ''}`, type: 'button', 'aria-pressed': String(value === k), onclick: () => { value = k; paint(); } }, label)));
+  paint();
+  return { el: h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'ماذا يقبل منك؟'), chips, h('span', { class: 'field-hint' }, 'ننبّهك قبل الموعد إن لم يكفِ ما معك منه.')), value: () => value };
+}
+
 /** ورقة «متى تدفع له؟». onDone بعد الحفظ. */
 export function dueSheet(s, onDone = null, { title = null } = {}) {
   const cur = app.dues.get(s.id);
   const picker = duePicker(cur ? cur.date : null);
+  const accepts = acceptsPicker(s.id);
   const note = input({ maxlength: 60, value: cur?.note || '', placeholder: 'شيك، دفعة أولى… (اختياري)' });
   let busy = false;
   openSheet((close) => h('form', {
@@ -62,6 +74,7 @@ export function dueSheet(s, onDone = null, { title = null } = {}) {
       try {
         const v = picker.value();
         await setSupplierDue(s.id, v, note.value);
+        if (accepts) await app.liquidity.setAccepts(s.id, accepts.value());
         feedback.ok(); close();
         toast(v ? `سنذكّرك بالدفع لـ ${s.name} ${dueText(dueStatus(v, localDay()).days)}` : 'أُلغي موعد الدفع', { kind: 'ok', ms: 3500 });
         if (onDone) onDone(v);
@@ -69,7 +82,7 @@ export function dueSheet(s, onDone = null, { title = null } = {}) {
     },
   },
     h('p', { class: 'muted' }, 'نذكّرك قبل الموعد بثلاثة أيام، ويوم الموعد، وكل يوم بعده حتى تدفع أو تؤجّل.'),
-    picker.el, field('ملاحظة', note),
+    picker.el, accepts ? accepts.el : null, field('ملاحظة', note),
     button('حفظ الموعد', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
   ), { title: title || `متى تدفع لـ ${s.name}؟` });
 }

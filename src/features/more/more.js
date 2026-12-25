@@ -58,6 +58,7 @@ export function renderMore(el) {
     ...group('المال',
       tile('cash', can('cash') ? 'الصندوق' : 'صندوقي', 'amber', go('/cash'), can('drawer')),
       tile('swap', 'التحويلات والمطابقة', 'teal', go('/transfers'), can('cash')),
+      tile('scale', 'ميزان الكاش والتطبيق', 'blue', go('/liquidity'), isOwner),
       tile('coins', 'المصاريف', 'pink', go('/expenses'), can('cash')),
       tile('scale', 'المحاسبة والشيكات', 'green', go('/accounting'), can('cash') && app.feature('accounting')),
       tile('users', 'الرواتب', 'violet', go('/payroll'), isOwner)),

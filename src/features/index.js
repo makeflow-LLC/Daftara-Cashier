@@ -38,6 +38,7 @@ import { renderCheques } from './accounting/cheques.js';
 import { renderTrial, renderLedger, renderJournal, renderStatements } from './accounting/books.js';
 import { renderCenters } from './accounting/centers.js';
 import { renderClosing } from './accounting/closing.js';
+import { renderLiquidity } from './liquidity/liquidity.js';
 import { renderOrders } from './orders/orders.js';
 import { renderQuotes } from './quotes/quotes.js';
 import { renderInstallments } from './installments/installments.js';
@@ -125,6 +126,8 @@ export const MODULES = [
       { path: '/payroll', perm: 'owner', tab: 'settings', chrome: false, render: renderPayroll },
     ],
   },
+  // ميزان الكاش والتطبيق: لصاحب المحل وحده
+  { id: 'liquidity', routes: [{ path: '/liquidity', perm: 'owner', tab: 'settings', chrome: false, render: renderLiquidity }] },
   { id: 'chat', routes: [{ path: '/chat', tab: 'settings', chrome: false, render: renderChat }] },
   {
     // المحاسبة: الصناديق والسندات والشيكات (من له الصندوق)، والدفاتر (من له التقارير ويرى الأرباح — تتحقق الشاشة نفسها)
