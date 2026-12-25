@@ -20,7 +20,8 @@ dump() {
 # يضغط على أول عنصر نصّه (أو وصفه) يحتوي $1، كما يراه UiAutomator داخل الـ WebView
 tap() {
   local covered= scrolled=
-  for try in $(seq 1 15); do
+  # 25: «المزيد» صفحة طويلة، و«الإعدادات» في آخرها تحتاج أكثر من عشر تمريرات
+  for try in $(seq 1 25); do
     dump
     xy=$(python3 - "$1" "$scrolled" <<'PY'
 import re, sys
