@@ -38,9 +38,12 @@ function knock(host, port, ms) {
   });
 }
 
+/** عناوين هذا الحاسوب على شبكاته المحلية. */
+const ownIps = () => Object.values(os.networkInterfaces()).flat().filter((n) => n && n.family === 'IPv4' && !n.internal && isLocal(n.address)).map((n) => n.address);
+
 /** يبحث عن طابعات (منفذ 9100 مفتوح) على شبكات هذا الحاسوب: آخر خانة من 1 إلى 254. */
 async function scanNet(port = 9100) {
-  const own = Object.values(os.networkInterfaces()).flat().filter((n) => n && n.family === 'IPv4' && !n.internal && isLocal(n.address)).map((n) => n.address);
+  const own = ownIps();
   const hosts = [...new Set(own.map((a) => a.split('.').slice(0, 3).join('.')))].slice(0, 4)
     .flatMap((net) => Array.from({ length: 254 }, (_, i) => `${net}.${i + 1}`)).filter((h) => !own.includes(h));
   const found = [];
@@ -119,4 +122,4 @@ async function stopReading() {
   await closePort(me.path);
 }
 
-module.exports = { isLocal, sendNet, scanNet, listPorts, writePort, closePort, startReading, stopReading };
+module.exports = { isLocal, ownIps, sendNet, scanNet, listPorts, writePort, closePort, startReading, stopReading };

@@ -19,6 +19,7 @@ import { createSms } from './sms.js';
 import { createReminders } from './reminders.js';
 import { createSupabase } from '../sync/supabase.js';
 import { createSyncEngine } from '../sync/engine.js';
+import { createNearby } from './nearby.js';
 import { startScheduler } from '../sync/scheduler.js';
 import { createMediaSync } from '../sync/media.js';
 import { createMedia } from './media.js';
@@ -227,6 +228,7 @@ export const app = {
     app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, lock: () => lockOf(app.shop?.settings), getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
     app.approvals = createApprovals(app, { clock });
+    app.nearby = createNearby(app, { bus });
     app.raff = createRaff(app, { toast: (...a) => bus.emit('toast', a) });
     bus.on('data', async (e) => {
       app.accounting.invalidate(); // الدفاتر محسوبة من السجلات: أي تغيّر يعيد حسابها عند الطلب

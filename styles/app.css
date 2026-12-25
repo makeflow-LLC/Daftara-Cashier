@@ -2569,3 +2569,14 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .partner-pct{display:flex;align-items:center;gap:6px;flex:none;width:104px;font-weight:700}
 .partner-pct .input{text-align:center}
 .row-end.two{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+
+/* ---------- أجهزة معًا بلا إنترنت ---------- */
+.nearby-top{text-align:center;margin:var(--space-4) 0}
+.nearby-top h2{font-size:1.2rem;margin:var(--space-2) 0}
+.nearby-lead{text-align:center;font-weight:700;margin:var(--space-3) 0}
+.nearby-qr{width:80vw;max-width:320px;margin:var(--space-3) auto;padding:var(--space-2);background:#fff;border-radius:var(--radius-md)}
+.nearby-qr svg{display:block;width:100%;height:auto}
+.nearby-steps{list-style:none;margin:0;padding:0}
+.nearby-steps li{display:flex;gap:var(--space-2);align-items:flex-start;margin-bottom:var(--space-2)}
+.nearby-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.nearby-note{margin-top:var(--space-3)}

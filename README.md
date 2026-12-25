@@ -499,7 +499,7 @@ For shops that take an order now and hand it over later (print shops, tailors, r
   `invoices.branch_id` and in the movements of the sale; returns made by the rep go to the car, and a void always goes back to the
   invoice's own place. `/reps` computes the day from the records (`repDay`); an invoice voided by someone else leaves the rep's cash.
 
-## Returns to suppliers, remote approval, partners and gift cards (1.64.0)
+## Returns to suppliers, remote approval, partners, gift cards and nearby tills (1.64.0)
 None of these adds a table or a column.
 
 - `/inventory/goodsback` ("what can I return?"): the supplier's terms are in `settings.returnTerms[supplierId]`; everything else is
@@ -512,6 +512,12 @@ None of these adds a table or a column.
 - `/gifts`: a gift card is a customer row with `source = 'gift'` and its code in `external_ref`. Selling it is a customer payment and
   spending it is a sale from the customer's balance (`notes.bal`), so the books carry it as money owed until it is spent. Such rows
   are left out of `customers.list()`. Coupons are `settings.coupons`; `notes.coupon` on the invoice is the only record of use.
+- `/nearby`: two devices of one shop talk directly over the local network, with no server and no ICE servers. The WebRTC offer and
+  answer are packed into QR codes (`domain/nearby.js`); Android and Windows supply their own LAN address because the browser may hide
+  it behind an mDNS name. `core/nearby.js` holds the connection and `sync/nearby.js` moves rows: everything in the outbox, plus rows
+  newer than the peer's last sync. Rows the peer has not uploaded also enter this device's outbox, so whichever gets internet first
+  uploads both. The outbox entry keeps `peer`, the version received from the other device, as the base for the next merge.
+  `shops` (settings) and images are never exchanged this way.
 
 ## One invoice, two books (1.62.0)
 

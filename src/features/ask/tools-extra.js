@@ -307,7 +307,7 @@ export function extraTools(env) {
       }
       if (kind === 'gift_cards') {
         const [cards, use] = await Promise.all([app.gifts.list(), app.gifts.usage()]);
-        link('/gifts', 'القسائم وبطاقات الهدايا');
+        link('/gifts', 'القسائم والهدايا');
         const open = cards.filter((c) => c.left > 0);
         // الرمز لا يُرسل: من يعرفه يشتري به
         return { currency: code, open_cards: open.length, money_left_in_cards: money(open.reduce((a, c) => a + c.left, 0)), cards: open.slice(0, 15).map((c) => ({ card: c.name, sold_for: money(c.sold), left: money(c.left), sold_on: localDay(new Date(c.created_at)) })),

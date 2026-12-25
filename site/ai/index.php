@@ -210,7 +210,7 @@ if ($v >= 4) $instructions .= <<<TXT
 - «شو أرجّع للتاجر» و«مين بيقبل يرجّع» وما لن يُباع قبل موعد إرجاعه ← goods_back (name = التاجر).
 - «كم نصيب شريكي» و«كم سحب» و«كم باقي له» ← partners.
 - بطاقات الهدايا وما بقي فيها، والقسائم وكم فاتورة جاءت بها ← gift_cards. لا تطلب رمز بطاقة ولا تذكره.
-«احفظ له الباقي»، وأكثر من باركود للصنف، وموافقة المدير من جواله، وبيع بطاقة أو عمل قسيمة، وكتابة شرط تاجر، وسحب شريك: اشرحها بـ how_to وأظهر الشاشة.
+«احفظ له الباقي»، وأكثر من باركود للصنف، وموافقة المدير من جواله، وبيع بطاقة أو عمل قسيمة، وكتابة شرط تاجر، وسحب شريك، ووصل جهازين للمحل بلا إنترنت (nearby): اشرحها بـ how_to وأظهر الشاشة.
 TXT;
 if ($tier === 'fast') $instructions .= "\n- إن كان الطلب طويلًا أو معقدًا أو لم تفهمه جيدًا أو لم تجد ما يطابقه، فاستدعِ escalate بدل التخمين.";
 if ($context !== '') $instructions .= "\n\n" . $context;
@@ -250,7 +250,7 @@ if ($v >= 2) {
   $range = ['period' => $period, 'from' => ['type' => 'string', 'description' => 'YYYY-MM-DD بدل period لفترة مخصصة'], 'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD (داخل في الفترة)']];
   $str = ['type' => 'string']; $num = ['type' => 'number'];
   $newScreens = $v >= 3 ? 'supplier_orders, shared_invoices, shops, reps, cash_app_balance, ' : '';
-  if ($v >= 4) $newScreens .= 'goods_back, gift_cards, partners, ';
+  if ($v >= 4) $newScreens .= 'goods_back, gift_cards, partners, nearby, ';
   $saleItems = $items;
   $saleItems['items']['properties']['price'] = ['type' => 'number', 'description' => 'للبيع فقط وحين يذكر المستخدم سعرًا خاصًا لهذه الفاتورة: سعر الوحدة'];
   $tools = [

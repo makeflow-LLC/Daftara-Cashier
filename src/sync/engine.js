@@ -68,6 +68,17 @@ export function worthUploading({ sales = 0, products = 0 } = {}) {
   return sales > 0 || products >= UPLOAD_AFTER_PRODUCTS;
 }
 
+/** مخزون صنف من حركاته كلها (في المحل وفي كل مخزن): بعد وصول حركات من جهاز آخر. */
+export async function rebuildStock(db, productId) {
+  const mv = await db.movements.where('product_id').equals(productId).toArray();
+  const { shop, warehouses } = foldByLocation(mv);
+  let last = null;
+  for (const m of mv) if (m.type === 'sale' && (!last || m.created_at > last)) last = m.created_at;
+  await db.stock.put({ product_id: productId, ...shop, last_sale_at: last });
+  await db.wh_stock.where('product_id').equals(productId).delete();
+  for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: productId, ...w });
+}
+
 export function createSyncEngine({ db, api, getContext, emit = () => {}, now = () => new Date().toISOString(), gate = null }) {
   let running = null;
   let status = { state: 'idle', pending: 0, lastSyncAt: null, error: null };
@@ -195,10 +206,12 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
     const local = pending && pending.base ? await db.table(t.name).get(remote.id) : null;
     if (!local) return null;
     const theirs = { ...remote };
+    // عُدّل هنا فوق نسخة جهاز قريب (nearby.js)، وهي ما على الخادم الآن: هي أصل التعديل
+    const base = pending.peer && Date.parse(pending.peer.updated_at) === Date.parse(remote.updated_at) ? pending.peer : pending.base;
     // سجل رُفع ناقصًا إلى خادم أقدم (resendStripped): الفارغ هناك في عمود جديد «لم يصل» لا «مُسح»
     if (pending.full) for (const c of LATE_COLUMNS[t.name]) if (sameValue(theirs[c], t.columns[c])) delete theirs[c];
     const cols = Object.keys(t.columns);
-    const out = mergeRow(pending.base, local, theirs, cols);
+    const out = mergeRow(base, local, theirs, cols);
     const changed = cols.some((c) => !sameValue(out[c], local[c]));
     // عمود غائب عن الخادم كعمود فارغ: إن كانت له قيمة هنا فما زالت تنتظر الرفع
     const there = (c) => (c in remote ? remote[c] : t.columns[c]);
@@ -441,20 +454,10 @@ export function createSyncEngine({ db, api, getContext, emit = () => {}, now = (
         n++;
       }
       // المخزون من الحركات: نعيد حساب الأصناف التي وصلتها حركات من جهاز آخر
-      for (const pid of touched) await rebuildStock(pid);
+      for (const pid of touched) await rebuildStock(db, pid);
       return n;
     });
     if (changed) emit({ tables: [t.name], source: 'remote' });
-  }
-
-  async function rebuildStock(productId) {
-    const mv = await db.movements.where('product_id').equals(productId).toArray();
-    const { shop, warehouses } = foldByLocation(mv);
-    let last = null;
-    for (const m of mv) if (m.type === 'sale' && (!last || m.created_at > last)) last = m.created_at;
-    await db.stock.put({ product_id: productId, ...shop, last_sale_at: last });
-    await db.wh_stock.where('product_id').equals(productId).delete();
-    for (const [branchId, w] of warehouses) await db.wh_stock.put({ branch_id: branchId, product_id: productId, ...w });
   }
 
   /** محل أُنشئ على هذا الجهاز ولم يُرفع بعد، ولم يُستعمل فعلًا: يبقى على الجهاز (worthUploading). */

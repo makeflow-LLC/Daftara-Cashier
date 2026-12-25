@@ -1,4 +1,4 @@
-// «القسائم وبطاقات الهدايا»: بيع بطاقة هدية ومعرفة الباقي فيها، وقسائم الخصم وكم استُعملت.
+// «القسائم والهدايا»: بيع بطاقة هدية ومعرفة الباقي فيها، وقسائم الخصم وكم استُعملت.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, button, input, field, money } from '../../ui/components.js';
@@ -126,7 +126,7 @@ export function codeSheet(onCode) {
 
 export function renderGifts(el) {
   const body = h('div', { class: 'page' });
-  el.append(header('القسائم وبطاقات الهدايا', { back: true }), body);
+  el.append(header('القسائم والهدايا', { back: true }), body);
   let turn = 0;
   async function load() {
     const mine = ++turn;

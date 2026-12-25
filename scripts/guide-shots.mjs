@@ -375,6 +375,7 @@ const SHOTS = [
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
   { name: 'goodsback', path: '/inventory/goodsback', before: goodsBackOn, wait: 900 }, { name: 'goodsback-terms', path: '/inventory/goodsback', wait: 900, steps: [{ click: '.section .row-tap' }] },
+  { name: 'nearby', path: '/nearby' }, { name: 'nearby-code', path: '/nearby', steps: [{ click: 'text=ابدأ من هذا الجهاز', wait: 3800 }] },
   { name: 'gifts', path: '/gifts', before: giftsOn }, { name: 'gifts-pay', path: '/sale', wait: 900, steps: [{ click: '.paybar .btn-primary' }] },
   { name: 'partners', path: '/partners', before: partnersOn, wait: 900 }, { name: 'partners-one', path: '/partners', wait: 900, steps: [{ click: '.page .list .row:nth-child(2)' }] },
   { name: 'supply', path: '/inventory/orders/view?id={supply}', before: supplyOn }, { name: 'supply-arrive', path: '/inventory/purchase', steps: [{ click: '.paybtn' }] },

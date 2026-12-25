@@ -103,6 +103,7 @@ ipcMain.handle('send', (ev, target, b64) => answer(async () => {
   } else throw new Error('BAD_TARGET');
 }));
 ipcMain.handle('net:scan', () => answer(() => devices.scanNet()));
+ipcMain.handle('net:ips', () => devices.ownIps());
 ipcMain.handle('com:list', () => answer(() => devices.listPorts()));
 ipcMain.handle('scale:start', (ev, o) => answer(async () => {
   if (!isCom(o.path) || !isBaud(o.baud)) throw new Error('BAD_PORT');
@@ -199,8 +200,9 @@ function createWindow() {
     ev.preventDefault();
     if (external(url)) shell.openExternal(url);
   });
-  // لا كاميرا ولا ميكروفون ولا إشعارات: لا نحتاج أي إذن
-  win.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
+  // الكاميرا لمسح رمز وصل جهازين بلا إنترنت فقط (صفحاتنا وحدها، وبلا ميكروفون). لا إذن آخر
+  win.webContents.session.setPermissionRequestHandler((wc, perm, cb, d) => cb(perm === 'clipboard-sanitized-write'
+    || (perm === 'media' && wc.getURL().startsWith(ORIGIN) && Array.isArray(d?.mediaTypes) && d.mediaTypes.length > 0 && d.mediaTypes.every((t) => t === 'video'))));
 
   screens.init(win, ORIGIN + '/display.html', { devTools: !app.isPackaged });
   win.loadURL(ORIGIN + '/index.html');

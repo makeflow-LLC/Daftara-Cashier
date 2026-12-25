@@ -8,7 +8,7 @@ import { icon } from './icons.js';
 import { feedback } from './feedback.js';
 import { helpButton } from './components.js';
 import { normalizeBarcode } from '../domain/product.js';
-import { createDetector, cameraVideo, cameraStream } from './detector.js';
+import { createDetector, createQrDetector, cameraVideo, cameraStream } from './detector.js';
 
 const FORMATS = ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'CODE_128', 'CODE_39', 'CODE_93', 'ITF', 'CODABAR'];
 // الباركود يُحسب مرة واحدة ما دام أمام الكاميرا. ليُحسب ثانية: أبعد الكاميرا عنه (ثانية ونصف) ثم امسحه من جديد،
@@ -72,7 +72,8 @@ function plugin() {
  * (مثلًا ورقة إضافة صنف جديد)، ثم يعود وحده. continuous=false: يُغلق بعد أول باركود.
  * panel: عنصر اختياري يظهر أسفل الإطار (عدّاد، آخر صنف…).
  */
-export function openScanner({ title = 'امسح الباركود', onCode, continuous = true, panel = null, onClose = null } = {}) {
+export function openScanner({ title = 'امسح الباركود', onCode, continuous = true, panel = null, onClose = null, qr = false } = {}) {
+  const formats = qr ? ['QR_CODE'] : FORMATS;
   if (active) active.close();
   const native = plugin();
   let paused = false;
@@ -85,8 +86,8 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
 
   const status = h('div', { class: 'scan-status' });
   const manual = h('input', {
-    class: 'input scan-manual-input', type: 'text', inputmode: 'numeric', dir: 'ltr', autocomplete: 'off',
-    placeholder: 'أو اكتب الباركود هنا', enterkeyhint: 'done', 'aria-label': 'اكتب الباركود',
+    class: 'input scan-manual-input', type: 'text', inputmode: qr ? 'text' : 'numeric', dir: 'ltr', autocomplete: 'off',
+    placeholder: qr ? 'أو امسحه بقارئ الباركود هنا' : 'أو اكتب الباركود هنا', enterkeyhint: 'done', 'aria-label': 'اكتب الباركود',
   });
   const torchBtn = h('button', { class: 'icon-btn scan-torch', type: 'button', 'aria-label': 'الفلاش', onclick: toggleTorch, hidden: true }, icon('flash'));
   const frame = h('div', { class: 'scan-frame' }, h('span', { class: 'scan-laser' }));
@@ -155,7 +156,7 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
     try {
       const perm = await native.requestPermissions();
       if (perm.camera !== 'granted' && perm.camera !== 'limited') {
-        say('اسمح للتطبيق باستخدام الكاميرا من إعدادات الجوال، أو اكتب الباركود.', 'warn');
+        say(qr ? 'اسمح للتطبيق باستخدام الكاميرا من إعدادات الجوال.' : 'اسمح للتطبيق باستخدام الكاميرا من إعدادات الجوال، أو اكتب الباركود.', 'warn');
         feedback.error();
         return;
       }
@@ -165,12 +166,12 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
         if (b) handle(b.rawValue || b.displayValue);
       }));
       listeners.push(await native.addListener('scanError', () => say('تعذّرت قراءة الكاميرا، حاول مجددًا', 'warn')));
-      await native.startScan({ formats: FORMATS, lensFacing: 'BACK' });
+      await native.startScan({ formats, lensFacing: 'BACK' });
       if (closed) { native.stopScan(); return; }
       try { torchBtn.hidden = !(await native.isTorchAvailable()).available; } catch { /* */ }
-      const zoom = await setupZoom(native);
+      const zoom = qr ? null : await setupZoom(native); // رمز QR على شاشة: كبير وقريب، بلا تكبير
       if (zoom) frame.after(zoom);
-      say(SCAN_HINT);
+      say(qr ? 'وجّه الكاميرا إلى الرمز على شاشة الجهاز الآخر' : SCAN_HINT);
     } catch (e) {
       document.documentElement.classList.remove('scanning');
       say('الماسح يتجهّز لأول مرة (يحتاج إنترنت مرة واحدة). اكتب الباركود الآن.', 'warn');
@@ -180,7 +181,7 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
 
   async function startWeb() {
     const desktop = (globalThis.CASHIER_CONFIG || {}).flavor === 'desktop';
-    if (desktop || !navigator.mediaDevices?.getUserMedia) {
+    if ((desktop && !qr) || !navigator.mediaDevices?.getUserMedia) {
       say(desktop ? 'امسح بقارئ الباركود أو اكتبه هنا' : 'اكتب الباركود (الكاميرا تحتاج متصفحًا حديثًا)');
       setTimeout(() => manual.focus(), 100);
       return;
@@ -193,7 +194,7 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
       video.srcObject = stream;
       ui.prepend(video);
       video.play().catch(() => {});
-      const det = await createDetector();
+      const det = await (qr ? createQrDetector() : createDetector());
       if (closed) return;
       if (!det) { say('تعذّرت قراءة الباركود بهذا المتصفح. اكتبه هنا.', 'warn'); return; }
       let busy = false;
@@ -202,9 +203,10 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
         busy = true;
         try { const r = await det.detect(video); if (r[0]) handle(r[0]); } catch { /* إطار غير جاهز */ } finally { busy = false; }
       }, 200);
-      say('وجّه الكاميرا نحو الباركود');
+      say(qr ? 'وجّه الكاميرا إلى الرمز على شاشة الجهاز الآخر' : 'وجّه الكاميرا نحو الباركود');
     } catch {
-      say('لا يمكن فتح الكاميرا: اسمح للموقع باستخدامها، أو اكتب الباركود.', 'warn');
+      if (qr) setTimeout(() => manual.focus(), 100);
+      say(qr ? 'لا كاميرا هنا: امسح الرمز بقارئ باركود يقرأ QR، أو اسمح باستخدام الكاميرا.' : 'لا يمكن فتح الكاميرا: اسمح للموقع باستخدامها، أو اكتب الباركود.', 'warn');
     }
   }
 
@@ -224,7 +226,7 @@ export function openScanner({ title = 'امسح الباركود', onCode, conti
       if (closed) return;
       if (native) {
         try {
-          await native.startScan({ formats: FORMATS, lensFacing: 'BACK' });
+          await native.startScan({ formats, lensFacing: 'BACK' });
           document.documentElement.classList.add('scanning');
           await native.setZoomRatio({ zoomRatio: savedZoom() });
         } catch { /* */ }

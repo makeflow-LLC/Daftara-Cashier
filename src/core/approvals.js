@@ -16,7 +16,7 @@ export function createApprovals(app, { clock = () => new Date().toISOString() } 
   };
   const a = {
     /** يمكن السؤال عن بُعد؟ موظفون مفعّلون، والمزامنة تعمل على هذا الجهاز، وهناك إنترنت. */
-    ready: () => !!(app.staff && app.staff.enabled && app.sync && app.scheduler && app.chat.me() && navigator.onLine !== false),
+    ready: () => !!(app.staff && app.staff.enabled && app.sync && app.scheduler && app.chat.me() && (navigator.onLine !== false || app.nearby?.live())),
     ask: ({ perm, title, lines }) => write({ body: askBody({ perm, title, lines }) }),
     cancel: (askId) => write({ ref_id: askId, body: answerBody('cancel') }),
     async answer(ask, ok) {
