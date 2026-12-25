@@ -5,6 +5,7 @@ import { money, secretMoney, section, row, syncBadge, emptyState, helpButton } f
 import { rollNumber } from '../../ui/motion.js';
 import { startTour } from '../help/tour.js';
 import { feedback } from '../../ui/feedback.js';
+import { approvalBanner } from '../staff/remote.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { todaySummary, weekPulse } from '../../core/queries.js';
@@ -48,6 +49,7 @@ export function renderHome(el) {
   const guide = h('div');
   const dailyBox = h('div', null, dailyReportBanner());
   const chatBox = h('div');
+  const okBox = h('div'); // طلبات تنتظر موافقتي
   const updateBox = updateBanner();
   const lic = app.license.state;
   const urgent = lic.readOnly || lic.status === 'grace' || lic.daysLeft <= 3;
@@ -77,7 +79,7 @@ export function renderHome(el) {
       talk,
       // لا يُؤخَّر: توقف الاشتراك، ورسالة أو تعميم من أهل المحل، وطلب جديد من المتجر
       urgent ? licenseBanner() : null,
-      chatBox,
+      okBox, chatBox,
       raffBanner(),
       guide, // محل جديد: خطواته الثلاث قبل كل شيء، وتختفي حين تكتمل
       h('div', { class: 'home-sec' }, h('h2', { class: 'section-title' }, 'اختصاراتك'),
@@ -223,17 +225,20 @@ export function renderHome(el) {
   paintGoal();
   paintRep();
   paintChat();
+  const paintOk = async () => fill(okBox, approvalBanner(await app.approvals.pending()));
+  paintOk();
+  const offOk = bus.on('approvals', paintOk);
   const offChat = bus.on('chat', paintChat);
   const off = bus.on('data', (e) => {
     if (e.tables.includes('invoices') || e.tables.includes('expenses')) paintGoal();
     if (['invoices', 'payments', 'movements', 'branches'].some((t) => e.tables.includes(t))) paintRep();
     if (e.tables.some((t) => ['invoices', 'payments', 'cash_sessions', 'movements', 'products', 'customer_entries', 'customers', 'supplier_entries', 'suppliers', 'expenses'].includes(t))) paint();
-    if (e.tables.includes('messages')) paintChat();
+    if (e.tables.includes('messages')) { paintChat(); paintOk(); }
   });
   const offShop = bus.on('shop', paint);
   const offDaily = bus.on('dailyReport', () => fill(dailyBox, dailyReportBanner()));
   if (near) near.observe(talk);
-  return () => { if (near) near.disconnect(); document.body.classList.remove('talk-near'); off(); offChat(); offShop(); offDaily(); if (updateBox.cleanup) updateBox.cleanup(); };
+  return () => { if (near) near.disconnect(); document.body.classList.remove('talk-near'); off(); offChat(); offOk(); offShop(); offDaily(); if (updateBox.cleanup) updateBox.cleanup(); };
 }
 
 // الرئيسية تُرسم من جديد بعد كل بيع: حساب «يخلص قريبًا» (حركات 30 يومًا) يكفي مرة في الدقيقة وهي مفتوحة

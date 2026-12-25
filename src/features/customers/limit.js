@@ -1,5 +1,6 @@
 // حد دين الزبون في الواجهة: يُسأل قبل كل بيع آجل وكل دين يدوي. ضمن الحد يمر بلا سؤال.
-// فوق الحد: من يملك «يتجاوز حد دين الزبون» يؤكد بضغطة، وغيره يطلب موافقة من يملكها — يكتب رمزه على الجهاز نفسه.
+// فوق الحد: من يملك «يتجاوز حد دين الزبون» يؤكد بضغطة، وغيره يطلب موافقة من يملكها — يكتب رمزه على الجهاز نفسه،
+// أو يوافق من جواله وهو بعيد (features/staff/remote.js).
 // كل تجاوز يُكتب في سجل العمليات: من باع، ومن وافق، وبكم تجاوز.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
@@ -9,6 +10,7 @@ import { feedback } from '../../ui/feedback.js';
 import { formatMoney } from '../../domain/currency.js';
 import { whoHasPin, allowed, PIN_MAX } from '../../domain/staff.js';
 import { app } from '../../core/app.js';
+import { remoteApproval } from '../staff/remote.js';
 
 const cur = () => app.shop?.base_currency || 'ILS';
 
@@ -33,14 +35,16 @@ export async function creditGate(customerId, add, { what = 'بيع آجل' } = {
   const can = app.can('over_limit');
   return new Promise((resolve) => {
     let done = false;
-    const finish = (ok, approver = null) => {
+    let remote = null;
+    const finish = (ok, approver = null, far = false) => {
       if (done) return;
       done = true;
+      if (remote) remote.stop();
       resolve(ok);
       if (ok) {
         app.store.append('audit_log', {
           user_id: app.ctx.userId ?? null, action: 'credit_over_limit', entity: 'customer', entity_id: customerId,
-          data: { what, amount: add, limit: info.limit, balance: info.balance, over: info.over, by: app.user ? app.user.name : null, approved_by: approver },
+          data: { what, amount: add, limit: info.limit, balance: info.balance, over: info.over, by: app.user ? app.user.name : null, approved_by: approver, ...(far ? { remote: true } : {}) },
         }).catch(() => {});
       }
     };
@@ -62,6 +66,14 @@ export async function creditGate(customerId, add, { what = 'بيع آجل' } = {
         close();
         toast(`وافق ${who.name} على تجاوز حد الدين`, { kind: 'ok', ms: 3000 });
       };
+      if (!can) {
+        const m = (v) => formatMoney(v, cur());
+        remote = remoteApproval({ perm: 'over_limit', title: 'تجاوز حد الدين', lines: [['الزبون', info.name], [what === 'دين' ? 'دين جديد' : what, m(add)], ['حد الدين', m(info.limit)], ['عليه الآن', m(info.balance)], ['يصبح عليه', m(info.after)]] }, (by) => {
+          finish(true, by, true);
+          close();
+          toast(`وافق ${by} من جواله`, { kind: 'ok', ms: 3000 });
+        });
+      }
       const body = h('div', { class: 'limit-gate' });
       fill(body,
         h('div', { class: 'pay-change bad' }, h('span', null, 'فوق حد الدين بـ'), money(info.over)),
@@ -72,7 +84,7 @@ export async function creditGate(customerId, add, { what = 'بيع آجل' } = {
           ? button(what === 'دين' ? 'سجّل الدين رغم الحد' : 'بِع بالآجل رغم الحد', { block: true, size: 'lg', kind: 'danger', icon: 'check', onclick: () => { finish(true); close(); } })
           : h('form', { onsubmit: (e) => { e.preventDefault(); approve(); } },
             field('موافقة المدير: يكتب رمزه هنا', pin, 'صاحب المحل أو من أعطاه «يتجاوز حد دين الزبون»'), err,
-            button('موافقة', { type: 'submit', block: true, size: 'lg', icon: 'check' })),
+            button('موافقة', { type: 'submit', block: true, size: 'lg', icon: 'check' }), remote.el),
         button('تراجع', { block: true, kind: 'text', onclick: () => close() }),
         h('p', { class: 'muted small' }, info.limit === 0
           ? 'هذا الزبون لا يُباع له بالآجل. ادفع نقدًا أو بتحويل، أو غيّر حده من بطاقته.'

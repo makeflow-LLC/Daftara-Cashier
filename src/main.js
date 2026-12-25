@@ -1,5 +1,6 @@
 // نقطة البدء: يفتح قاعدة الجهاز، ثم الإعداد الأول أو الرئيسية. لا شيء ينتظر الإنترنت.
 import { app } from './core/app.js';
+import { onPendingApprovals } from './features/staff/remote.js';
 import { addRoute, mount, render, navigate, onRoute, setGuard } from './core/router.js';
 import { MODULES } from './features/index.js';
 import { mountShell } from './features/shell/shell.js';
@@ -60,6 +61,7 @@ async function start() {
   if (app.ctx.shopId) app.dues.start(); // مواعيد السداد للتجار: تذكير مرة في اليوم
   if (app.ctx.shopId) app.payroll.start(); // رواتب الموظفين: تذكير بما حان موعده
   app.chat.start(); // رسالة أو تعميم جديد من جهاز آخر
+  app.approvals.start(onPendingApprovals); // كاشير يطلب موافقة وأنت بعيد
   app.raff.start(); // متجر رفّ: نشر الأصناف وتوفّرها، والطلبات الجديدة
   app.notify = createNotifier(app, { navigate, toast, dailySettings });
   if (app.ctx.shopId) app.notify.start(); // تنبيهات تصل والتطبيق مغلق: مواعيد الصباح وملخص المساء

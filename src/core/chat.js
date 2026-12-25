@@ -76,10 +76,14 @@ export function createChat(app, { toast = () => {} } = {}) {
 
     start() {
       // رسالة أو تعميم وصل من جهاز آخر والمستخدم في شاشة أخرى: تنبيه قصير
+      let told = null; // آخر رسالة نبّهنا عنها: طلب موافقة أو إشعار قراءة لا يعيد التنبيه نفسه
       app.bus.on('data', async (e) => {
         if (e.source !== 'remote' || !e.tables.includes('messages')) return;
         app.bus.emit('chat');
         if (String(location.hash).startsWith('#/chat')) return;
+        const last = (await chat.all()).reduce((a, m) => (m.kind !== 'read' && (!a || m.created_at > a.created_at) ? m : a), null);
+        if (!last || last.id === told) return;
+        told = last.id;
         const u = await chat.unread();
         if (u.latest) toast(`تعميم جديد من ${u.latest.from_name || 'صاحب المحل'}`, { kind: 'info', ms: 5000 });
         else if (u.chats) toast(u.chats === 1 ? 'رسالة جديدة في المحادثة' : `${u.chats} رسائل جديدة في المحادثة`, { kind: 'info', ms: 4000 });
