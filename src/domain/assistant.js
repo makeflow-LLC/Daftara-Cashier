@@ -10,7 +10,7 @@ import { COACH_NAME } from './coach.js';
 
 export const AI_URL = 'https://makeflow.tech/apps/cashier/ai/';
 /** نسخة أدوات التطبيق: الوسيط يعرض على النموذج ما يعرف هذا التطبيق تنفيذه فقط (site/ai/index.php). */
-export const TOOLS_VERSION = 4;
+export const TOOLS_VERSION = 5;
 /** أقصى عدد جولات مع النموذج للسؤال الواحد. */
 export const MAX_ROUNDS = 8;
 /** جولات «fast» قبل أن نعدّه متعثرًا. */
@@ -251,6 +251,7 @@ export const SCREENS = Object.freeze({
   supplier_orders: { route: '/inventory/orders', label: 'طلبيات التجار', perm: 'purchases' },
   shared_invoices: { route: '/shared', label: 'فواتير التجار' },
   goods_back: { route: '/inventory/goodsback', label: 'ماذا أرجّع؟', perm: 'purchases' },
+  auditor: { route: '/auditor', label: 'المدقق المالي', perm: 'owner', feature: 'auditor' },
   gift_cards: { route: '/gifts', label: 'القسائم والهدايا' },
   nearby: { route: '/nearby', label: 'أجهزة معًا بلا إنترنت' },
   partners: { route: '/partners', label: 'الشركاء', perm: 'owner' },

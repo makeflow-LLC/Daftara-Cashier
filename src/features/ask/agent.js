@@ -104,6 +104,13 @@ export async function readImages(images, want = 'auto', more = {}) {
   return textOf(r.output || []);
 }
 
+/** يشرح نتائج المدقق المالي: نصها (domain/audit-explain.js) ← JSON خام يُفحص قبل العرض. يُحسب سؤالًا واحدًا. */
+export async function explainAudit(report) {
+  const q = newId();
+  const r = await patient(() => post({ task: 'audit', tier: 'smart', report, v: TOOLS_VERSION, q }));
+  return textOf(r.output || []);
+}
+
 const ERRORS = {
   'daily limit': 'انتهت أسئلة المساعد الذكي لليوم — الأسئلة المعتادة تُجاب من الجهاز حتى الغد.',
   'too long': 'الطلب أطول مما أستطيع الآن — قسّمه لطلبات أقصر.',

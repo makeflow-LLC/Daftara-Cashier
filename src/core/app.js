@@ -35,6 +35,7 @@ import { createInventoryRepo } from '../features/inventory/repo.js';
 import { createCashRepo } from '../features/cash/repo.js';
 import { createTransferRepo } from '../features/transfers/repo.js';
 import { createTrailRepo } from '../features/trail/repo.js';
+import { createAuditor } from '../features/auditor/repo.js';
 import { createWalletRepo } from '../features/wallet/repo.js';
 import { createDues } from './dues.js';
 import { createExpenseRepo } from '../features/expenses/repo.js';
@@ -195,6 +196,11 @@ export const app = {
     app.gifts = createGifts({ db: app.db, store: app.store, customers: app.customers, products: app.products, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch) });
     app.partners = createPartners({ accounting: app.accounting, getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch), allowed: () => !app.staff || !!app.user?.owner });
     app.trail = createTrailRepo({ db: app.db, getSettings: () => app.shop?.settings || {}, getCurrency: () => app.shop?.base_currency || 'ILS' });
+    app.auditor = createAuditor({
+      db: app.db, meta: app.meta, products: app.products, inventory: app.inventory, customers: app.customers, transfers: app.transfers,
+      getSettings: () => app.shop?.settings || {}, saveSettings: (patch) => app.updateShopSettings(patch), getCurrency: () => app.shop?.base_currency || 'ILS',
+      feature: (k) => app.feature(k), allowed: () => !app.staff || !!app.user?.owner,
+    });
     app.orders = createOrderRepo({ ...deps, clock });
     const base = () => app.shop?.base_currency || 'ILS';
     app.quotes = createQuoteRepo({ ...deps, clock, today: () => localDay(), getCurrency: base, getRates: () => app.shop?.settings?.rates || {} });

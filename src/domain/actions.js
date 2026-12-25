@@ -17,6 +17,7 @@ export const ACTIONS = [
   { id: 'reports', label: 'التقارير', icon: 'chart', tone: 'green', path: '/reports', perm: ['reports'], pin: true, keys: 'ربح مبيعات ارقام احصائيات' },
   { id: 'daily', label: 'تقرير اليوم', icon: 'chart', tone: 'teal', path: '/reports/daily', perm: ['reports'], pin: true, keys: 'ملخص اليوم' },
   { id: 'health', label: 'صحة المحل', icon: 'pulse', tone: 'pink', path: '/reports/health', perm: ['reports'], pin: true, keys: 'مقارنه ذروه راكد' },
+  { id: 'auditor', label: 'المدقق المالي', long: 'المدقق المالي: أين ضاع مالي؟', icon: 'search', tone: 'green', path: '/auditor', owner: true, feature: 'auditor', pin: true, keys: 'تدقيق خساره خسائر ضاع نقص اخطاء تسريب مراجعه فحص تكلفه غلط' },
   { id: 'product', label: 'صنف جديد', icon: 'plus', tone: 'blue', path: '/products/edit', perm: ['products'], pin: true, keys: 'اضافه صنف منتج' },
   { id: 'shelf', label: 'صوّر الرف', long: 'أدخل أصناف الرف من صورة', icon: 'camera', tone: 'violet', path: '/products/shelf', perm: ['products'], pin: true, keys: 'صوره كاميرا رفوف ثلاجه ادخال اصناف بضاعه' },
   { id: 'rapid', label: 'إضافة بالمسح', long: 'إضافة أصناف سريعة بالمسح', icon: 'scan', tone: 'teal', path: '/products/rapid', perm: ['products'], pin: true, keys: 'باركود سريع اصناف' },
