@@ -86,14 +86,20 @@ test('proxy and app agree: every tool the proxy offers is implemented on the dev
   // تطبيق قديم (بلا v) لا يرى إلا ما كان يعرفه
   for (const n of names(v1)) assert.ok(app.includes(n), n);
   assert.ok(names(v1).length < names(v2).length);
-  assert.match(php, /\$v = max\(1, min\(2, \(int\)\(\$req\['v'\] \?\? 1\)\)\);/);
-  assert.equal(TOOLS_VERSION, 2);
+  assert.match(php, /\$v = max\(1, min\(3, \(int\)\(\$req\['v'\] \?\? 1\)\)\);/);
+  assert.equal(TOOLS_VERSION, 3);
+  // نسخة 3 (1.62): أداة الميزات الأحدث وشاشاتها لا تُعرض على تطبيق أقدم، وأنواعها هي التي ينفّذها التطبيق
+  assert.match(php, /if \(\$v >= 3\) \$tools\[\] = tool\('get_more_records'/);
+  const kinds = php.match(/'enum' => \[('credit_dues'[^\]]+)\]/)[1].split(',').map((x) => x.trim().replace(/'/g, ''));
+  const extra = read('src/features/ask/tools-extra.js');
+  for (const k of kinds) assert.ok(extra.includes(`if (kind === '${k}')`), k);
   // النداءات لكل سؤال تكفي جولات النموذجين
   const cap = Number(php.match(/per_question'\] \?\? (\d+)/)[1]);
   assert.ok(cap >= MAX_ROUNDS * 2);
   assert.match(read('.github/workflows/android.yml'), new RegExp(`per_question: ${cap}\\b`));
   // كل شاشة يذكرها الوسيط يعرفها التطبيق
-  const screens = php.match(/screen واحدة من: ([a-z_, ]+) —/)[1].split(',').map((x) => x.trim());
+  const newer = php.match(/\$newScreens = \$v >= 3 \? '([a-z_, ]+)' : '';/)[1];
+  const screens = (newer + php.match(/screen واحدة من: ' \. \$newScreens \. '([a-z_, ]+) —/)[1]).split(',').map((x) => x.trim());
   assert.deepEqual(screens.sort(), Object.keys(SCREENS).sort());
 });
 
@@ -150,6 +156,27 @@ test('how-to search finds the guide topic for a plain question', () => {
   assert.equal(searchHelp('كيف أعمل مرتجع؟').topics[0].id, 'returns');
   assert.ok(searchHelp('كيف اضيف اصنافي بسرعة').faq.length > 0);
   assert.deepEqual(searchHelp('كيف'), { topics: [], faq: [] });
+});
+
+test('the assistant explains the features of 1.58–1.62 when asked in everyday words', () => {
+  const ask = {
+    dues: ['كيف أحط موعد سداد لفاتورة دين؟', 'مين فات موعد سداده؟'],
+    custprices: ['كيف أعمل سعر خاص لزبون؟', 'بدي أعطي أبو خالد سعر أرخص دايمًا'],
+    offers: ['كيف أعمل سعر أقل لما ياخذ كمية؟'],
+    trail: ['كيف أشوف شو انحذف من السلة؟', 'الكاشير عم يحذف أصناف قبل الدفع'],
+    supply: ['كيف أعمل طلبية للتاجر؟', 'وصلت البضاعة ناقصة شو أعمل؟', 'كيف أقارن اللي طلبته باللي وصل؟'],
+    shops: ['عندي محلين كيف أشوفهم مع بعض؟', 'كيف أضيف فرع؟'],
+    reps: ['عندي مندوب مبيعات بسيارة', 'كيف أحاسب المندوب آخر النهار؟'],
+    shared: ['كيف أبعت الفاتورة لدفتر الزبون؟', 'كيف أستقبل فاتورة التاجر بدون ما أكتبها؟', 'وصلني رمز فاتورة من تاجر', 'كيف أوقف وصول الفواتير من تاجر؟'],
+    liquidity: ['كم لازم أحول من الكاش للتطبيق؟', 'ميزان الكاش والتطبيق'],
+  };
+  for (const [id, list] of Object.entries(ask)) for (const q of list) assert.equal(searchHelp(q).topics[0]?.id, id, q);
+  for (const q of ['شو الجديد بالتطبيق؟', 'شو الميزات الجديدة؟', 'شو آخر تحديث؟']) {
+    const r = searchHelp(q);
+    assert.deepEqual([r.topics.length, r.faq.length], [0, 1], q);
+    assert.match(r.faq[0].a, /فواتير التجار/);
+  }
+  assert.ok(searchHelp('كيف أضيف زبون جديد؟').topics.length > 0); // «جديد» وحدها لا تخطف السؤال
 });
 
 test('context tells the model which optional features are on and that the question was spoken', () => {
