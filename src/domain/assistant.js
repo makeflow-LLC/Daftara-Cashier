@@ -244,6 +244,7 @@ export const SCREENS = Object.freeze({
   customers: { route: '/customers', label: 'الزبائن والديون' },
   debt_reminders: { route: '/customers/remind', label: 'تذكير المدينين', perm: 'see_debts' },
   debt_aging: { route: '/customers/aging', label: 'أعمار الديون', perm: 'see_debts' },
+  debt_dues: { route: '/customers/dues', label: 'مواعيد السداد', perm: 'see_debts' },
   suppliers: { route: '/suppliers', label: 'التجار', perm: 'purchases' },
   inventory: { route: '/inventory', label: 'المخزون', perm: 'purchases' },
   purchase: { route: '/inventory/purchase', label: 'فاتورة شراء', perm: 'purchases' },

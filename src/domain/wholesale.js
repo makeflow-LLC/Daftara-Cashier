@@ -34,16 +34,18 @@ export function cleanWholesale(v) {
   return { value: v };
 }
 
-/** يعيد تسعير سطور السلة حين تصير الفاتورة جملة أو مفرقًا. يرجع قائمة جديدة (أو السطور نفسها بلا تغيير). */
+/** يعيد تسعير سطور السلة حين تصير الفاتورة جملة أو مفرقًا. prices.special (domain/custprices.js) يسبقهما. يرجع قائمة جديدة (أو السطور نفسها بلا تغيير). */
 export function repriceLines(lines, tier) {
   let changed = false;
   const out = lines.map((l) => {
     if (!l.prices || String(l.key || '').endsWith(':custom')) return l;
-    const w = tier === 'wholesale' && price(l.prices.wholesale);
-    const p = w ? l.prices.wholesale : l.prices.retail;
-    if (p === l.unit_price && !!l.wholesale === w) return l;
+    const s = price(l.prices.special);
+    const w = !s && tier === 'wholesale' && price(l.prices.wholesale);
+    const p = s ? l.prices.special : w ? l.prices.wholesale : l.prices.retail;
+    if (p === l.unit_price && !!l.wholesale === w && !!l.special === s) return l;
     changed = true;
-    return { ...l, unit_price: p, wholesale: w };
+    const { special: _, ...rest } = l;
+    return { ...rest, unit_price: p, wholesale: w, ...(s ? { special: true } : {}) };
   });
   return changed ? out : lines;
 }

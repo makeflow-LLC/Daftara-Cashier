@@ -1,6 +1,7 @@
 // حفظ البيع والمرتجع والسلال المعلّقة على الجهاز. كل بيع معاملة واحدة: الفاتورة وسطورها والدفعات
 // وحركات المخزون وقيد دين الزبون — إما كلها أو لا شيء. رقم الفاتورة من عدّاد هذا الجهاز (A-0001…).
 import { buildSale, buildReturn, returnableLines, creditLeft, buildVoid, voidProblem } from '../../domain/cart.js';
+import { removedLog } from '../../domain/removed.js';
 import { priorReturns } from '../../domain/tax.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
 import { currentLines } from '../../core/links.js';
@@ -92,6 +93,7 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
     /**
      * يحفظ البيع. يرجع { invoice, change, profit }.
      * sale.inTx(w, r): خطوة إضافية داخل المعاملة بعد كتابة الفاتورة (تسليم طلبية).
+     * sale.removed = ما أُزيل من السلة قبل الدفع (domain/removed.js): سطر واحد في سجل العمليات مع الفاتورة.
      * sale.points = نقاط ولاء تُصرف على الفاتورة (قيمتها داخلة في sale.discount — domain/loyalty.js redeemPlan).
      * sale.replaces = رقم فاتورة تُعدَّل: تُلغى الأصلية وتُحفظ هذه مكانها برقمها وتاريخها — في المعاملة نفسها.
      */
@@ -129,9 +131,17 @@ export function createSaleRepo({ db, store, getContext, clock, loyalty = null, t
             data: { number: r.invoice.number, total: r.invoice.total, at }, created_at: now,
           });
         }
+        const gone = removedLog(sale.removed || [], { number: r.invoice.number });
+        if (gone) await w.append('audit_log', { user_id: w.ctx.userId ?? null, action: 'cart_removed', entity: 'invoice', entity_id: r.invoice.id, data: gone, created_at: now });
         await db.meta.delete('cart:current');
         return { invoice: r.invoice, change: r.change, profit: r.profit, points };
       });
+    },
+
+    /** سلة أُفرغت كلها بلا بيع: ما كان فيها يُكتب في سجل العمليات. */
+    async logRemoved(items) {
+      const data = removedLog(items);
+      return data ? store.append('audit_log', { user_id: getContext().userId ?? null, action: 'cart_removed', entity: 'cart', entity_id: null, data }) : null;
     },
 
     // ---------- إلغاء الفاتورة وتعديلها ----------

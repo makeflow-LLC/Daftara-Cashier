@@ -10,6 +10,7 @@ import { app } from '../../core/app.js';
 import { formatMoney } from '../../domain/currency.js';
 import { formatQty, unit as unitOf } from '../../domain/units.js';
 import { makeLine } from '../../domain/cart.js';
+import { priceLines } from '../../domain/custprices.js';
 import { purchaseLine } from '../../domain/inventory.js';
 import { whatsappLink } from '../../domain/ledger.js';
 import { openLink } from '../customers/customers.js';
@@ -56,9 +57,10 @@ async function openSale(d) {
     return l.custom && app.can('discount') ? { ...line, unit_price: l.price, key: `${line.key}:custom` } : line;
   }).filter(Boolean);
   if (!lines.length) throw new Error('الأصناف لم تعد موجودة');
+  const priced = d.customer ? priceLines(lines, { map: await app.custPrices.mapOf(d.customer.id), tier, base: app.shop?.base_currency || 'ILS', rates: app.shop?.settings?.rates || {} }) : lines;
   const cur = await app.sales.loadCurrent();
   if (cur && cur.lines && cur.lines.length) await app.sales.hold(cur, 'قبل «اسأل دفترة»');
-  await app.sales.saveCurrent({ lines, discount: d.discount ? { type: 'amount', value: d.discount } : null, customer: d.customer, tier: d.wholesale ? 'wholesale' : null, tierAuto: false, points: 0 });
+  await app.sales.saveCurrent({ lines: priced, discount: d.discount ? { type: 'amount', value: d.discount } : null, customer: d.customer, tier: d.wholesale ? 'wholesale' : null, tierAuto: false, points: 0 });
   navigate('/sale');
 }
 async function openPurchase(d) {

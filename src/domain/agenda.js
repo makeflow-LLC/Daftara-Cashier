@@ -9,11 +9,13 @@ import { chequesDue } from './cheques.js';
 import { payrollDue } from './expenses.js';
 import { daysLeftText } from './inventory.js';
 import { liquidityItem } from './liquidity.js';
+import { creditsDue, invoicesText } from './terms.js';
 import { formatQty } from './units.js';
 
 /**
  * src (كلها اختيارية، وما لا يحق للمستخدم رؤيته يُترك فارغًا):
  *   plans      [{ plan, customer, paid }]    خطط الأقساط الجارية والمدفوع منها
+ *   credits    [{ id, name, dues }]          فواتير الزبائن الآجلة التي لها موعد (domain/terms.js)
  *   orders     [order]                       الطلبيات
  *   cheques    [cheque]
  *   payroll    { employees, expenses } | null
@@ -38,6 +40,10 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
     .sort((a, b) => a.progress.next.days - b.progress.next.days);
   for (const r of cap(plans)) {
     out.push({ kind: 'installment', key: `plan:${r.plan.id}`, icon: 'calendar', title: `قسط ${r.customer?.name || r.plan.number}: ${m(r.progress.overdue || r.progress.next.left)}`, sub: planLine(r.progress, currency), tone: r.progress.lateCount ? 'danger' : 'warn', days: r.progress.next.days, route: `/installments?id=${r.plan.id}` });
+  }
+  // فواتير آجلة حلّ موعدها: سطر لكل زبون بمجموع ما فات (أو حلّ) من فواتيره
+  for (const x of cap(creditsDue(src.credits || [], day))) {
+    out.push({ kind: 'credit', key: `credit:${x.customer.id}:${x.date}`, icon: 'users', title: `${x.customer.name}: ${m(x.amount)}`, sub: `${invoicesText(x.count)} — موعد السداد ${dueText(x.days)}`, tone: x.days < 0 ? 'danger' : 'warn', days: x.days, route: `/customers/view?id=${x.customer.id}` });
   }
   for (const x of cap(ordersDue(src.orders || [], day))) {
     const o = x.order;
@@ -72,7 +78,7 @@ export function dueOnDay(items) {
   return items.filter((x) => x.days !== null && x.days !== undefined && x.days <= 0);
 }
 
-const MONEY_KINDS = new Set(['liquidity', 'installment', 'order', 'cheque', 'salary', 'supplier']);
+const MONEY_KINDS = new Set(['liquidity', 'installment', 'credit', 'order', 'cheque', 'salary', 'supplier']);
 
 /** عنوان ونص تنبيه الصباح من قائمة اليوم، أو null إن لم يكن فيها ما يستحق. */
 export function morningMessage(items) {

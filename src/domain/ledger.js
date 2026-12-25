@@ -215,21 +215,28 @@ export function bucketOf(days) {
  * مجموع buckets = رصيده إن كان عليه دين، وصفر إن لم يكن.
  */
 export function agingOf(entries, now = Date.now()) {
-  const rows = statement(settlingEntries(effectiveEntries(entries)));
-  let credit = -sum(rows.filter((e) => e.amount < 0), (e) => e.amount);
+  const { list, credit } = settle(entries);
   const buckets = AGING_BUCKETS.map(() => 0);
-  let oldestAt = null;
-  for (const e of rows) {
-    if (e.amount <= 0) continue;
-    const paid = Math.min(credit, e.amount);
-    credit -= paid;
-    const left = e.amount - paid;
-    if (!left) continue;
-    if (!oldestAt) oldestAt = e.created_at;
-    buckets[bucketOf(daysSince(e.created_at, now))] += left;
-  }
+  for (const { entry, left } of list) buckets[bucketOf(daysSince(entry.created_at, now))] += left;
+  const oldestAt = list.length ? list[0].entry.created_at : null;
   return { total: sum(buckets, (x) => x), buckets, oldestAt, oldestDays: oldestAt ? daysSince(oldestAt, now) : 0, advance: credit };
 }
+
+/** الدفعات تسدّد الأقدم أولًا: { list: [{ entry, left }] ما بقي من كل دين بترتيبه, credit: ما زاد من الدفعات }. */
+function settle(entries) {
+  const rows = statement(settlingEntries(effectiveEntries(entries)));
+  let credit = -sum(rows.filter((e) => e.amount < 0), (e) => e.amount);
+  const list = [];
+  for (const entry of rows) {
+    if (entry.amount <= 0) continue;
+    const paid = Math.min(credit, entry.amount);
+    credit -= paid;
+    if (entry.amount > paid) list.push({ entry, left: entry.amount - paid });
+  }
+  return { list, credit };
+}
+/** ما بقي غير مسدَّد من ديون زبون (كل قيوده)، الأقدم أولًا: [{ entry, left }]. */
+export const unpaidEntries = (entries) => settle(entries).list;
 
 /**
  * تقرير أعمار الديون. list = [{ id, name, phone, credit_limit, entries }].
@@ -359,6 +366,7 @@ export function statementModel({ entries, docs = new Map(), payNames = new Map()
     // ملاحظة طويلة أو من عدة أسطر (أصناف حركة نُقلت من دفترة): أسطر تحت الحركة لا كلمة مقطوعة بجانبها
     const details = full && full !== ref && (full.includes('\n') || full.length > 40) ? full.split('\n').map((x) => x.trim()).filter(Boolean) : [];
     if (invoiceMemo(inv)) details.push(`ملاحظة: ${invoiceMemo(inv)}`);
+    if (inv?.notes?.due && e.type === 'sale_credit') details.push(`موعد السداد: ${String(inv.notes.due).split('-').reverse().join('/')}`);
     const items = doc && Array.isArray(doc.lines)
       ? [...doc.lines].sort((a, b) => (a.position || 0) - (b.position || 0)).map((l) => ({ name: lineNote(inv, l) ? `${l.name} (${lineNote(inv, l)})` : l.name, qty: l.qty, price: l.unit_price, discount: l.discount || 0, total: l.total }))
       : [];

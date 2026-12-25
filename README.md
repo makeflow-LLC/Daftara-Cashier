@@ -481,6 +481,23 @@ For shops that take an order now and hand it over later (print shops, tailors, r
 - The page, its reminder and the reports row are owner-only; nothing reaches receipts or the customer display, and no price changes.
   The vouchers and the commission expense of a conversion are ordinary records, visible to whoever has the cash permission.
 
+## Due dates, customer prices and removed cart items (1.59.0)
+
+- **Due date** of a credit invoice lives in `cashier_invoices.notes.due` (`YYYY-MM-DD`), so no server change.
+  The usual term is `settings.customerTerms = { all, [customerId] }` in days (0 = none for this customer).
+  `domain/terms.js` settles the ledger oldest debt first (`unpaidEntries` in `domain/ledger.js`), so a partly paid
+  invoice is late only by what is left. An invoice turned into an installment plan follows the plan's dates instead.
+  Shown on `/customers/dues`, the customer page, home (`domain/agenda.js` `credits`) and the pay sheet.
+- **Customer prices**: table `cashier_customer_prices` (migration `0028`), one row per customer, product and unit, with an
+  id derived from the three so two devices write the same row. `domain/custprices.js` puts the price in
+  `line.prices.special`; `repriceLines` prefers special, then wholesale, then retail. A price typed by hand in the cart
+  (`:custom` key) is never touched. A carton without its own special price uses pieces × factor only when that is cheaper.
+- **Quantity price** is the offer type `volume` (`{ qty, price, unit }`): it is the only offer that also reaches wholesale
+  and special-price lines, and only when it is cheaper.
+- **Removed before payment** (`domain/removed.js`): the cart remembers the highest quantity each item reached (`cart.seen`);
+  what is missing at checkout is written once to `audit_log` as `cart_removed` with the invoice, or on its own when the
+  whole cart was emptied. Undo and re-adding cancel out. Shown in the trail with a total per person.
+
 ## Loyalty points, staff commission and sales targets (1.28.0)
 
 - **Sizes and colours** — feature flag `variants` (on by default for clothing). `src/domain/variants.js`: a *model* is a product row

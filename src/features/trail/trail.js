@@ -3,6 +3,8 @@ import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
 import { header, button, input, emptyState, money } from '../../ui/components.js';
 import { KINDS, filterTrail } from '../../domain/trail.js';
+import { removedByPerson } from '../../domain/removed.js';
+import { invoicesText } from '../../domain/terms.js';
 import { MOVE_GROUPS, MOVES_DAYS } from '../../domain/moves.js';
 import { normalizeArabic } from '../../domain/product.js';
 import { staffName } from '../../domain/staff.js';
@@ -18,7 +20,7 @@ const MODES = {
   moves: { label: 'كل الحركات', periods: [[String(MOVES_DAYS - 1), `آخر ${MOVES_DAYS} أيام`], ['0', 'اليوم'], ['1', 'أمس', true]] },
   edits: { label: 'التعديلات والحذف', periods: [['0', 'اليوم'], ['6', '7 أيام'], ['29', '30 يومًا'], ['89', '90 يومًا']] },
 };
-const TONE = { sale: 'green', money: 'blue', debt: 'pink', purchase: 'violet', add: 'teal', stock: 'teal', cash: 'amber', delete: 'red', price: 'amber', invoice: 'amber', edit: 'gray', settings: 'gray', transfer: 'blue' };
+const TONE = { sale: 'green', cart: 'red', money: 'blue', debt: 'pink', purchase: 'violet', add: 'teal', stock: 'teal', cash: 'amber', delete: 'red', price: 'amber', invoice: 'amber', edit: 'gray', settings: 'gray', transfer: 'blue' };
 const PAGE = 60;
 const two = (n) => String(n).padStart(2, '0');
 function dayText(day) {
@@ -70,11 +72,24 @@ export async function renderTrail(el, params = {}) {
     const count = new Map(), days = new Map();
     for (const e of shown) { const d = localDay(new Date(e.at)); count.set(d, (count.get(d) || 0) + 1); }
     for (const e of shown.slice(0, limit)) { const d = localDay(new Date(e.at)); if (!days.has(d)) days.set(d, []); days.get(d).push(e); }
-    fill(listEl, ...[...days].map(([d, list]) => h('div', { class: 'section' },
+    fill(listEl, kind === 'cart' ? removedCard() : null, ...[...days].map(([d, list]) => h('div', { class: 'section' },
       h('h2', { class: 'section-title moves-day' }, h('span', null, dayText(d)), h('span', { class: 'moves-count' }, num(String(count.get(d))), count.get(d) > 2 && count.get(d) < 11 ? ' حركات' : ' حركة')),
       h('div', { class: 'list' }, ...list.map(line)))),
       shown.length > limit ? button(`أظهر المزيد (${shown.length - limit})`, { kind: 'outline', block: true, onclick: () => { limit += PAGE; paintList(); } }) : null,
       h('p', { class: 'muted small' }, mode === 'moves' ? `يعرض آخر ${MOVES_DAYS} أيام. السجل لا يُعدَّل ولا يُحذف من أي جهاز. والأقدم من الفواتير والديون يبقى في صفحاته.` : 'السجل لا يُعدَّل ولا يُحذف. وما عُدّل قبل الإصدار 1.47 يظهر منه الأسعار والفواتير الملغاة والمخزون فقط.'));
+  }
+
+  /** «حُذف قبل الدفع»: مجموع كل شخص وكم فاتورة باع، فيظهر من يحذف أكثر من غيره. */
+  function removedCard() {
+    const people = removedByPerson(events).filter((p) => by === undefined || p.by === by);
+    if (!people.length) return null;
+    return h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'المجموع لكل شخص'),
+      h('div', { class: 'list' }, ...people.map((p) => h('div', { class: 'row' },
+        h('span', { class: 'row-ic' }, icon('user', 20)),
+        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, who(p.by)),
+          h('span', { class: 'row-sub' }, `${p.times === 1 ? 'مرة واحدة' : p.times === 2 ? 'مرتان' : `${p.times} ${p.times <= 10 ? 'مرات' : 'مرة'}`}${p.sales ? ` من ${invoicesText(p.sales)}` : ''}`)),
+        h('span', { class: 'row-end' }, money(p.value))))),
+      h('p', { class: 'muted small' }, 'أغلبها أخطاء مسح. راجع من يتكرر عنده أكثر من غيره: قد تكون البضاعة خرجت بلا ثمن.'));
   }
 
   function line(e) {

@@ -236,6 +236,22 @@ const liquidityOn = async () => {
   await app.dues.set(b.id, addDays(localDay(), 1)); await app.dues.set(a.id, addDays(localDay(), 4));
   await app.liquidity.setAccepts(a.id, 'app');
 };
+// مواعيد السداد: فاتورة فات موعدها، وأخرى تحل غدًا، وثالثة بعد أسبوعين
+const duesOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { addDays } = await import('/src/domain/dues.js');
+  const { localDay } = await import('/src/domain/offers.js');
+  const list = await app.customers.list(), credit = (await app.db.invoices.toArray()).filter((i) => i.customer_id);
+  const days = [-6, 1, 14];
+  for (const [k, inv] of credit.entries()) if (days[k] !== undefined) await app.db.invoices.update(inv.id, { created_at: new Date(Date.now() - 20 * 86400000).toISOString() }).then(() => app.customers.setDue(inv.id, addDays(localDay(), days[k])));
+  return list.length;
+};
+// سعر خاص لكل زبون: ثلاثة أصناف لزبون واحد
+const custPricesOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const c = (await app.customers.list()).find((x) => x.name === 'أبو أحمد'), all = await app.products.list();
+  for (const [n, price] of [['حليب', 550], ['شاي', 1100], ['سائل جلي', 740]]) { const p = all.find((x) => x.name.startsWith(n)); await app.custPrices.set(c.id, { productId: p.id, price, currency: 'ILS' }); }
+};
 const SHOTS = [
   { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
@@ -252,6 +268,7 @@ const SHOTS = [
   { name: 'daftara', path: '/tools/daftara' }, { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
   { name: 'customers', path: '/customers' }, { name: 'customers-import', path: '/customers/import' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },
+  { name: 'dues', path: '/customers/dues', before: duesOn }, { name: 'custprices', path: '/customers/prices?id={customer}', before: custPricesOn },
   { name: 'suppliers', path: '/suppliers' }, { name: 'supplier', path: '/suppliers/view?id={supplier}' },
   { name: 'inventory', path: '/inventory' }, { name: 'purchase', path: '/inventory/purchase' }, { name: 'count', path: '/inventory/count' },
   { name: 'warehouses', path: '/inventory/warehouses' }, { name: 'warehouse', path: '/inventory/warehouse?id={warehouse}' },

@@ -2,7 +2,7 @@
 // مؤشر الربح (لصاحب المحل)، تعليق السلة لخدمة زبون آخر، والدفع. السلة تُحفظ لحظيًا: لو انطفأ الجوال تعود.
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
-import { header, iconButton, money, emptyState, input, button, field } from '../../ui/components.js';
+import { header, iconButton, money, emptyState, input, button, field, switchRow } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { startInlineScanner } from '../../ui/scanner.js';
@@ -10,6 +10,7 @@ import { listenKeyScanner, isDesktop } from '../../ui/keyscan.js';
 import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
 import { makeLine, makeCustomLine, addLine, lineTotal, cartTotals, cartFromInvoice, weighedLine, fractionOf, cleanMemo, cleanLineNote, MEMO_MAX, LINE_NOTE_MAX } from '../../domain/cart.js';
 import { uuid } from '../../core/ids.js';
+import { trackSeen, removedFrom } from '../../domain/removed.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
 import { normalizeBarcode, salesRank } from '../../domain/product.js';
 import { formatQty, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
@@ -36,7 +37,8 @@ import { liveWeight } from './live-weight.js';
 import { unknownBarcode } from '../products/link.js';
 import { printer } from '../../core/printer.js';
 import { readPrefs } from '../settings/settings.js';
-import { wholesaleOf, repriceLines, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
+import { wholesaleOf, wholesaleSaving, isWholesaleCustomer } from '../../domain/wholesale.js';
+import { priceLines, specialFor } from '../../domain/custprices.js';
 import { creditGate } from '../customers/limit.js';
 import { todaySummary } from '../../core/queries.js';
 import { saleNote } from '../../domain/pulse.js';
@@ -58,10 +60,12 @@ export function renderSale(el, params = {}) {
   // name: اسم زبون عابر يُكتب على الفاتورة (بلا حساب). edit: فاتورة تُعدَّل { id, number, total, prior, credit, customerId }
   // raff: طلب من متجر رفّ يُباع الآن { id, number } — بعد الحفظ يُغلق الطلب في المتجر برقم الفاتورة
   // tier: 'wholesale' = فاتورة جملة (كل صنف بسعر جملته إن كان له). tierAuto: حوّلها اختيار زبون جملة (فتعود مفرقًا بإزالته)
-  const empty = () => ({ lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, memo: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false, points: 0, pointsFor: null });
+  // due: موعد سداد الآجل — undefined = حسب مدة الزبون، null = بلا موعد، أو 'YYYY-MM-DD' (domain/terms.js)
+  // seen: أعلى كمية وصل إليها كل صنف في هذه السلة، ليُكتب ما أُزيل قبل الدفع (domain/removed.js)
+  const empty = () => ({ due: undefined, seen: null, lines: [], discount: null, customer: null, exchange: null, name: null, contact: null, memo: null, edit: null, raff: null, order: null, quote: null, tier: null, tierAuto: false, points: 0, pointsFor: null });
   let cart = empty();
   let paidShown = false;        // شاشة الزبون تعرض «الباقي لك» لآخر بيع
-  const fromSaved = (c) => ({ ...empty(), lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, memo: c.memo || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
+  const fromSaved = (c) => ({ ...empty(), due: c.due, seen: c.seen || null, lines: c.lines || [], discount: c.discount || null, customer: c.customer || null, exchange: c.exchange || null, name: c.name || null, contact: c.contact || null, memo: c.memo || null, edit: c.edit || null, raff: c.raff || null, order: c.order || null, quote: c.quote || null, tier: c.tier === 'wholesale' ? 'wholesale' : null, tierAuto: !!c.tierAuto , points: c.points || 0, pointsFor: c.pointsFor || null });
   // سعر الجملة (الإعدادات ← الميزات): الفاتورة تتحول جملة بضغطة (لمن يعطي خصمًا) أو باختيار زبون جملة
   const wholesaleOn = app.feature('wholesale');
   // أرقام الأجهزة (IMEI): الصنف المعلَّم «رقم لكل جهاز» يُسأل عنه أي جهاز يُباع، ومسح الرقم نفسه يضيف الجهاز
@@ -121,13 +125,35 @@ export function renderSale(el, params = {}) {
 
   // ---------- السلة ----------
   let saveTimer = null;
+  // ما أُزيل قبل الدفع يُكتب مع الفاتورة. سلة أُفرغت كلها بلا بيع: يُكتب بعد مهلة «تراجع»، أو حين يبدأ زبون جديد
+  let emptied = null, emptiedTimer = null;
+  function trackCart() {
+    if (cart.edit) { cart.seen = null; return; } // تعديل فاتورة له سطره في السجل
+    if (cart.lines.length) {
+      if (emptied) flushEmptied();
+      cart.seen = trackSeen(cart.seen, cart.lines);
+    } else if (cart.seen) {
+      emptied = cart.seen;
+      cart.seen = null;
+      app.meta.set('cart:emptied', emptied).catch(() => {});
+      clearTimeout(emptiedTimer);
+      emptiedTimer = setTimeout(flushEmptied, 7000);
+    }
+  }
+  function flushEmptied() {
+    clearTimeout(emptiedTimer);
+    const was = emptied;
+    emptied = null;
+    if (was) app.sales.logRemoved(removedFrom(was, [])).then(() => app.meta.set('cart:emptied', null)).catch(() => {});
+  }
   function changed() {
+    trackCart();
     paint();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => app.sales.saveCurrent(serialize()), 300);
   }
   function serialize() {
-    return { lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, memo: cart.memo || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, points: cart.points || 0, pointsFor: cart.pointsFor || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
+    return { due: cart.due, seen: cart.seen || null, lines: cart.lines, discount: cart.discount, exchange: cart.exchange || null, name: cart.name || null, contact: cart.contact || null, memo: cart.memo || null, edit: cart.edit || null, raff: cart.raff || null, order: cart.order || null, quote: cart.quote || null, tier: cart.tier, tierAuto: cart.tierAuto, points: cart.points || 0, pointsFor: cart.pointsFor || null, customer: cart.customer ? { id: cart.customer.id, name: cart.customer.name, phone: cart.customer.phone } : null };
   }
 
   // نقاط الولاء: رصيد زبون السلة يُقرأ حين يُختار، والنقاط المصروفة (cart.points) تدخل خصمًا على الفاتورة
@@ -221,7 +247,7 @@ export function renderSale(el, params = {}) {
       cart.order ? h('div', { class: 'cust-chip raff-chip' }, icon('clipboard', 16), h('span', null, 'تسليم طلبية ', num(String(cart.order.number))),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'فصل الطلبية عن السلة', onclick: () => { cart.order = null; changed(); toast('فُصلت الطلبية عن السلة — تبقى جارية في دفتر الطلبيات', { kind: 'info', ms: 3500 }); } }, icon('x', 16))) : null,
       cart.customer ? h('div', { class: 'cust-chip' }, icon('user', 16), h('span', null, cart.customer.name),
-        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الزبون', onclick: () => { cart.customer = null; customerDiscount(); changed(); customerTier(); } }, icon('x', 16))) : null,
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الزبون', onclick: () => { cart.customer = null; customerDiscount(); changed(); customerPrices(); } }, icon('x', 16))) : null,
       !cart.customer && cart.name ? h('div', { class: 'cust-chip' }, icon('edit', 16), h('span', null, 'على الفاتورة: ', cart.name),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'إزالة الاسم', onclick: () => { cart.name = null; changed(); } }, icon('x', 16))) : null,
       // فاتورة توصيل (سلة معلّقة أو فاتورة تُعدَّل): الجوال والعنوان ظاهران قبل الدفع
@@ -312,9 +338,29 @@ export function renderSale(el, params = {}) {
   function setTier(tier, auto = false) {
     cart.tier = tier === 'wholesale' ? 'wholesale' : null;
     cart.tierAuto = !!(cart.tier && auto);
-    cart.lines = repriceLines(cart.lines, cart.tier || 'retail');
+    cart.lines = priceLines(cart.lines, priceEnv());
     changed();
     paintQuick();
+  }
+
+  // أسعار الزبون الخاصة (من صفحته): تُقرأ حين يُختار، وتُطبَّق على ما في السلة وما يُضاف بعده (domain/custprices.js)
+  let specials = { id: null, map: null };
+  const priceEnv = () => ({ map: specials.map, tier: cart.tier || 'retail', base, rates: app.shop?.settings?.rates || {} });
+  async function loadSpecials(fresh = false) {
+    const id = cart.customer ? cart.customer.id : null;
+    if (specials.id === id && !fresh) return;
+    const map = id ? await app.custPrices.mapOf(id) : null;
+    if ((cart.customer ? cart.customer.id : null) === id) specials = { id, map: map && map.size ? map : null };
+  }
+  /** سطر جديد بسعر زبون السلة. */
+  async function atPrice(line) { await loadSpecials(); return priceLines([line], priceEnv())[0]; }
+  /** تغيّر زبون السلة: أسعاره الخاصة ونوع فاتورته. */
+  async function customerPrices() {
+    await loadSpecials();
+    const next = priceLines(cart.lines, priceEnv());
+    if (next !== cart.lines) { cart.lines = next; changed(); }
+    paintQuick();
+    customerTier();
   }
 
   // زبون الجملة (من بطاقته): اختياره يحوّل الفاتورة جملة، وإزالته تعيدها مفرقًا إن كان هو من حوّلها
@@ -327,8 +373,11 @@ export function renderSale(el, params = {}) {
 
   /** السعر الظاهر في البحث والأزرار: سعر الجملة في فاتورة الجملة إن كان للصنف سعر جملة. */
   function shownPrice(p, pack = null) {
-    if (cart.tier === 'wholesale') { const w = wholesaleOf(p, pack); if (w !== null) return w; }
-    return pack ? pack.sell_price : p.sell_price;
+    const w = cart.tier === 'wholesale' ? wholesaleOf(p, pack) : null;
+    const normal = w !== null ? w : pack ? pack.sell_price : p.sell_price;
+    // السعر الخاص بعملة الصنف نفسها كما تُعرض هنا (وإلا يبقى السعر العادي ظاهرًا، والسلة تحسبه)
+    const s = specialFor(specials.map, { product_id: p.id, unit_id: pack ? pack.id : null, factor: pack ? pack.factor : QTY_SCALE }, normal, { base: p.currency || base });
+    return s !== null ? s : normal;
   }
 
   /** السعر على زر البيع وفي نتائج البحث؛ وصنف لم يُكتب سعره بعد يقول ذلك بدل «0.00». */
@@ -344,7 +393,7 @@ export function renderSale(el, params = {}) {
     return h('div', { class: 'row cart-line' },
       onLongPress(h('button', { class: 'cl-main', type: 'button', onclick: () => editLine(i) },
         h('span', { class: 'row-title' }, l.name),
-        h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)), l.wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : null,
+        h('span', { class: 'row-sub' }, num(formatQty(l.qty)), ` ${measured ? unitOf(l.unit).short : ''} × `, num(formatMoney(l.unit_price, base)), l.wholesale ? h('span', { class: 'tier-badge' }, 'جملة') : l.special ? h('span', { class: 'tier-badge' }, 'سعر خاص') : null,
           l.discount ? h('span', { class: 'cl-disc' }, ' − ', num(formatMoney(l.discount, base))) : null,
           l.offer ? h('span', { class: 'offer-badge' }, icon('tag', 13), l.offer) : null),
         l.serial ? h('span', { class: 'cl-note' }, icon('phone', 13), h('span', { class: 'num' }, l.serial.n)) : null,
@@ -407,7 +456,10 @@ export function renderSale(el, params = {}) {
     const removed = cart.lines[i];
     cart.lines = cart.lines.filter((_, j) => j !== i);
     changed();
-    toast(`أُزيل «${removed.name}»`, { undo: () => { cart.lines.splice(i, 0, removed); changed(); } });
+    toast(`أُزيل «${removed.name}»`, { undo: () => {
+      if (emptied) { cart.seen = emptied; emptied = null; clearTimeout(emptiedTimer); app.meta.set('cart:emptied', null).catch(() => {}); }
+      cart.lines.splice(i, 0, removed); changed();
+    } });
   }
 
   /**
@@ -454,6 +506,13 @@ export function renderSale(el, params = {}) {
     const noteIn = input({ value: l.note || '', maxlength: LINE_NOTE_MAX, placeholder: 'مثال: اللون أزرق، بلا سكر (اختياري)', autocomplete: 'off' });
     // سطر مكتوب باليد (بلا صنف): اسمه يُعدَّل هنا
     const nm = !l.product_id && app.can('discount') ? input({ value: l.name, maxlength: 60 }) : null;
+    // زبون السلة: بكم أخذه آخر مرة، ومفتاح يحفظ السعر له دائمًا
+    let keepPrice = false;
+    const canKeep = !!(cart.customer && l.product_id && l.prices && !l.serial && !cart.edit && app.can('discount'));
+    const lastEl2 = h('p', { class: 'muted small' });
+    if (cart.customer && l.product_id && app.can('discount')) {
+      app.custPrices.lastSold(cart.customer.id, l.product_id, l.unit_id).then((x) => { if (x) fill(lastEl2, `آخر مرة أخذه ${cart.customer.name} بـ `, num(formatMoney(x.price, base)), ' يوم ', num(new Date(x.at).toLocaleDateString('en-GB'))); }).catch(() => {});
+    }
     openSheet((close) => h('form', {
       onsubmit: (e) => {
         e.preventDefault();
@@ -463,6 +522,15 @@ export function renderSale(el, params = {}) {
         const disc = d.value.trim() ? parseMoney(d.value, base) : 0;
         if (!qty || qty <= 0 || price === null || price < 0 || disc === null || disc < 0) { feedback.error(); toast('تحقق من الكمية والسعر', { kind: 'error' }); return; }
         const name = nm ? cleanManualName(nm.value) || l.name : l.name;
+        if (keepPrice && price > 0) {
+          // السعر الجديد يُحفظ لهذا الزبون، والسطر يصير بسعره الخاص (لا سعرًا كُتب باليد لهذه الفاتورة وحدها)
+          app.custPrices.set(cart.customer.id, { productId: l.product_id, unitId: l.unit_id, price, currency: base }).then(() => loadSpecials(true)).then(paintQuick).catch((err) => toast(err.message || 'تعذّر حفظ السعر الخاص', { kind: 'error' }));
+          const key = String(l.key).replace(/(:custom)+$/, '');
+          cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, note: cleanLineNote(noteIn.value), key, wholesale: false, special: true, prices: { ...x.prices, special: price } } : x));
+          close(); changed();
+          toast(`حُفظ سعر «${l.name}» لـ ${cart.customer.name} — يُطبَّق وحده كل مرة`, { kind: 'ok', ms: 3500 });
+          return;
+        }
         cart.lines = cart.lines.map((x, j) => (j === i ? { ...x, name, qty, unit_price: price, discount: disc, note: cleanLineNote(noteIn.value), key: price !== l.unit_price ? `${x.key}:custom` : x.key } : x));
         close(); changed();
       },
@@ -470,6 +538,8 @@ export function renderSale(el, params = {}) {
       nm ? field('الاسم', nm) : null,
       l.serial ? h('div', { class: 'rapid-code' }, icon('phone', 18), num(l.serial.n)) : we ? we.el : field('الكمية', q),
       app.can('discount') ? h('div', { class: 'grid-2' }, field(weighed ? `السعر (لكل ${unitOf(l.unit).name})` : 'السعر', p), field('خصم على السطر', d)) : null,
+      lastEl2,
+      canKeep ? switchRow({ title: `احفظه سعرًا خاصًا لـ ${cart.customer.name}`, sub: 'يأخذ هذا الصنف بهذا السعر كل مرة', checked: false, onchange: (v) => { keepPrice = v; } }) : null,
       field('ملاحظة على الصنف', noteIn, 'تظهر تحت الصنف في الفاتورة.'),
       button('حفظ', { type: 'submit', block: true, size: 'lg', icon: 'check' }),
       button('أزل من السلة', { kind: 'text', onclick: () => { close(); removeLine(i); } }),
@@ -497,7 +567,7 @@ export function renderSale(el, params = {}) {
     if (!conv) return;
     const { product, pack } = conv;
     const s = await app.db.stock.get(product.id);
-    const line = makeLine(product, { pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' });
+    const line = await atPrice(makeLine(product, { pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' }));
     if (unitOf(product.unit).measured && !pack) return askQty(line);
     if (known || (serialsOn && product0.track_serial && !pack)) {
       const r = known ? { unit: known } : await pickUnit(product0, { taken: takenSerials(), editing: cart.edit?.id || null, cam: sheetCam });
@@ -783,8 +853,10 @@ export function renderSale(el, params = {}) {
       const r = productInBase(p, { base, rates: app.shop?.settings?.rates });
       if (r.error) return null;
       const w = cart.tier === 'wholesale' ? wholesaleOf(r.product) : null;
-      return w !== null ? w : r.product.sell_price;
+      const special = specialFor(specials.map, { product_id: p.id }, null, priceEnv());
+      return special !== null ? special : w !== null ? w : r.product.sell_price;
     };
+    await loadSpecials();
     if (scanner) scanner.pause();
     openManual({
       base, products: flat, memory, priceOf, prefill, canPrice: app.can('discount'),
@@ -795,7 +867,7 @@ export function renderSale(el, params = {}) {
             const conv = productInBase(it.product, { base, rates: app.shop?.settings?.rates });
             if (conv.error) throw new Error(conv.error);
             const s = await app.db.stock.get(conv.product.id);
-            let line = makeLine(conv.product, { qty: it.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' });
+            let line = await atPrice(makeLine(conv.product, { qty: it.qty, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' }));
             if (it.price !== line.unit_price) line = { ...line, unit_price: it.price, key: `${line.key}:custom` };
             lines = addLine(lines, line);
           } else {
@@ -874,7 +946,7 @@ export function renderSale(el, params = {}) {
     const c = await pickCustomer({ title: 'زبون هذه الفاتورة (له حساب)' });
     if (!c) return;
     cart.customer = c; cart.name = null;
-    customerDiscount(); changed(); customerTier();
+    customerDiscount(); changed(); await customerPrices();
   }
 
   // خصم دائم للزبون (من بطاقته): يُطبَّق على الفاتورة حين يُختار، ولا يغيّر خصمًا كتبه الكاشير
@@ -912,7 +984,7 @@ export function renderSale(el, params = {}) {
           if (cart.lines.length) await app.sales.hold(serialize(), cart.edit ? `تعديل ${cart.edit.number}` : cart.customer ? cart.customer.name : cart.name || null);
           const c = await app.sales.takeHeld(hd.id);
           cart = fromSaved(c);
-          close(); changed(); paintHeld();
+          close(); changed(); paintHeld(); loadSpecials().then(paintQuick);
         },
       }, h('span', { class: 'row-ic' }, icon('cart', 20)),
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, hd.label || `${t.count} صنف`),
@@ -953,7 +1025,7 @@ export function renderSale(el, params = {}) {
     if (scanner) scanner.pause();
     customerDisplay.show({ kind: 'pay', total: t.total });
     // contact غير مذكور (تعديل فاتورة آجلة بلا نافذة دفع): يبقى ما على السلة
-    const save = async ({ payments, customer, name = null, contact = cart.contact, memo = cart.memo, at = null }) => {
+    const save = async ({ payments, customer, name = null, contact = cart.contact, memo = cart.memo, at = null, due = cart.due || null }) => {
       // حد دين الزبون: ما يزيد على حسابه الآن (تعديل فاتورة آجلة لنفس الزبون = الفرق فقط)
       const credit = payments.filter((p) => p.kind === 'credit').reduce((a, p) => a + p.amount, 0);
       const add = credit - (edit && customer && edit.customerId === customer.id ? edit.credit : 0);
@@ -962,7 +1034,7 @@ export function renderSale(el, params = {}) {
       if (pl.points > 0 && !(customer && cart.customer && customer.id === cart.customer.id)) throw new Error('النقاط المصروفة لزبون آخر — أزل النقاط من السلة أو أعد اختيار زبونها');
       const r = await app.sales.checkout({
         lines: pr.lines, discount: pl.discount, points: pl.points, payments, customerId: customer ? customer.id : null, currency: base, tax,
-        note: customer ? null : name, contact, memo, replaces: edit ? edit.id : null, at: edit ? null : at,
+        note: customer ? null : name, contact, memo, due, removed: edit ? null : removedFrom(cart.seen, cart.lines), replaces: edit ? edit.id : null, at: edit ? null : at,
         inTx: order ? (w, res) => app.orders.settle(w, order.id, res.invoice) : quote ? (w, res) => app.quotes.accept(w, quote.id, res.invoice) : null,
       });
       const exchanged = cart.exchange ? cart.exchange.amount : 0;
@@ -1017,7 +1089,17 @@ export function renderSale(el, params = {}) {
       name: cart.name,
       contact: cart.contact,
       memo: cart.memo || '',
+      payBy: cart.due,
       backdate: !edit && !cart.exchange && !raffOrder && !order && app.can('invoices'),
+      // اختير الزبون من نافذة الدفع: إن غيّرت أسعاره الخاصة أو خصمه أو سعر الجملة الإجماليَّ تُفتح النافذة من جديد بالمجموع الصحيح
+      onPick: edit || order || quote || raffOrder || cart.exchange ? null : async (c) => {
+        cart.customer = c; cart.name = null;
+        customerDiscount(); changed(); await customerPrices();
+        if (plan(priced()).totals.total === t.total) return false;
+        toast(`طُبّقت أسعار ${c.name} — راجع المجموع ثم ادفع`, { kind: 'info', ms: 4500 });
+        setTimeout(pay, 250);
+        return true;
+      },
       onConfirm: save,
       onClose,
     });
@@ -1040,7 +1122,7 @@ export function renderSale(el, params = {}) {
       const payments = [{ kind: 'cash', method_id: cash ? cash.id : null, amount: t.total }];
       const r = await app.sales.checkout({
         lines: pr.lines, discount: pl.discount, points: pl.points, payments,
-        customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact, memo: cart.memo,
+        customerId: customer ? customer.id : null, currency: base, tax, note: customer ? null : cart.name, contact: cart.contact, memo: cart.memo, removed: removedFrom(cart.seen, cart.lines),
       });
       afterSale(r.invoice.id, payments);
       showPaid(r.invoice.total, payments);
@@ -1165,10 +1247,14 @@ export function renderSale(el, params = {}) {
   paintHeld();
   app.sales.loadCurrent().then(async (c) => {
     if (c && c.lines.length && !cart.lines.length) cart = fromSaved(c);
+    if (cart.customer) loadSpecials().then(paintQuick);
+    // أُغلق التطبيق قبل أن يُكتب ما أُزيل من سلة أُفرغت
+    const left = await app.meta.get('cart:emptied', null);
+    if (left && !emptied) { emptied = left; flushEmptied(); }
     // قادم من «بدّل ببضاعة أخرى» في المرتجع: رصيد المرتجع وزبونه. نمسحهما من العنوان حتى لا يتكررا عند إعادة الفتح
     const amount = Number(params.exchange);
     if (Number.isSafeInteger(amount) && amount > 0) cart.exchange = { amount, number: params.ref || null };
-    if (params.customer) { const cu = await app.db.customers.get(params.customer); if (cu && !cu.deleted) { cart.customer = { id: cu.id, name: cu.name, phone: cu.phone }; customerTier(); } }
+    if (params.customer) { const cu = await app.db.customers.get(params.customer); if (cu && !cu.deleted) { cart.customer = { id: cu.id, name: cu.name, phone: cu.phone }; await customerPrices(); } }
     if (params.exchange || params.customer) { history.replaceState(null, '', '#/sale'); app.sales.saveCurrent(serialize()); }
     // قادم من «عدّل الفاتورة» في سجل الفواتير أو كشف الزبون
     if (params.edit) { history.replaceState(null, '', '#/sale'); await startEdit(params.edit); }
@@ -1205,9 +1291,9 @@ export function renderSale(el, params = {}) {
     { key: 'F9', label: 'السلال المعلّقة', run: openHeld },
     { key: 'Escape', run: () => { search.value = ''; closeResults(); search.focus(); } },
   ]);
-  const off = bus.on('data', (e) => { if (e.tables.includes('products') || e.tables.includes('movements')) loadProducts(); });
+  const off = bus.on('data', (e) => { if (e.tables.includes('products') || e.tables.includes('movements')) loadProducts(); if (e.tables.includes('customer_prices')) loadSpecials(true).then(paintQuick); });
   el.dataset.openMs = String(Math.round(performance.now() - t0));
-  return () => { if (!paidShown) customerDisplay.show({ kind: 'idle' }); off(); offKeys(); offShortcuts(); stopCam(); clearTimeout(saveTimer); app.sales.saveCurrent(serialize()); };
+  return () => { if (!paidShown) customerDisplay.show({ kind: 'idle' }); off(); offKeys(); offShortcuts(); stopCam(); clearTimeout(saveTimer); flushEmptied(); app.sales.saveCurrent(serialize()); };
 }
 
 function readPref() {
