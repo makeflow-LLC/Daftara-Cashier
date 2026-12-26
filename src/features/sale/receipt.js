@@ -122,6 +122,7 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
   const inv = pv.invoice;
   const cur = inv.currency;
   const who = pv.supplier ? pv.supplier.name : 'التاجر';
+  const way = pv.other ? await app.accounting.moneyName(pv.methodId) : null; // دُفعت بفيزا أو تحويل
   const reason = input({ maxlength: 200, placeholder: 'مثال: التاجر خطأ، أو الأسعار خطأ' });
   let busy = false;
   openSheet((close) => h('form', {
@@ -133,7 +134,7 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
       try {
         const r = await app.inventory.voidPurchase(invoiceId, reason.value);
         feedback.ok(); close();
-        toast(`أُلغيت فاتورة الشراء ${inv.number}${r.debt ? ` — نزل مما عليك ${formatMoney(r.debt, cur)}` : ''}${r.refund ? ` — رجع للدرج ${formatMoney(r.refund, cur)}` : ''}`, { kind: 'ok', ms: 5000 });
+        toast(`أُلغيت فاتورة الشراء ${inv.number}${r.debt ? ` — نزل مما عليك ${formatMoney(r.debt, cur)}` : ''}${r.refund ? ` — رجع للدرج ${formatMoney(r.refund, cur)}` : ''}${r.other ? ` — رجع إلى «${way}» ${formatMoney(r.other, cur)}` : ''}`, { kind: 'ok', ms: 5000 });
         if (onDone) onDone(r);
       } catch (err) { busy = false; feedback.error(); toast(err.message || 'تعذّر الإلغاء', { kind: 'error', ms: 5000 }); }
     },
@@ -143,6 +144,7 @@ export async function confirmPurchaseVoid(invoiceId, onDone = null) {
       pv.lines.some((l) => l.product_id) ? h('li', null, 'تخرج بضاعتها من المخزون وتعود تكلفة الأصناف كما كانت قبلها') : null,
       pv.debt ? h('li', null, `ينزل مما عليك لـ ${who} `, num(formatMoney(pv.debt, cur))) : null,
       pv.refund ? h('li', null, 'ما دفعته نقدًا ', num(formatMoney(pv.refund, cur)), ' يرجع إلى الدرج') : null,
+      pv.other ? h('li', null, 'ما دفعته ', num(formatMoney(pv.other, cur)), ` يرجع إلى «${way}»`) : null,
       h('li', null, 'تخرج من المشتريات والتقارير، وتبقى محفوظة في «الملغاة» برقمها وسبب إلغائها')),
     h('p', { class: 'muted small' }, 'لتصحيحها: ألغِها ثم أدخل الفاتورة الصحيحة من «شراء بضاعة». ولإعادة جزء من البضاعة استعمل «مرتجع للتاجر».'),
     field('سبب الإلغاء', reason),

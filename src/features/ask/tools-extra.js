@@ -2,6 +2,7 @@
 // قوائم الفواتير، الموظفون، الشيكات والأقساط والطلبيات والعروض، «كيف أعمل كذا؟»، فتح الشاشات،
 // ومسودات: صرف رصيد زبون، دين يدوي، تعديل زبون أو صنف، تاجر جديد، جرد وتالف، الصندوق، واتساب، أسعار مجموعة.
 // كلها تُنفَّذ على الجهاز، تحترم صلاحيات المستخدم، والمسودات لا تُحفظ قبل أن يضغط «تأكيد».
+import { findSame, sameText } from '../../domain/same.js';
 import { stockWorth } from '../../domain/inventory.js';
 import { unit as unitOf, UNITS } from '../../domain/units.js';
 import { localDay } from '../../domain/offers.js';
@@ -392,7 +393,7 @@ export function extraTools(env) {
       const { suppliers } = await data();
       const open = opening_balance ? minor(opening_balance) : 0;
       if (open === null) return { error: 'الرصيد السابق غير مفهوم' };
-      return draft({ kind: 'supplier', key: n, title: `تاجر جديد: ${n}`, warnings: suppliers.some((s) => s.name.trim() === n) ? ['يوجد تاجر بنفس الاسم'] : [], facts: [...(phone ? [['الجوال', String(phone)]] : []), ...(open ? [['عليك له الآن', fm(open)]] : [])], data: { name: n, phone: phone ? String(phone).trim() : null, opening: open || 0 } });
+      return draft({ kind: 'supplier', key: n, title: `تاجر جديد: ${n}`, warnings: findSame(suppliers, { name: n, phone }) ? [sameText(findSame(suppliers, { name: n, phone }))] : [], facts: [...(phone ? [['الجوال', String(phone)]] : []), ...(open ? [['عليك له الآن', fm(open)]] : [])], data: { name: n, phone: phone ? String(phone).trim() : null, opening: open || 0 } });
     },
     async draft_supplier_debt({ supplier, amount, note }) {
       if (!can('purchases')) return NO;

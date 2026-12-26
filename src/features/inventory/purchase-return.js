@@ -1,5 +1,5 @@
 // مرتجع المشتريات: بضاعة تعيدها للتاجر من فاتورة شراء سابقة. اختر الأصناف والكميات ←
-// البضاعة تخرج من المخزون، وثمنها ينزل مما عليك للتاجر (الافتراضي حين عليك له) أو يردّه لك نقدًا فيدخل الدرج.
+// البضاعة تخرج من المخزون، وثمنها ينزل مما عليك للتاجر (الافتراضي حين عليك له)، أو يردّه لك نقدًا فيدخل الدرج، أو يرجع إلى الفيزا أو التحويل الذي دُفعت به.
 // لا يُعاد أكثر مما اشتُري ولا أكثر من الموجود (ما بِيع لا يُعاد).
 import { h, fill, num } from '../../ui/dom.js';
 import { icon } from '../../ui/icons.js';
@@ -25,7 +25,8 @@ const when = (iso, year = false) => new Date(iso).toLocaleString('en-GB', { day:
 export async function purchaseReturnSheet(invoiceId, onDone = null) {
   let data;
   try { data = await app.inventory.purchaseReturnable(invoiceId); } catch (e) { toast(e.message || 'الفاتورة غير موجودة', { kind: 'error' }); return; }
-  const { invoice, lines, rows, stock, supplier, prior } = data;
+  const { invoice, lines, rows, stock, supplier, prior, paidBy } = data;
+  const way = paidBy ? await app.accounting.moneyName(paidBy) : null; // دُفعت بفيزا أو تحويل: اسمه
   const cur = invoice.currency || 'ILS';
   const picks = new Map(rows.map((r) => [r.line.id, 0]));
   // الموجود من كل صنف بوحدة سطره: لا يُعاد ما بِيع
@@ -44,7 +45,7 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
   };
   const owed = supplier ? (await app.inventory.supplier(supplier.id))?.balance || 0 : 0;
   // عليك له ← المرتجع ينزل من دينك؛ دفعت نقدًا ولا شيء عليك ← يردّ ثمنها نقدًا
-  let refund = supplier && owed > 0 ? 'credit' : 'cash';
+  let refund = supplier && owed > 0 ? 'credit' : way ? 'transfer' : 'cash';
   const body = h('div');
   const totalEl = h('div', { class: 'ret-total' });
   const chips = h('div', { class: 'chips' });
@@ -76,15 +77,17 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
     const v = amount();
     const who = supplier ? supplier.name : 'التاجر';
     note.className = `ret-note ${refund === 'credit' ? 'ret-note-credit' : ''}`;
-    fill(note, icon(refund === 'credit' ? 'truck' : 'cash', 18), h('span', null, refund === 'credit'
+    fill(note, icon(refund === 'credit' ? 'truck' : refund === 'transfer' ? 'wallet' : 'cash', 18), h('span', null, refund === 'credit'
       ? `ينزل مما عليك لـ ${who}${v ? ` ${formatMoney(v, cur)}` : ''} — لا يدخل نقد إلى الصندوق.`
+      : refund === 'transfer' ? `يرجع ثمنها${v ? ` ${formatMoney(v, cur)}` : ''} إلى «${way}» — لا يدخل نقد إلى الدرج${supplier ? '، وما عليك له لا يتغير' : ''}.`
       : `يردّ لك ${who} ثمنها نقدًا${v ? ` ${formatMoney(v, cur)}` : ''} ويدخل الدرج${supplier ? ' — ما عليك له لا يتغير' : ''}.`));
   }
   function paintRefund() {
     const chip = (key, ic, label) => h('button', { class: `chip ${refund === key ? 'on' : ''}`, type: 'button', onclick: () => { refund = key; paintRefund(); } }, icon(ic, 16), label);
-    fill(chips, ...(!supplier ? [] : refund === 'credit' || owed > 0
-      ? [chip('credit', 'truck', 'اخصمها مما عليّ له'), chip('cash', 'cash', 'ردّ لي ثمنها نقدًا')]
-      : [chip('cash', 'cash', 'ردّ لي ثمنها نقدًا'), chip('credit', 'truck', 'اخصمها من حسابي عنده')]));
+    const back = [way ? chip('transfer', 'wallet', `رجع إلى «${way}»`) : null, chip('cash', 'cash', 'ردّ لي ثمنها نقدًا')];
+    fill(chips, ...(!supplier ? (way ? back : []) : owed > 0
+      ? [chip('credit', 'truck', 'اخصمها مما عليّ له'), ...back]
+      : [...back, chip('credit', 'truck', 'اخصمها من حسابي عنده')]));
     paintNote();
   }
   paintRows();
@@ -104,7 +107,7 @@ export async function purchaseReturnSheet(invoiceId, onDone = null) {
       try {
         const r = await app.inventory.returnPurchase(invoice.id, chosen, refund);
         feedback.ok(); close();
-        toast(`سُجّل المرتجع ${r.invoice.number}${r.credit ? ` — نزل مما عليك ${formatMoney(r.credit, cur)}` : ` — دخل الدرج ${formatMoney(r.cash, cur)}`}`, { kind: 'ok', ms: 4500 });
+        toast(`سُجّل المرتجع ${r.invoice.number}${r.credit ? ` — نزل مما عليك ${formatMoney(r.credit, cur)}` : r.back ? ` — رجع إلى «${way}» ${formatMoney(r.back, cur)}` : ` — دخل الدرج ${formatMoney(r.cash, cur)}`}`, { kind: 'ok', ms: 4500 });
         if (onDone) onDone(r);
         showReceipt(r.invoice.id, { doneLabel: 'تم', doneIcon: 'check' });
       } catch (e) { busy = false; feedback.error(); toast(e.errors?.qty || e.message || 'تعذّر الحفظ', { kind: 'error', ms: 4000 }); }

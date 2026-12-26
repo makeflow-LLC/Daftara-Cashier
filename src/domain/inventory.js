@@ -48,11 +48,12 @@ export function purchaseTax(lines, tax = null, agreed = null) {
 
 /**
  * يحوّل الشراء إلى سجلات: فاتورة شراء، سطورها، حركات دخول بتكلفة الوحدة الأساسية (تدخل في متوسط التكلفة)،
- * قيد على حساب المورّد، ودفعة خارجة إن دُفع نقدًا. paid: 'cash' | 'credit'.
+ * قيد على حساب المورّد، ودفعة خارجة إن دُفع. paid: 'cash' | 'credit' | 'transfer' (فيزا أو تحويل أو محفظة: env.methodId، لا يمس الدرج).
  */
 export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash', note = null, attachmentPath = null, branchId = null, tax = null, supplyId = null, sharedCode = null, agreed = null }, env) {
   if (!entered.length) throw new Error('أضف صنفًا واحدًا على الأقل');
   if (paid === 'credit' && !supplierId) throw new Error('اختر التاجر للشراء على الحساب');
+  if (paid === 'transfer' && !env.methodId) throw new Error('اختر من أين دفعت');
   for (const l of entered) {
     if (!Number.isSafeInteger(l.qty) || l.qty <= 0) throw new Error(`كمية «${l.name}» غير صحيحة`);
     if (!Number.isSafeInteger(l.unit_cost) || l.unit_cost < 0) throw new Error(`تكلفة «${l.name}» غير صحيحة`);
@@ -69,7 +70,7 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
   const invoice = {
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'purchase', env.seq), seq: env.seq, type: 'purchase', status: 'final',
     supplier_id: supplierId, branch_id: branchId || null, currency: env.currency || 'ILS', subtotal, discount: 0, total, tax: px.tax, cost_total: subtotal, fee_total: 0,
-    paid: paid === 'cash' ? total : 0, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
+    paid: paid === 'credit' ? 0 : total, note, attachment_path: attachmentPath, device_id: env.deviceId ?? null, created_at: env.now,
     // supply: طلبية التاجر التي وصلت بها. shared: رمز فاتورة التاجر نفسها في دفتره (domain/shared.js)
     notes: supplyId || sharedCode ? { ...buildNotes(null, entered), ...(supplyId ? { supply: supplyId } : {}), ...(sharedCode ? { shared: sharedCode } : {}) } : buildNotes(null, entered),
   };
@@ -95,9 +96,10 @@ export function buildPurchase({ lines: entered, supplierId = null, paid = 'cash'
   const supplierEntries = [];
   const payments = [];
   if (supplierId) supplierEntries.push({ id: env.newId(), supplier_id: supplierId, type: 'purchase', amount: total, invoice_id: invoiceId, note: invoice.number, created_at: env.now });
-  if (paid === 'cash' && total > 0) {
+  const app = paid === 'transfer';
+  if (paid !== 'credit' && total > 0) {
     const pid = env.newId();
-    payments.push({ id: pid, invoice_id: invoiceId, supplier_id: supplierId, cash_session_id: env.cashSessionId ?? null, direction: 'out', method_id: env.cashMethodId ?? null, method_kind: 'cash', amount: total, created_at: env.now });
+    payments.push({ id: pid, invoice_id: invoiceId, supplier_id: supplierId, cash_session_id: app ? null : env.cashSessionId ?? null, direction: 'out', method_id: app ? env.methodId : env.cashMethodId ?? null, method_kind: app ? 'transfer' : 'cash', amount: total, created_at: env.now });
     if (supplierId) supplierEntries.push({ id: env.newId(), supplier_id: supplierId, type: 'payment', amount: -total, invoice_id: invoiceId, payment_id: pid, created_at: env.now });
   }
   return { invoice, lines: invoiceLines, movements, supplierEntries, payments, total };
@@ -124,7 +126,8 @@ export function purchaseReturnTax(original, originalLines, net, prior = {}) {
 
 /**
  * مرتجع شراء من فاتورة: picks = [{ line, qty, serials? }] (الكمية بالألف بوحدة السطر، وserials أرقام الأجهزة المعادة).
- * refund: 'credit' يُخصم مما عليك للتاجر (يلزم تاجر) | 'cash' ردّ لك ثمنها نقدًا (يدخل الدرج).
+ * refund: 'credit' يُخصم مما عليك للتاجر (يلزم تاجر) | 'cash' ردّ لك ثمنها نقدًا (يدخل الدرج)
+ * | 'transfer' رجع ثمنها إلى حيث دُفع (env.methodId: فيزا أو تحويل، لا يدخل الدرج).
  * البضاعة تخرج من حيث دخلت (المحل أو المخزن) بتكلفة شرائها. stockOf(product_id) → الموجود بالوحدة الأساسية (اختياري).
  * env: { newId, now, prefix, seq, cashSessionId, cashMethodId, deviceId, stockOf }
  */
@@ -134,6 +137,7 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
   if (!original || original.type !== 'purchase' || original.deleted) throw new Error('المرتجع يكون من فاتورة شراء');
   if (original.status === 'void') throw new Error('هذه الفاتورة ملغاة');
   if (refund === 'credit' && !original.supplier_id) throw new Error('الفاتورة بلا تاجر: المرتجع نقدًا فقط');
+  if (refund === 'transfer' && !env.methodId) throw new Error('اختر أين رجع ثمنها');
   const invoiceId = env.newId();
   const need = new Map();
   const lines = chosen.map((p, position) => {
@@ -156,10 +160,11 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
   const tax = purchaseReturnTax(original, originalLines, net, env.prior || {});
   const total = net + tax;
   const cash = refund === 'cash' ? total : 0;
+  const back = refund === 'transfer' ? total : 0;
   const invoice = {
     id: invoiceId, number: formatInvoiceNumber(env.prefix, 'purchase_return', env.seq), seq: env.seq, type: 'purchase_return', status: 'final',
     supplier_id: original.supplier_id || null, branch_id: original.branch_id || null, original_invoice_id: original.id, currency: original.currency || 'ILS',
-    subtotal: net, discount: 0, total, tax, cost_total: net, fee_total: 0, paid: cash,
+    subtotal: net, discount: 0, total, tax, cost_total: net, fee_total: 0, paid: cash + back,
     note: `مرتجع من ${original.number}`, device_id: env.deviceId ?? null, created_at: env.now,
   };
   // الأجهزة المعادة بأرقامها: من أرقام هذا السطر، ولا أكثر من كميته
@@ -181,11 +186,11 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
   }));
   // على الحساب: ينزل مما عليك له. نقدًا: دخل الدرج، وكشفه لا يتغير (ما عليك من الفاتورة باقٍ كما هو)
   const supplierEntries = refund === 'credit' ? [{ id: env.newId(), supplier_id: original.supplier_id, type: 'return', amount: -total, invoice_id: invoiceId, note: invoice.number, created_at: env.now }] : [];
-  const payments = cash > 0 ? [{
-    id: env.newId(), invoice_id: invoiceId, supplier_id: original.supplier_id || null, cash_session_id: env.cashSessionId ?? null,
-    direction: 'in', method_id: env.cashMethodId ?? null, method_kind: 'cash', amount: cash, created_at: env.now,
+  const payments = cash + back > 0 ? [{
+    id: env.newId(), invoice_id: invoiceId, supplier_id: original.supplier_id || null, cash_session_id: back ? null : env.cashSessionId ?? null,
+    direction: 'in', method_id: back ? env.methodId : env.cashMethodId ?? null, method_kind: back ? 'transfer' : 'cash', amount: cash + back, created_at: env.now,
   }] : [];
-  return { invoice, lines, movements, supplierEntries, payments, total, credit: refund === 'credit' ? total : 0, cash };
+  return { invoice, lines, movements, supplierEntries, payments, total, credit: refund === 'credit' ? total : 0, cash, back };
 }
 
 // ---------- إلغاء فاتورة الشراء ----------
@@ -222,7 +227,7 @@ export function purchaseVoidProblem(invoice, lines = [], returns = [], stockOf =
 
 /**
  * الحركات العكسية لإلغاء فاتورة شراء (نقي). data: { invoice, lines, payments, entries } كما حُفظت.
- * env: { newId(معرّف السجل الأصلي), now, cashSessionId }. يرجع { movements, payments, supplierEntries, refund: ما يرجع للدرج, debt: ما نزل مما عليك للتاجر }.
+ * env: { newId(معرّف السجل الأصلي), now, cashSessionId }. يرجع { movements, payments, supplierEntries, refund: ما يرجع للدرج, other: ما يرجع إلى فيزا أو تحويل, debt: ما نزل مما عليك للتاجر }.
  */
 export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] }, env) {
   const note = `إلغاء ${invoice.number}`;
@@ -247,6 +252,7 @@ export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] 
   return {
     movements, payments: back, supplierEntries,
     refund: sum(back.filter((p) => p.method_kind === 'cash'), (p) => p.amount),
+    other: sum(back.filter((p) => p.method_kind !== 'cash'), (p) => p.amount),
     debt: sum(supplierEntries, (e) => -e.amount),
   };
 }

@@ -6,6 +6,8 @@ import { signedQty, avgFields, costFields, costValue, fineCost, knownCostFields,
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { formatQty } from '../../domain/units.js';
+import { CARD_NAME, isCardMethod, withCard } from '../../domain/features.js';
+import { findSame } from '../../domain/same.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { pocketLines } from '../../domain/liquidity.js';
 import { uuid, derivedUuid } from '../../core/ids.js';
@@ -29,6 +31,17 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
   }
   async function cashMethodId() {
     return (await db.payment_methods.toArray()).find((m) => m.kind === 'cash' && !m.deleted)?.id || null;
+  }
+
+  /**
+   * معرّف طريقة الدفع لهذه الدفعة. «فيزا» التي لم تُضف بعد تُضاف الآن داخل المعاملة، موقوفة: للشراء والدفع فقط ولا تظهر في
+   * شاشة البيع حتى يفعّلها صاحب المحل. معرّفها مشتق من المحل: جهازان أضافاها قبل أن يتزامنا يكتبان الطريقة نفسها.
+   */
+  async function methodIdOf(w, method) {
+    if (!method || method.id || !method.card) return method ? method.id : null;
+    const found = (await db.payment_methods.toArray()).find((m) => !m.deleted && isCardMethod(m));
+    if (found) return found.id;
+    return (await w.put('payment_methods', { id: derivedUuid(`card:${getContext().shopId}`), name: CARD_NAME, kind: 'transfer', fee_bp: 0, active: false, sort: 40 })).id;
   }
 
   /** رقم سند الصرف التالي من عدّاد هذا الجهاز (A-S0001) — داخل نفس معاملة الحفظ. */
@@ -61,7 +74,7 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
     const pid = uuid();
     if (method && method.pocket) await writeCover(w, { paymentId: pid, amount });
     await w.append('payments', {
-      id: pid, supplier_id: supplierId, direction: 'out', method_id: transfer ? method.id : cashId, method_kind: transfer ? 'transfer' : 'cash',
+      id: pid, supplier_id: supplierId, direction: 'out', method_id: transfer ? await methodIdOf(w, method) : cashId, method_kind: transfer ? 'transfer' : 'cash',
       amount, cash_session_id: transfer ? null : cashSessionId, note: 'دفعة لتاجر',
       number: number || await nextPaymentNumber(), // كل دفعة لتاجر لها سند صرف برقم
     });
@@ -121,13 +134,15 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
 
   const repo = {
     // ---------- الشراء ----------
-    /** يحفظ الشراء، ويجعل تكلفة كل صنف = متوسط التكلفة المرجّح الجديد (مع سجل الأسعار). */
+    /** list: طرق الدفع المعروضة؛ ومعها «فيزا» دائمًا (domain/features.js withCard). */
+    async payChoices(list) { return withCard(list, await db.payment_methods.toArray()); },
+    /** purchase.method: من payChoices()، مع paid = 'transfer'. يحفظ الشراء، ويجعل تكلفة كل صنف = متوسط التكلفة المرجّح الجديد (مع سجل الأسعار). */
     async savePurchase(purchase) {
       const ctx = getContext();
       const [cashSessionId, cashId] = await Promise.all([openSessionId(), cashMethodId()]);
       return store.write(async (w) => {
         const seq = await nextSeq('purchase');
-        const r = buildPurchase(purchase, { newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, deviceId: ctx.deviceId });
+        const r = buildPurchase(purchase, { newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, methodId: purchase.paid === 'transfer' ? await methodIdOf(w, purchase.method) : null, deviceId: ctx.deviceId });
         await w.put('invoices', r.invoice);
         for (const l of r.lines) await w.append('invoice_lines', l);
         for (const m of r.movements) await w.append('movements', m);
@@ -174,12 +189,14 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       const supplier = invoice.supplier_id ? await db.suppliers.get(invoice.supplier_id) : null;
       // prior: صافي وضريبة مرتجعاتها السابقة (ضريبة المرتجع التالي تُحسب تراكميًا)
       const prior = { net: returns.reduce((a, r) => a + (r.subtotal || 0), 0), tax: returns.reduce((a, r) => a + (r.tax || 0), 0) };
-      return { invoice, lines, rows: purchaseReturnable(lines, prev), stock, supplier, prior };
+      // دُفعت بفيزا أو تحويل: ثمن المرتجع يرجع إليها لا إلى الدرج
+      const paidBy = (await db.payments.where('invoice_id').equals(invoiceId).toArray()).find((p) => p.direction === 'out' && p.method_kind === 'transfer')?.method_id || null;
+      return { invoice, lines, rows: purchaseReturnable(lines, prev), stock, supplier, prior, paidBy };
     },
-    /** picks: [{ line, qty, serials? }] ؛ refund: 'credit' (ينزل مما عليك له) | 'cash' (ردّ ثمنها نقدًا). */
+    /** picks: [{ line, qty, serials? }] ؛ refund: 'credit' (ينزل مما عليك له) | 'cash' (ردّ ثمنها نقدًا) | 'transfer' (رجع إلى الفيزا أو التحويل الذي دُفعت به). */
     async returnPurchase(invoiceId, picks, refund) {
       const ctx = getContext();
-      const { invoice, lines, rows, stock, prior } = await repo.purchaseReturnable(invoiceId);
+      const { invoice, lines, rows, stock, prior, paidBy } = await repo.purchaseReturnable(invoiceId);
       for (const p of picks) {
         const row = rows.find((r) => r.line.id === p.line.id);
         if (!row || p.qty > row.returnable) throw invalid({ qty: 'الكمية أكبر مما يمكن إعادته' });
@@ -190,7 +207,7 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
           const seq = await nextSeq('purchase_return');
           const done = new Map(picks.map((p) => [p.line.id, p.qty]));
           const r = buildPurchaseReturn(invoice, lines, picks.map((p) => ({ line: lines.find((l) => l.id === p.line.id), qty: p.qty, serials: p.serials })), refund, {
-            newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, deviceId: ctx.deviceId,
+            newId: uuid, now: clock(), prefix: ctx.prefix || 'A', seq, cashSessionId, cashMethodId: cashId, methodId: paidBy, deviceId: ctx.deviceId,
             stockOf: (pid) => stock.get(pid) || 0, prior, rows, completes: rows.every((x) => (done.get(x.line.id) || 0) === x.returnable),
           });
           await w.put('invoices', r.invoice);
@@ -199,7 +216,7 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
           for (const p of r.payments) await w.append('payments', p);
           for (const e of r.supplierEntries) await w.append('supplier_entries', e);
           if (serials) await serials.onReturn(w, invoice, r.invoice, r.lines);
-          return { invoice: r.invoice, total: r.total, credit: r.credit, cash: r.cash };
+          return { invoice: r.invoice, total: r.total, credit: r.credit, cash: r.cash, back: r.back };
         });
       } catch (e) { throw e.errors ? e : invalid({ qty: e.message }); }
     },
@@ -208,9 +225,9 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
     /** ما يُعرض قبل الإلغاء: { problem (سبب المنع أو null), invoice, lines, supplier, refund, debt }. */
     async purchaseVoidPreview(invoiceId) {
       const d = await voidData(invoiceId);
-      if (d.problem) return { problem: d.problem, invoice: d.invoice, lines: d.lines, supplier: d.supplier, refund: 0, debt: 0 };
+      if (d.problem) return { problem: d.problem, invoice: d.invoice, lines: d.lines, supplier: d.supplier, refund: 0, other: 0, debt: 0 };
       const v = buildPurchaseVoid(d, { newId: uuid, now: clock(), cashSessionId: null });
-      return { problem: null, invoice: d.invoice, lines: d.lines, supplier: d.supplier, refund: v.refund, debt: v.debt };
+      return { problem: null, invoice: d.invoice, lines: d.lines, supplier: d.supplier, refund: v.refund, other: v.other, methodId: d.payments.find((p) => p.direction === 'out' && p.method_kind !== 'cash')?.method_id || null, debt: v.debt };
     },
     /**
      * يلغي فاتورة شراء (لا تُحذف ولا تُعدَّل): البضاعة تخرج ومتوسط التكلفة يعود، ما دُفع نقدًا يرجع للدرج،
@@ -243,9 +260,9 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
         const invoice = await w.patch('invoices', d.invoice.id, { status: 'void' });
         await w.append('audit_log', {
           user_id: w.ctx.userId ?? null, action: 'purchase_void', entity: 'invoice', entity_id: d.invoice.id,
-          data: { number: d.invoice.number, total: d.invoice.total, refund: v.refund, debt: v.debt, reason: why }, created_at: now,
+          data: { number: d.invoice.number, total: d.invoice.total, refund: v.refund, ...(v.other ? { other: v.other } : {}), debt: v.debt, reason: why }, created_at: now,
         });
-        return { invoice, refund: v.refund, debt: v.debt };
+        return { invoice, refund: v.refund, other: v.other, debt: v.debt };
       });
     },
 
@@ -284,6 +301,8 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
       const effective = effectiveEntries(entries);
       return { ...s, balance: balanceOf(entries), entries: ledgerView(entries), raw: effective, oldestUnpaidAt: oldestUnpaidAt(effective) };
     },
+    /** تاجر مسجّل بالاسم أو الجوال نفسه، غير exceptId: { row, by } أو null (domain/same.js). */
+    async sameSupplier(data, exceptId = null) { return findSame(await repo.suppliers(), data, exceptId); },
     /**
      * تاجر جديد أو تعديله. opening (للجديد فقط): ما عليك له الآن من دفترك القديم — يُسجَّل «رصيد سابق».
      */

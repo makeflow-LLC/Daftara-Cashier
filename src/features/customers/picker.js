@@ -8,6 +8,7 @@ import { openSheet, toast } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
 import { readPrefs } from '../settings/settings.js';
 import { pickerMatches, phoneTail } from '../../domain/privacy.js';
+import { askSame } from './same.js';
 import { app } from '../../core/app.js';
 
 /** يفتح ورقة الاختيار ويرجع الزبون المختار أو null. */
@@ -43,15 +44,22 @@ export function pickCustomer({ title = 'اختر الزبون' } = {}) {
     function createNew(pick) {
       const name = input({ value: /\d{5,}/.test(q.value) ? '' : q.value.trim(), maxlength: 60, placeholder: 'اسم الزبون' });
       const phone = input({ value: /\d{5,}/.test(q.value) ? q.value.trim() : '', type: 'tel', inputmode: 'tel', dir: 'ltr', placeholder: '059xxxxxxx' });
+      let busy = false;
       openSheet((close) => h('form', {
         onsubmit: async (e) => {
           e.preventDefault();
+          if (busy) return;
+          busy = true;
           try {
+            const match = await app.customers.same({ name: name.value, phone: phone.value });
+            const way = await askSame(match, { use: 'اختر المسجّل' });
+            if (!way) return;
+            if (way === 'use') { close(); pick(match.row); return; }
             const c = await app.customers.create({ name: name.value, phone: phone.value });
             feedback.ok();
             close();
             pick({ ...c, balance: 0 });
-          } catch (err) { feedback.error(); toast(err.errors?.name || 'تعذّر الحفظ', { kind: 'error' }); }
+          } catch (err) { feedback.error(); toast(err.errors?.name || 'تعذّر الحفظ', { kind: 'error' }); } finally { busy = false; }
         },
       }, field('الاسم', name), field('رقم الجوال (لإرسال الفواتير والتذكير على واتساب)', phone),
         button('حفظ واختيار', { type: 'submit', block: true, icon: 'check' })), { title: 'زبون جديد' });

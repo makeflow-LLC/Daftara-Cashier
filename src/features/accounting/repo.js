@@ -1,6 +1,7 @@
 // المحاسبة على الجهاز: الصناديق، السندات (قبض، صرف، تحويل، قيد)، الشيكات، والدفاتر المحسوبة من سجلات المحل.
 // لا رصيد يُحفظ: الدفاتر تُبنى من الفواتير والدفعات والمصاريف والشيكات والسندات (domain/accounting.js)،
 // وتُحفظ نتيجتها في الذاكرة حتى يتغيّر شيء.
+import { isCardMethod } from '../../domain/features.js';
 import {
   makeChart, shopBoxes, customAccounts, buildJournal, boxProblem, accountProblem, voucherProblem, position, moneyAccounts,
   balances, liveVoucher, DRAWER, VOUCHER_TITLES, contraChoices, needsFullHistory,
@@ -108,7 +109,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
      * كل عنصر { id, name, kind: 'cash'|'transfer', drawer, box, side: 'cash' (نقد في اليد)|'app' (بنك أو محفظة) } — يصلح أن يُمرَّر كطريقة دفع لدفعات الزبائن والتجار والمصاريف.
      */
     async moneyChoices() {
-      const methods = (await db.payment_methods.orderBy('sort').toArray()).filter((m) => !m.deleted && m.active && m.kind !== 'credit');
+      const methods = (await db.payment_methods.orderBy('sort').toArray()).filter((m) => !m.deleted && (m.active || isCardMethod(m)) && m.kind !== 'credit');
       // طريقة «نقدًا» مطفأة من شاشة البيع: الدرج باقٍ وهي معرّفه في السجلات
       const cash = methods.find((m) => m.kind === 'cash') || (await db.payment_methods.orderBy('sort').toArray()).find((m) => m.kind === 'cash');
       return [

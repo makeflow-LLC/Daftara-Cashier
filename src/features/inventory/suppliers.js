@@ -17,6 +17,7 @@ import { navigate } from '../../core/router.js';
 import { openLink } from '../customers/customers.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { dateInput } from '../accounting/common.js';
+import { askSame } from '../customers/same.js';
 import { debtTabs } from '../customers/tabs.js';
 import { partyCard, offsetSheet, undoOffsetSheet } from '../customers/party.js';
 import { showReceipt } from '../sale/receipt.js';
@@ -52,6 +53,17 @@ export function editSupplier(s, onSaved, onDelete = null) {
       if (open === null || open < 0) { feedback.error(); toast('الرصيد السابق غير صحيح', { kind: 'error' }); opening.focus(); return; }
       busy = true;
       try {
+        if (!s || name.value.trim() !== s.name || phone.value.trim() !== (s.phone || '')) {
+          const match = await app.inventory.sameSupplier({ name: name.value, phone: phone.value }, s ? s.id : null);
+          const pick = await askSame(match, { ic: 'truck', ...(s ? { use: 'افتح حسابه الآخر', keep: 'احفظ التعديل رغم ذلك' } : { use: 'استعمل المسجّل', keep: 'تاجر آخر، احفظه' }) });
+          if (!pick) { busy = false; return; }
+          if (pick === 'use') {
+            close();
+            if (open) toast('لم يُضف «كم عليك له الآن»: راجع حسابه المسجّل', { ms: 5000 });
+            if (s) navigate(`/suppliers/view?id=${match.row.id}`); else if (onSaved) onSaved(match.row);
+            return;
+          }
+        }
         const saved = await app.inventory.saveSupplier({ id: s ? s.id : undefined, name: name.value, phone: phone.value, note: note.value, opening: open });
         feedback.ok(); close();
         if (onSaved) onSaved(saved);
@@ -319,6 +331,7 @@ export async function renderSupplier(el, params) {
     const note = input({ maxlength: 80, placeholder: 'مثال: سند 55 (اختياري)' });
     // طرق الدفع، ومعها صناديق المحل الإضافية (خزنة، حساب بنك) إن وُجدت: الدفعة تخرج من حيث دُفعت
     const methods = [...(await app.sales.paymentMethods()).filter((m) => m.kind !== 'credit'), ...(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => m.box) : [])];
+    methods.splice(0, methods.length, ...await app.inventory.payChoices(methods));
     // ميزان الكاش والتطبيق مشغّل: «كاش عندي» خيار، ومن لا يقبل إلا التطبيق نبدأ معه بالتحويل
     const balanced = !!app.liquidity.config();
     if (balanced) methods.splice(methods.findIndex((m) => m.kind === 'cash') + 1, 0, POCKET);

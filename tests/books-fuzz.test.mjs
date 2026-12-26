@@ -122,7 +122,9 @@ async function run(seed, steps, taxMode, staff = null) {
     async purchase() {
       const p = await db.products.get(pick(P));
       const supplierId = R() < 0.8 ? pick(S) : null;
-      const r = await inventory.savePurchase({ lines: [purchaseLine(p, { qty: int(1, 20) * 1000, unitCost: int(200, 2200) })], supplierId, paid: supplierId && R() < 0.6 ? 'credit' : 'cash', tax: ptax() });
+      const paid = supplierId && R() < 0.6 ? 'credit' : R() < 0.4 ? 'transfer' : 'cash';
+      const method = paid === 'transfer' ? pick([bank, (await inventory.payChoices([bank])).at(-1), { id: safe.id, kind: 'transfer' }]) : null;
+      const r = await inventory.savePurchase({ lines: [purchaseLine(p, { qty: int(1, 20) * 1000, unitCost: int(200, 2200) })], supplierId, paid, method, tax: ptax() });
       buyIds.push(r.invoice.id);
     },
     async purchaseReturn() {
@@ -131,7 +133,7 @@ async function run(seed, steps, taxMode, staff = null) {
       const row = r.rows[0]; const have = r.stock.get(row.line.product_id) || 0;
       const qty = Math.min(row.returnable, Math.floor(have / 1000) * 1000, int(1, 3) * 1000);
       if (qty <= 0) return;
-      await inventory.returnPurchase(id, [{ line: row.line, qty }], r.invoice.supplier_id && R() < 0.6 ? 'credit' : 'cash');
+      await inventory.returnPurchase(id, [{ line: row.line, qty }], r.invoice.supplier_id && R() < 0.6 ? 'credit' : r.paidBy && R() < 0.7 ? 'transfer' : 'cash');
     },
     async debt() { await customers.addDebt(pick(C), int(1, 50) * 100); },
     async customerPay() { await customers.recordPayment(pick(C), int(1, 30) * 100, pick([cashM, bank, { id: safe.id, kind: 'transfer' }])); },

@@ -63,6 +63,19 @@ export function defaultPaymentMethods() {
   ];
 }
 
+/** البطاقة (فيزا، ماستركارد): طريقة دفع للشراء حتى لو كانت موقوفة في البيع أو لم تُضف بعد. */
+export const CARD_NAME = 'فيزا';
+export const isCardMethod = (m) => !!m && m.kind === 'transfer' && /فيزا|بطاق[ةه]|ماستر|visa|master|credit card/i.test(m.name || '');
+/**
+ * طرق دفع صاحب المحل ومعها البطاقة: المفعّلة أولًا، ثم الموقوفة، ثم { card: true } بلا معرّف (تُضاف عند أول دفعة بها).
+ * list: الطرق المعروضة، all: كل طرق المحل.
+ */
+export function withCard(list, all = list) {
+  if (list.some(isCardMethod)) return list;
+  const off = all.find((m) => !m.deleted && isCardMethod(m));
+  return [...list, off ? { ...off, card: true } : { id: null, name: CARD_NAME, kind: 'transfer', card: true }];
+}
+
 /** محافظ إلكترونية معروفة تُضاف بضغطة من شاشة طرق الدفع. */
 export const KNOWN_WALLETS = Object.freeze(['محفظة بال باي', 'جوال باي', 'مالتشات', 'رفلكت']);
 

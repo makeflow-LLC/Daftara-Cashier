@@ -422,6 +422,8 @@ html.scanning-inline body .view{padding-bottom:0}
 .pay-credit .ic{color:var(--danger-700)}
 .pay-transfer .ic{color:var(--brand-700)}
 .pay-methods-sm .pay-method{min-height:64px}
+.pay-wide{grid-column:1/-1}
+.same-sheet .btn{margin-top:var(--space-2)}
 .input-xl{font-size:28px;font-weight:700;text-align:center !important;min-height:64px;font-family:var(--font-num)}
 .pay-quick{margin-bottom:var(--space-3)}
 .pay-change,.pay-remaining,.ret-total{display:flex;align-items:baseline;justify-content:space-between;padding:var(--space-3);border-radius:var(--radius-md);margin-bottom:var(--space-3);font-weight:700}
