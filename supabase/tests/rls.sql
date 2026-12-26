@@ -353,6 +353,8 @@ reset role;
 -- ===== 0009: وحدة الأوقية، وصورة الصنف في الكتالوج
 insert into cashier_products (id, shop_id, name, sell_price, unit) values ('00000000-0000-0000-0000-0000000000c4', :S1, 'زعتر', 500, 'ounce') on conflict (id) do nothing;
 select pg_temp.expect_error($q$insert into cashier_products (id, shop_id, name, unit) values (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'x', 'box')$q$, 'unknown unit');
+-- 0035: دواء يُباع بالمل (لا يظهر في الكتالوج: محذوف بعد الفحص)
+insert into cashier_products (id, shop_id, name, sell_price, unit, deleted) values ('00000000-0000-0000-0000-0000000035a1', :S1, 'دواء بالمل', 30, 'ml', true) on conflict (id) do nothing;
 insert into cashier_inventory_movements (id, shop_id, product_id, type, qty) values ('00000000-0000-0000-0000-0000000000d2', :S1, '00000000-0000-0000-0000-0000000000c4', 'opening', 8000) on conflict (id) do nothing;
 insert into cashier_product_images (id, shop_id, product_id, path, position) values
   ('00000000-0000-0000-0000-0000000000e1', :S1, '00000000-0000-0000-0000-0000000000c1', '11111111-1111-1111-1111-111111111111/products/00000000-0000-0000-0000-0000000000e1.webp', 1),

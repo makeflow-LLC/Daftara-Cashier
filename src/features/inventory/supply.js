@@ -5,7 +5,7 @@ import { header, button, input, field, emptyState, dataTable } from '../../ui/co
 import { isWide } from '../../ui/wide.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { formatQty, parseQty, QTY_SCALE } from '../../domain/units.js';
+import { formatQty, qtyValue, parseQty, QTY_SCALE } from '../../domain/units.js';
 import { supplyItem, supplyText, missingText, SUPPLY_STATE, progressText, supplyDueText, itemQtyText, unitText } from '../../domain/supply.js';
 import { suggestedOrderQty } from '../../domain/inventory.js';
 import { addDays } from '../../domain/dues.js';
@@ -57,7 +57,7 @@ export function supplySheet({ order = null, supplier = null, items = [], onSaved
       h('button', { class: `chip ${due ? '' : 'on'}`, type: 'button', onclick: () => { due = null; paintDue(); } }, 'بلا موعد'));
   };
   function rowEl(it) {
-    const q = input({ class: 'stepper-val stepper-in num', dir: 'ltr', inputmode: 'decimal', value: formatQty(it.qty), 'aria-label': `كمية ${it.p.name}`,
+    const q = input({ class: 'stepper-val stepper-in num', dir: 'ltr', inputmode: 'decimal', value: qtyValue(it.qty), 'aria-label': `كمية ${it.p.name}`,
       onchange: () => { const v = parseQty(q.value || ''); if (v > 0) { it.qty = v; it.on = true; } paintRows(); }, onfocus: () => q.select() });
     const step = (d) => { it.qty = Math.max(QTY_SCALE, it.qty + d); it.on = true; paintRows(); };
     const swap = () => { // قطعة ↔ كرتونة: الكمية نفسها تقريبًا بالوحدة الأخرى

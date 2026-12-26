@@ -1,4 +1,4 @@
--- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql + 0029_supplier_orders.sql + 0030_shop_groups.sql + 0031_shared_invoices.sql + 0032_assistant_daily.sql + 0033_extra_codes.sql + 0034_uncosted_sales.sql)
+-- دفترة كاشير — إعداد الخادم كاملًا (0001_init.sql + 0002_invoice_line_position.sql + 0003_licensing.sql + 0004_accounts.sql + 0005_scale_code.sql + 0006_shop_catalog.sql + 0007_expenses_chat_warehouses.sql + 0008_admin_panel.sql + 0009_ounce_catalog_images.sql + 0010_accounting.sql + 0011_tax_cost_centers.sql + 0012_admin_shop_password.sql + 0013_invoice_contact.sql + 0014_orders.sql + 0015_wholesale_price.sql + 0016_quotes_installments.sql + 0017_loyalty.sql + 0018_assistant_admin.sql + 0019_quiet_shops.sql + 0020_supplier_customer_link.sql + 0021_trial_second_device.sql + 0022_cost_milli.sql + 0023_logout_freeze_delete.sql + 0024_phone_otp.sql + 0025_invoice_notes.sql + 0026_serials.sql + 0027_catalog_variants.sql + 0028_customer_prices.sql + 0029_supplier_orders.sql + 0030_shop_groups.sql + 0031_shared_invoices.sql + 0032_assistant_daily.sql + 0033_extra_codes.sql + 0034_uncosted_sales.sql + 0035_unit_ml.sql)
 -- يُبنى تلقائيًا من supabase/migrations — لا تعدّله هنا. آمن لإعادة التشغيل.
 -- Supabase Studio ← SQL Editor ← New query ← الصق كل الملف ← Run
 
@@ -3353,5 +3353,11 @@ begin
       join cashier_suppliers k on k.id = n.supplier_id and k.shop_id = s.id and not k.deleted where n.shop_id = s.id group by n.supplier_id) q) d
     where s.id = root or s.id in (select shop_id from cashier_group_shops where root_id = root));
 end $$;
+
+-- ===== 0035_unit_ml.sql =====
+-- وحدة «مل»: صنف يُشترى باللتر ويُباع مجزأً (أدوية بيطرية، عطور، منظفات). المخزون بالمل واللتر عبوة 1000.
+alter table public.cashier_products drop constraint if exists cashier_products_unit_check;
+alter table public.cashier_products add constraint cashier_products_unit_check
+  check (unit in ('piece', 'meter', 'kg', 'ounce', 'gram', 'liter', 'ml'));
 
 select 'دفترة كاشير: تم تجهيز الخادم ✓' as result;

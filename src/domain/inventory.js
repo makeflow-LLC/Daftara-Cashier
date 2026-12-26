@@ -198,6 +198,12 @@ export function buildPurchaseReturn(original, originalLines, picks, refund, env)
 // لا شيء يُمحى — الفاتورة تصير status = void (تخرج من التقارير والدفاتر)، وتُضاف حركات عكسية:
 // البضاعة تخرج من حيث دخلت ومتوسط التكلفة يعود كما كان، وما دُفع نقدًا يرجع للدرج، وقيدها في كشف التاجر يُلغى.
 
+/**
+ * سطر من فاتورة استُوردت وكميته مكتوبة في المحل من قبل (features/tools/purchases-repo.js): لم يزد المخزون، فلا يُنقصه إلغاؤها.
+ * notes.counted: true لكل السطور، أو قائمة بمواضعها.
+ */
+export const wasCounted = (invoice, line) => { const c = invoice.notes?.counted; return c === true || (Array.isArray(c) && c.includes(line.position)); };
+
 /** المجموع بالوحدة الأساسية لكل صنف في سطور فاتورة: Map(product_id → qty). */
 export function purchaseNeeds(lines) {
   const need = new Map();
@@ -215,7 +221,7 @@ export function purchaseVoidProblem(invoice, lines = [], returns = [], stockOf =
   if (invoice.status === 'void') return 'هذه الفاتورة ملغاة من قبل';
   if (returns.length) return 'أُعيدت بضاعة من هذه الفاتورة — أعِد الباقي من «مرتجع للتاجر» بدل الإلغاء';
   if (stockOf) {
-    for (const [pid, qty] of purchaseNeeds(lines)) {
+    for (const [pid, qty] of purchaseNeeds(lines.filter((l) => !wasCounted(invoice, l)))) {
       if (qty > stockOf(pid)) {
         const name = (lines.find((l) => l.product_id === pid) || {}).name || 'صنف';
         return `«${name}»: بِيع منه بعد الشراء والموجود أقل مما دخل بالفاتورة — أعِد الموجود من «مرتجع للتاجر» بدل الإلغاء`;
@@ -236,6 +242,9 @@ export function buildPurchaseVoid({ invoice, lines, payments = [], entries = [] 
     qty: signedQty('purchase_return', packToBase(l.qty, l.unit_factor)), ...lineBaseCost(l),
     ref_type: PURCHASE_VOID, ref_id: invoice.id, ...(lineExpiry(invoice, l) ? { expiry_date: lineExpiry(invoice, l) } : {}), note, created_at: env.now,
   }));
+  lines.filter((l) => l.product_id).forEach((l, i) => {
+    if (wasCounted(invoice, l)) movements.push({ ...movements[i], id: env.newId(`${l.id}:counted`), type: 'opening', qty: -movements[i].qty, created_at: new Date(Date.parse(env.now) + 1).toISOString() });
+  });
   const paidBack = new Map();
   const back = payments.filter((p) => p.invoice_id === invoice.id && p.direction === 'out' && p.amount > 0).map((p) => {
     const id = env.newId(p.id);

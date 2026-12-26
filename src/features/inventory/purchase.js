@@ -13,7 +13,7 @@ import { compareArrival, compareText } from '../../domain/supply.js';
 import { sharedInvoice, receivedLines, agreedTotal, answerDiffs, diffText } from '../../domain/shared.js';
 import { taxConfig, rateText } from '../../domain/tax.js';
 import { normalizeBarcode } from '../../domain/product.js';
-import { formatQty, parseQty, lineAmount, QTY_SCALE, packQtyText, unit as unitOf } from '../../domain/units.js';
+import { formatQty, qtyValue, parseQty, lineAmount, QTY_SCALE, packQtyText, unit as unitOf } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { isModel, foldFamilies, searchFamilies, familyText } from '../../domain/variants.js';
@@ -22,6 +22,7 @@ import { askWay } from './way.js';
 import { isCardMethod } from '../../domain/features.js';
 import { variantGrid } from '../products/variants.js';
 import { app } from '../../core/app.js';
+import { navigate } from '../../core/router.js';
 import { compressImage, pickImage } from '../../core/media.js';
 import { uuid } from '../../core/ids.js';
 import { productThumb } from '../products/thumb.js';
@@ -89,7 +90,8 @@ export async function renderPurchase(el, params) {
         l.expiry ? h('span', { class: 'cl-note' }, icon('calendar', 13), 'ينتهي ', num(dayText(l.expiry))) : null,
         isTracked(l) || (l.serials && l.serials.length) ? h('span', { class: 'cl-note' }, icon('phone', 13), `الأرقام ${(l.serials || []).length} من ${formatQty(l.qty)}`) : null),
       h('span', { class: 'cl-total' }, money(lineAmount(l.unit_cost, l.qty), base)))))
-      : emptyState('truck', 'امسح البضاعة التي وصلت', 'لكل صنف: الكمية وتكلفة الشراء. المخزون يزيد تلقائيًا.'));
+      : emptyState('truck', 'امسح البضاعة التي وصلت', 'لكل صنف: الكمية وتكلفة الشراء. المخزون يزيد تلقائيًا.',
+        button('فواتير كثيرة في ملف Excel؟', { kind: 'text', icon: 'clipboard', onclick: () => navigate('/tools/purchases') })));
     fill(totalEl, h('div', { class: 'pt-main' }, money(agreed() ?? purchaseTotal(draft.lines), base)), h('div', { class: 'pt-sub' }, `${draft.lines.length} صنف`));
     saveBtn.disabled = !draft.lines.length;
     readBox.classList.toggle('small', !!draft.lines.length);
@@ -202,7 +204,7 @@ export async function renderPurchase(el, params) {
   function editLine(i, isNew = false) {
     const l = draft.lines[i];
     const packed = l.factor && l.factor !== QTY_SCALE;
-    const q = input({ value: isNew ? '' : formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '1' });
+    const q = input({ value: isNew ? '' : qtyValue(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '1' });
     const c = input({ value: l.unit_cost ? formatDecimal(l.unit_cost, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0.00' });
     const d = expiryOn ? input({ type: 'date', dir: 'ltr', value: l.expiry || '' }) : null;
     let again = null; // «وصل منه بتاريخ آخر»: سطر ثانٍ للصنف نفسه

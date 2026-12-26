@@ -21,7 +21,7 @@ export const EXCEL_SOURCE = 'excel';
 // ---------- الحقول وما يدل عليها في عناوين الأعمدة ----------
 // hints: الأخص أولًا. not: كلمات تمنع العمود عن هذا الحقل («اسم المجموعة» ليس اسم المادة).
 // last: خذ آخر عمود مطابق (ميزان المراجعة: رصيد سابق، حركة، ثم الرصيد النهائي مدين/دائن).
-const field = (key, label, hints, { not = [], required = false, last = false, main = false } = {}) => Object.freeze({
+export const field = (key, label, hints, { not = [], required = false, last = false, main = false } = {}) => Object.freeze({
   key, label, required, last, main, hints: hints.map(normalizeArabic), not: not.map(normalizeArabic),
 });
 
@@ -248,7 +248,7 @@ const TOTAL_ROW = /^(ال)?(مجموع|مجاميع|اجمالي|اجماليا�
 export const isTotalRow = (name) => TOTAL_ROW.test(normalizeArabic(name));
 
 const GROUP_LABEL = /^(اسم )?(ال)?مجموع[ةه]\s*[:：-]\s*/;
-const oneLine = (s, max) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().slice(0, max);
+export const oneLine = (s, max) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().slice(0, max);
 
 /** وحدة الأصيل ← وحدة دفترة كاشير (ما لا يُعرف = قطعة). */
 export function unitOf(text) {
@@ -258,6 +258,7 @@ export function unitOf(text) {
   if (/اوقيه|وقيه/.test(t)) return 'ounce';
   if (/غرام|جرام|^غم$|^جم$|^غ$|\bgram\b|^g$|^gr$/.test(t)) return 'gram';
   if (/^(ال)?متر|\bmeter\b|^م$|^m$/.test(t)) return 'meter';
+  if (/^(ال)?(مل|ملل|ملي|مللي|ملليلتر|مليلتر|ميليلتر|ml|cc)( |$|\.)/.test(t)) return 'ml';
   if (/لتر|ليتر|\bliter\b|\blitre\b|^ل$|^l$/.test(t)) return 'liter';
   return 'piece';
 }

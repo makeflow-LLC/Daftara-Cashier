@@ -5,7 +5,7 @@ import { icon } from '../../ui/icons.js';
 import { input, field, button } from '../../ui/components.js';
 import { toast, openSheet } from '../../ui/overlay.js';
 import { feedback } from '../../ui/feedback.js';
-import { formatQty, parseQty, unit as unitOf } from '../../domain/units.js';
+import { formatQty, qtyValue, parseQty, unit as unitOf } from '../../domain/units.js';
 import { cleanDay, daysTo, expiryText, dayText } from '../../domain/lots.js';
 import { EXPIRY_WARNING_DAYS } from '../../domain/features.js';
 import { localDay } from '../../domain/offers.js';
@@ -52,7 +52,7 @@ export async function lotSheet(x, { where = null, onChanged = () => {} } = {}) {
 }
 
 function qtySheet({ x, title, label, extra = null, run, onChanged }) {
-  const q = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: formatQty(x.qty) });
+  const q = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', value: qtyValue(x.qty) });
   let busy = false;
   openSheet((close) => h('form', {
     onsubmit: async (e) => {
