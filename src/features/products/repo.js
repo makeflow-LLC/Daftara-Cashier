@@ -10,6 +10,8 @@ import { isModel, isVariant, foldFamilies, sortVariants, cleanValues, modelProbl
 import { markExisting } from '../../domain/starter.js';
 import { uuid } from '../../core/ids.js';
 
+const BULK_KEY = 'products:bulk', BULK_KEEP = 5, BULK_CHUNK = 100; // آخر الحذوفات الجماعية على هذا الجهاز
+
 export function createProductRepo({ db, store, getContext }) {
   async function stockMap() {
     const rows = await db.stock.toArray();
@@ -436,6 +438,78 @@ export function createProductRepo({ db, store, getContext }) {
         for (const k of kids) await w.patch('products', k, { deleted: false });
         return w.patch('products', id, { deleted: false });
       });
+    },
+
+    /** ما عليه حركة غير رصيده الافتتاحي (بيع، شراء، جرد…): Set. */
+    async usedIds() {
+      const out = new Set();
+      await db.movements.each((m) => { if (m.type !== 'opening') out.add(m.product_id); });
+      return out;
+    },
+    /**
+     * حذف جماعي (features/products/bulk.js) على دفعات. الموديل بمقاساته. صنف لا حركة عليه إلا رصيده الافتتاحي (نقل Excel)
+     * يخرج رصيده معه، فلا تبقى في المخزون قيمة بضاعة بلا صنف. ما حُذف يُحفظ على الجهاز (meta) ليُرجَع. يرجع { removed }.
+     */
+    async removeMany(ids, { onProgress = null } = {}) {
+      const all = await db.products.toArray(), byId = new Map(all.map((p) => [p.id, p]));
+      const kids = new Map();
+      for (const p of all) if (p.parent_id && !p.deleted) kids.set(p.parent_id, [...(kids.get(p.parent_id) || []), p.id]);
+      const tops = [...new Set(ids)].filter((id) => byId.get(id) && !byId.get(id).deleted);
+      const plan = [...new Set(tops.flatMap((id) => [...(kids.get(id) || []), id]))];
+      if (!plan.length) return { removed: 0 };
+      const used = await repo.usedIds();
+      const key = `bulk:${uuid()}`;
+      // تُكتب قبل الحذف: توقف التطبيق في المنتصف لا يضيّع ما حُذف
+      const log = { key, at: Date.now(), count: tops.length, ids: plan, stock: {} };
+      const stock = await stockMap();
+      for (const id of plan) { const s = stock.get(id); if (s && s.qty && !used.has(id)) log.stock[id] = { qty: s.qty, ...costFields(knownFine(s, byId.get(id))) }; }
+      await db.meta.put({ key: BULK_KEY, value: [log, ...((await db.meta.get(BULK_KEY))?.value || [])].slice(0, BULK_KEEP) });
+      for (let i = 0; i < plan.length; i += BULK_CHUNK) {
+        await store.write(async (w) => {
+          for (const id of plan.slice(i, i + BULK_CHUNK)) {
+            const p = await db.products.get(id);
+            if (!p || p.deleted) continue;
+            const s = log.stock[id];
+            if (s) await w.append('movements', { product_id: id, type: 'opening', ...s, qty: -s.qty, note: 'حذف أصناف' });
+            await w.remove('products', id);
+          }
+        });
+        if (onProgress) onProgress(Math.min(plan.length, i + BULK_CHUNK), plan.length);
+      }
+      return { removed: tops.length };
+    },
+    /** آخر حذف جماعي يمكن إرجاعه: { at, count } أو null. */
+    async lastBulk() {
+      const v = ((await db.meta.get(BULK_KEY))?.value || [])[0];
+      return v ? { at: v.at, count: v.count } : null;
+    },
+    /** يعيد آخر حذف جماعي بكمياته. صنف صار باركوده لصنف آخر (نُقل الملف من جديد) لا يرجع. يرجع { restored, kept }. */
+    async restoreBulk({ onProgress = null } = {}) {
+      const logs = (await db.meta.get(BULK_KEY))?.value || [], log = logs[0];
+      if (!log) return { restored: 0, kept: 0 };
+      const [products, units] = await Promise.all([db.products.toArray(), db.product_units.toArray()]);
+      const live = new Set(products.filter((p) => !p.deleted).map((p) => p.id)), codes = new Set();
+      for (const p of products) if (!p.deleted) for (const c of [p.barcode, ...extraCodes(p)]) if (c) codes.add(c);
+      for (const u of units) if (!u.deleted && u.barcode && live.has(u.product_id)) codes.add(u.barcode);
+      const mine = new Map();
+      for (const u of units) if (!u.deleted && u.barcode) mine.set(u.product_id, [...(mine.get(u.product_id) || []), u.barcode]);
+      let restored = 0, kept = 0;
+      for (let i = 0; i < log.ids.length; i += BULK_CHUNK) {
+        await store.write(async (w) => {
+          for (const id of log.ids.slice(i, i + BULK_CHUNK)) {
+            const p = await db.products.get(id);
+            if (!p || !p.deleted) continue;
+            if ([p.barcode, ...extraCodes(p), ...(mine.get(id) || [])].some((c) => c && codes.has(c))) { kept++; continue; }
+            await w.patch('products', id, { deleted: false });
+            const s = log.stock[id];
+            if (s) await w.append('movements', { product_id: id, type: 'opening', ...s, note: 'إرجاع أصناف محذوفة' });
+            if (!p.parent_id) restored++;
+          }
+        });
+        if (onProgress) onProgress(Math.min(log.ids.length, i + BULK_CHUNK), log.ids.length);
+      }
+      await db.meta.put({ key: BULK_KEY, value: logs.slice(1) });
+      return { restored, kept };
     },
     /**
      * «باركود آخر لنفس الصنف»: يُضاف إلى باركوداته (وصنف بلا باركود يصير باركوده الأول). يرجع الصنف بعد الحفظ.

@@ -57,6 +57,7 @@ export function renderTools(el) {
       row({ icon: 'edit', title: 'أسعار اليوم', sub: 'ما تتغير تكلفته كل يوم: دجاج، لحوم، خضار', onclick: go('/products/today') }),
       row({ icon: 'tag', title: 'تحديث الأسعار', sub: 'رفع أو تخفيض بنسبة أو مبلغ، لتصنيف أو للكل', onclick: go('/tools/prices') }),
       app.feature('labels') ? row({ icon: 'scan', title: 'ملصقات الباركود', sub: 'ورقة A4 للطباعة للأصناف بلا باركود', onclick: go('/tools/labels') }) : null,
+      row({ icon: 'trash', title: 'حذف أصناف كثيرة', sub: 'المكررة، أو تصنيف كامل، أو كل الأصناف — ويمكن إرجاعها', onclick: go('/products/delete') }),
       row({ icon: 'receipt', title: 'تصدير الأصناف إلى Excel', sub: 'كل الأصناف بأسعارها ومخزونها', onclick: exportProducts }))),
     h('div', { class: 'section' }, h('h2', { class: 'section-title' }, 'تصدير البيانات'), h('div', { class: 'list' },
       row({ icon: 'receipt', title: 'تصدير إلى Excel', sub: 'الزبائن وديونهم، الفواتير، المشتريات، المصاريف… في ملف واحد', onclick: openExport }))),

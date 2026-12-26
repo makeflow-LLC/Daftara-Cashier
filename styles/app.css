@@ -2654,3 +2654,8 @@ body.has-coach.has-tabbar .view{padding-bottom:calc(var(--tabbar-h) + 84px + var
 .aud-gain.bad{color:var(--danger-700)}
 @media (max-width:359px){.aud-totals{grid-template-columns:1fr}}
 @media (min-width:900px){.aud{max-width:860px}}
+
+/* حذف أصناف كثيرة */
+.bulk-bar{margin:var(--space-2) 0}
+.bulk-row{cursor:pointer}
+.bulk-check{flex:none;width:24px;height:24px;margin:0;accent-color:var(--brand-700)}

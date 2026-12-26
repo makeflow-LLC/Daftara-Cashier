@@ -60,6 +60,7 @@ export function renderProducts(el) {
     { label: 'تحديث الأسعار', sub: 'ارفع أو خفّض مجموعة أصناف معًا', icon: 'tag', onclick: go('/tools/prices') },
     { label: 'ملصقات الباركود', icon: 'printer', onclick: go('/tools/labels') },
     { label: 'التصنيفات', icon: 'edit', onclick: go('/settings/categories') },
+    { label: 'حذف أصناف كثيرة', sub: 'المكررة، أو تصنيف، أو كلها', icon: 'trash', onclick: go('/products/delete') },
     { label: 'كل الأدوات', icon: 'sliders', onclick: go('/tools') },
   ], { title: 'أدوات الأصناف' }) : null);
 
