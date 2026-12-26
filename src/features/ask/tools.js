@@ -1,6 +1,7 @@
 // أدوات «اسأل دفترة» الذكي: تُنفَّذ على الجهاز من بيانات المحل، والنموذج يرى نتيجتها فقط.
 // أدوات القراءة تحترم صلاحيات المستخدم. أدوات draft_ لا تحفظ شيئًا: تتحقق وتجهّز مسودة
 // تظهر بطاقةً يضغط فيها المستخدم «تأكيد» (أو تُفتح في شاشة البيع/الشراء) — features/ask/drafts.js.
+import { findSame, sameText } from '../../domain/same.js';
 import { drawerName } from '../cash/names.js';
 import { buildReport, periodRange, allUncosted } from '../../domain/reports.js';
 import { CURRENCIES, formatMoney } from '../../domain/currency.js';
@@ -240,7 +241,7 @@ export function createTools(ctx) {
       if (!can('sell') && !can('credit')) return NO;
       const n = String(name || '').trim(); if (!n) return { error: 'اسم الزبون؟' };
       const { customers } = await data();
-      const warnings = customers.some((c) => c.name.trim() === n) ? ['يوجد زبون بنفس الاسم'] : [];
+      const warnings = findSame(customers, { name: n, phone }) ? [sameText(findSame(customers, { name: n, phone }))] : [];
       const limit = credit_limit !== undefined && credit_limit !== null && can('over_limit') ? minor(credit_limit) : undefined;
       return draft({ kind: 'customer', key: n, title: `زبون جديد: ${n}${phone ? ` — ${phone}` : ''}`, warnings, facts: limit !== undefined && limit !== null ? [['حد الدين', fm(limit)]] : [], data: { name: n, phone: phone ? String(phone).trim() : null, ...(limit !== undefined && limit !== null ? { credit_limit: limit } : {}) } });
     },

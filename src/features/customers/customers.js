@@ -11,6 +11,7 @@ import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { smsLink } from '../../domain/sms.js';
 import { partyCard, offsetSheet, undoOffsetSheet } from './party.js';
 import { entryLabel, entryNote, isDiscountEntry, isPayoutEntry, isOffsetEntry, isHistoryEntry, editableEntry, normalizePhone, whatsappLink, reminderText } from '../../domain/ledger.js';
+import { askSame } from './same.js';
 import { app } from '../../core/app.js';
 import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
@@ -508,7 +509,9 @@ export async function renderCustomer(el, params) {
 }
 
 // ============ إضافة / تعديل ============
+/** onSaved(الزبون): المحفوظ، أو المسجّل من قبل إن اختاره صاحب المحل بدل التكرار. */
 export function editCustomer(c, onSaved, onDelete = null) {
+  let busy = false;
   const name = input({ value: c ? c.name : '', maxlength: 60, placeholder: 'اسم الزبون' });
   const phone = input({ value: c ? c.phone || '' : '', type: 'tel', inputmode: 'tel', dir: 'ltr', placeholder: '059xxxxxxx' });
   const note = input({ value: c ? c.note || '' : '', maxlength: 120, placeholder: 'اختياري' });
@@ -528,6 +531,8 @@ export function editCustomer(c, onSaved, onDelete = null) {
   openSheet((close) => h('form', {
     onsubmit: async (e) => {
       e.preventDefault();
+      if (busy) return;
+      busy = true;
       try {
         const data = { name: name.value, phone: phone.value, note: note.value };
         const bp = disc.value.trim() ? parseDecimal(disc.value, 2) : 0;
@@ -536,6 +541,13 @@ export function editCustomer(c, onSaved, onDelete = null) {
           const lv = limit.value.trim() ? parseMoney(limit.value, cur()) : null;
           if (limit.value.trim() && (lv === null || lv < 0)) { feedback.error(); toast('حد الدين غير صحيح', { kind: 'error' }); limit.focus(); return; }
           data.credit_limit = lv;
+        }
+        // الاسم أو الجوال نفسه مسجّل (نقل من الدفتر مرتين): نسأل قبل أن يصير له حسابان
+        if (!c || name.value.trim() !== c.name || phone.value.trim() !== (c.phone || '')) {
+          const match = await app.customers.same(data, c ? c.id : null);
+          const pick = await askSame(match, c ? { use: 'افتح حسابه الآخر', keep: 'احفظ التعديل رغم ذلك' } : {});
+          if (!pick) return;
+          if (pick === 'use') { close(); if (c) navigate(`/customers/view?id=${match.row.id}`); else if (onSaved) onSaved(match.row); return; }
         }
         const saved = c ? await app.customers.update(c.id, data) : await app.customers.create(data);
         if (canTier && wholesale !== isWholesaleCustomer(app.shop?.settings, saved.id)) {
@@ -550,7 +562,7 @@ export function editCustomer(c, onSaved, onDelete = null) {
         feedback.ok();
         close();
         if (onSaved) onSaved(saved);
-      } catch (err) { feedback.error(); toast(err.errors?.name || err.errors?.credit_limit || 'تعذّر الحفظ', { kind: 'error' }); }
+      } catch (err) { feedback.error(); toast(err.errors?.name || err.errors?.credit_limit || 'تعذّر الحفظ', { kind: 'error' }); } finally { busy = false; }
     },
   },
     field('الاسم', name), field('رقم الجوال (للتذكير وإرسال الفواتير على واتساب)', phone), field('ملاحظة', note),

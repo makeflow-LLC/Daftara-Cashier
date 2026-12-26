@@ -1,6 +1,7 @@
 // الزبائن على الجهاز. الرصيد لا يُحفظ أبدًا: مجموع قيود الزبون (دين +، دفعة −، مرتجع −).
 import { isGift } from '../../domain/gifts.js';
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
+import { findSame } from '../../domain/same.js';
 import { sum } from '../../domain/money.js';
 import { keepHistory, oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isDiscountEntry, isPayoutEntry, payoutNote, PAYOUT_NOTE, VOID_PREFIX, DISCOUNT_NOTE, creditCheck, cleanCreditLimit, agingReport } from '../../domain/ledger.js';
 import { unpaidEntries } from '../../domain/ledger.js';
@@ -151,6 +152,8 @@ export function createCustomerRepo({ db, store, getContext = () => ({}), transfe
       const effective = effectiveEntries(entries);
       return { ...c, balance: balanceOf(entries), entries: ledgerView(entries), raw: effective, oldestUnpaidAt: oldestUnpaidAt(effective) };
     },
+    /** زبون مسجّل بالاسم أو الجوال نفسه، غير exceptId: { row, by } أو null (domain/same.js). */
+    async same(data, exceptId = null) { return findSame(await repo.list(), data, exceptId); },
     // credit_limit: حد الدين بأصغر وحدة (null = بلا حد، 0 = لا آجل). غير مذكور (undefined) = لا يتغير
     async create({ name, phone = null, note = null, credit_limit = undefined }) {
       const n = String(name || '').trim();

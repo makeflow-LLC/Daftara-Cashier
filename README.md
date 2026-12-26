@@ -370,7 +370,13 @@ drift from the rest of the app, and nothing is stored as a balance.
   inventory repo, screen `features/inventory/purchase-return.js` (`/inventory/purchase-return`, also a button on every
   purchase receipt). Invoice type `purchase_return` (`A-Q0001`), movements `purchase_return` from where the goods entered
   (shop or warehouse), limited to what was bought and is still in stock. Refund `credit` writes a supplier entry of type
-  `return`; `cash` writes an incoming cash payment and leaves the statement alone.
+  `return`; `cash` writes an incoming cash payment and leaves the statement alone; `transfer` sends the money back to the
+  card or account the purchase was paid from.
+- **Paying for a purchase** — `paid` is `cash`, `credit` or `transfer` (card, bank, wallet or box: never touches the drawer).
+  «فيزا» is always offered (`withCard` in `domain/features.js`). The method is created on its first use with an id derived
+  from the shop id, inactive, so it does not appear on the sale screen until the owner turns it on.
+- **Duplicate people** — `domain/same.js` finds a customer or supplier with the same name or phone; `features/customers/same.js`
+  asks before a second one is saved. It never blocks: two people can share a name.
 - **Direct sale** — feature `directSale` (off by default): a «نقدًا» button on the sale screen checks out in cash for the
   exact total with no pay sheet and no receipt sheet (F5 on desktop); a «آخر بيع» line reopens the receipt. Edits,
   exchanges and zero totals still go through the pay sheet. Device preference `openSale` opens the app on `/sale`.

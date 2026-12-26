@@ -1,4 +1,4 @@
-// شراء بضاعة: امسح أو ابحث ← الكمية والتكلفة ← «دفعت نقدًا» أو «على الحساب». المخزون ومتوسط التكلفة يتحدّثان وحدهما.
+// شراء بضاعة: امسح أو ابحث ← الكمية والتكلفة ← «نقدًا» أو «فيزا» أو تحويل أو «على الحساب». المخزون ومتوسط التكلفة يتحدّثان وحدهما.
 // باركود جديد أثناء الشراء يُضاف كصنف بسطرين ويدخل الفاتورة مباشرة. المسودة تُحفظ لو أُغلق التطبيق.
 import { listenKeyScanner, isDesktop } from '../../ui/keyscan.js';
 import { pageShortcuts, kbd } from '../../ui/shortcuts.js';
@@ -18,6 +18,7 @@ import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { isModel, foldFamilies, searchFamilies, familyText } from '../../domain/variants.js';
 import { cleanDay, dayText, daysTo } from '../../domain/lots.js';
+import { isCardMethod } from '../../domain/features.js';
 import { variantGrid } from '../products/variants.js';
 import { app } from '../../core/app.js';
 import { compressImage, pickImage } from '../../core/media.js';
@@ -46,6 +47,7 @@ export async function renderPurchase(el, params) {
   let scanner = null;
   let photo = null;
   let alive = true;
+  let finishing = false; // نافذة الدفع تُجهَّز: ضغطتان لا تفتحان نافذتين
   // أرقام الأجهزة (IMEI): الصنف المعلَّم تُمسح أرقام ما وصل منه بعد كميته، وتُحفظ مع الفاتورة
   const serialsOn = app.feature('serials');
   const isTracked = (l) => serialsOn && !l.unit_id && !!products.find((p) => p.id === l.product_id)?.track_serial;
@@ -391,10 +393,18 @@ export async function renderPurchase(el, params) {
     if (ready) review(ready); else openPhotoReader({ ...INVOICE_READER, onRead: review, onClose: again });
   }
 
-  function finish() {
-    if (!draft.lines.length) return;
+  async function finish() {
+    if (!draft.lines.length || finishing) return;
+    finishing = true;
     if (scanner) scanner.pause();
     let busy = false;
+    // ما لا يخرج من الدرج: الفيزا دائمًا بزرها، وبقية الحسابات (بنك، محافظ، صناديق) خلف زر واحد
+    let ways = [];
+    try { ways = await app.inventory.payChoices(app.feature('accounting') ? (await app.accounting.moneyChoices()).filter((m) => !m.drawer) : (await app.sales.paymentMethods()).filter((m) => m.kind === 'transfer')); }
+    finally { finishing = false; }
+    if (!alive) return;
+    const cardWay = ways.find(isCardMethod);
+    const others = ways.filter((m) => m !== cardWay);
     // الضريبة (لمن يعمل بها): أسعار فاتورة التاجر شاملة الضريبة، قبلها، أو بلا ضريبة. البضاعة تدخل بتكلفتها قبل الضريبة
     const taxCfg = taxConfig(app.shop?.settings);
     let taxMode = taxCfg ? (localStorage.getItem('cashier-purchase-tax') || 'inclusive') : 'none';
@@ -430,7 +440,7 @@ export async function renderPurchase(el, params) {
       ...[[true, 'ننتظره'], [false, 'لن يصل']].map(([v, l]) => h('button', { class: `chip ${restComes === v ? 'on' : ''}`, type: 'button', onclick: () => { restComes = v; paintRest(); } }, l)));
     if (short) paintRest();
     openSheet((close) => {
-      async function save(paid) {
+      async function save(paid, method = null) {
         if (busy) return;
         if (paid === 'credit' && !draft.supplier) { const s = await pickSupplier({ title: 'على حساب مَن؟', customers: true }); if (!s) return; draft.supplier = { id: s.id, name: s.name }; }
         busy = true;
@@ -441,7 +451,7 @@ export async function renderPurchase(el, params) {
             attachmentPath = `${app.ctx.shopId}/purchases/${id}.webp`;
             await app.db.files.put({ id, kind: 'purchase', path: attachmentPath, blob: photo.blob, thumb: photo.thumb, state: 'pending' });
           }
-          const r = await app.inventory.savePurchase({ lines: draft.lines, supplierId: draft.supplier ? draft.supplier.id : null, paid, attachmentPath, branchId: dest, tax: taxOf(), supplyId: draft.supply ? draft.supply.id : null, sharedCode: sent ? sent.code : null, agreed: agreed() });
+          const r = await app.inventory.savePurchase({ lines: draft.lines, supplierId: draft.supplier ? draft.supplier.id : null, paid, method, attachmentPath, branchId: dest, tax: taxOf(), supplyId: draft.supply ? draft.supply.id : null, sharedCode: sent ? sent.code : null, agreed: agreed() });
           if (sent) {
             if (draft.supplier) await app.shared.setSupplier(sent.from, draft.supplier.id);
             app.shared.answer(sent.code, { v: 1, by: app.shop.name, at: new Date().toISOString(), lines: received() }).catch((e) => console.warn('shared answer', e));
@@ -453,6 +463,9 @@ export async function renderPurchase(el, params) {
           showReceipt(r.invoice.id, { doneLabel: 'تم', doneIcon: 'check', onClose: () => history.back() });
         } catch (e) { busy = false; feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); }
       }
+      /** من أي حساب دفعت: البنك، محفظة، أو صندوق. */
+      const pickWay = () => openSheet((shut) => h('div', { class: 'list' }, ...others.map((m) => h('button', { class: 'row row-tap', type: 'button', onclick: () => { shut(); save('transfer', m); } },
+        h('span', { class: 'row-ic' }, icon(m.box ? 'bank' : 'wallet', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, m.name))))), { title: 'من أين دفعت؟' });
       return h('div', null,
         totalBox, taxCfg ? taxChips : null,
         sent ? h('div', { class: 'supply-check' }, h('strong', null, unlike.length ? 'سيصل التاجر أن هذا اختلف عن فاتورته' : 'مطابق لفاتورة التاجر — سيصله تأكيدك'), unlike.length ? sentRows(unlike) : null,
@@ -463,7 +476,9 @@ export async function renderPurchase(el, params) {
         lack ? h('p', { class: 'muted small' }, `${lack === 1 ? 'جهاز واحد' : `${lack} من الأجهزة`} بلا رقم — احفظ الآن إن شئت، وسجّل الرقم لاحقًا من «أرقام الأجهزة».`) : null,
         h('div', { class: 'pay-methods' },
           h('button', { class: 'pay-method pay-cash', type: 'button', onclick: () => save('cash') }, icon('cash', 26), h('span', null, 'دفعت نقدًا')),
-          h('button', { class: 'pay-method pay-credit', type: 'button', onclick: () => save('credit') }, icon('truck', 26), h('span', null, 'على الحساب'))),
+          h('button', { class: 'pay-method pay-transfer pay-card', type: 'button', onclick: () => save('transfer', cardWay) }, icon('wallet', 26), h('span', null, cardWay.name)),
+          others.length ? h('button', { class: 'pay-method pay-transfer', type: 'button', onclick: () => (others.length === 1 ? save('transfer', others[0]) : pickWay()) }, icon('bank', 26), h('span', null, others.length === 1 ? others[0].name : 'تحويل أو محفظة')) : null,
+          h('button', { class: `pay-method pay-credit ${others.length ? '' : 'pay-wide'}`, type: 'button', onclick: () => save('credit') }, icon('truck', 26), h('span', null, 'على الحساب'))),
         dueChips);
     }, { title: 'كيف دفعت؟', onClose: () => { if (scanner) scanner.resume(); } });
   }

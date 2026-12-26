@@ -5,7 +5,7 @@ import { header, money, section, row, switchRow, field, input, button, card } fr
 import { toast, openSheet } from '../../ui/overlay.js';
 import { TEXT_SIZES, applyTextSize } from '../../ui/textsize.js';
 import { feedback, configureFeedback } from '../../ui/feedback.js';
-import { FEATURES, SHOP_TYPES, missingWallets } from '../../domain/features.js';
+import { FEATURES, SHOP_TYPES, missingWallets, isCardMethod } from '../../domain/features.js';
 import { CURRENCIES, PRESET_CURRENCIES, MAX_SHOP_CURRENCIES, parseRate, shopCurrencies, cleanCurrency, customCode, rateText } from '../../domain/currency.js';
 import { shopWallets } from '../../domain/wallet.js';
 import { COACH_NAME } from '../../domain/coach.js';
@@ -249,7 +249,7 @@ export function renderPayments(el) {
     fill(list, ...methods.map((m) => row({
       icon: m.kind === 'cash' ? 'cash' : m.kind === 'credit' ? 'user' : 'wallet',
       title: m.name,
-      sub: `${kinds[m.kind]}${m.active ? '' : ' — موقوفة'}`,
+      sub: `${kinds[m.kind]}${m.active ? '' : isCardMethod(m) ? ' — للشراء والدفع فقط، لا تظهر في البيع' : ' — موقوفة'}`,
       tone: m.active ? '' : 'muted',
       onclick: () => edit(m),
     })));
