@@ -47,9 +47,13 @@ export function createCashRepo({ db, store, getContext, clock, getSettings = () 
       // حركات هذا الدرج وحده: ما وقع في جلسة صاحبه، وما لم يُغلق عليه أحد بعد يُحسب لمن سجّله
       const find = drawerFinder(sessions);
       const mine = (by, at) => { const d = find(by, at); return key ? d === key || (d === null && drawerKey(by) === key) : d === null; };
-      const expenses = allExpenses.filter((e) => mine(e.created_by, e.created_at));
+      // ساعة الجهاز كانت متقدمة وضُبطت بين الإغلاق والفتح (open → after): ما قُبض في الصندوق المغلق وقته بعد الفتح،
+      // وهو معدود في نقد الافتتاح، فلا يُحسب ثانية
+      const before = cur.session?.expected?.after || null;
+      const counted = (x) => !!before && x.cash_session_id === before;
+      const expenses = allExpenses.filter((e) => !counted(e) && mine(e.created_by, e.created_at));
       // فاتورة قديمة أُدخلت بتاريخ يقع بعد فتح صندوق مفتوح منذ أيام: نقدها لم يدخل الدرج
-      let payments = found.filter((p) => mine(p.created_by, p.created_at));
+      let payments = found.filter((p) => !counted(p) && mine(p.created_by, p.created_at));
       if (cur.since < startOfDay().toISOString() && payments.some((p) => p.invoice_id && p.method_kind === 'cash' && !p.cash_session_id)) {
         const old = new Set((await db.audit_log.where('action').equals('invoice_backdated').toArray()).map((a) => a.entity_id));
         payments = payments.filter((p) => !old.has(p.invoice_id));
