@@ -8,6 +8,7 @@ import { renderProductForm } from './products/form.js';
 import { renderRapidAdd } from './products/rapid.js';
 import { renderStarter } from './products/starter.js';
 import { renderToday } from './products/today.js';
+import { renderBulkDelete } from './products/bulk.js';
 import { renderShelf } from './products/shelf.js';
 import { renderCategories } from './products/categories.js';
 import { renderCustomers, renderCustomer } from './customers/customers.js';
@@ -97,6 +98,7 @@ export const MODULES = [
       { path: '/products/rapid', perm: 'products', write: true, tab: 'products', chrome: false, render: renderRapidAdd },
       { path: '/products/shelf', perm: 'products', write: true, tab: 'products', chrome: false, render: renderShelf },
       { path: '/products/today', perm: 'products', write: true, tab: 'products', chrome: false, render: renderToday },
+      { path: '/products/delete', perm: 'products', write: true, tab: 'products', chrome: false, render: renderBulkDelete },
       { path: '/products/starter', perm: 'products', write: true, tab: 'products', chrome: false, render: renderStarter },
       { path: '/offers', perm: 'products', tab: 'settings', chrome: false, render: renderOffers },
       { path: '/settings/categories', perm: 'products', tab: 'settings', chrome: false, render: renderCategories },

@@ -392,6 +392,9 @@ drift from the rest of the app, and nothing is stored as a balance.
   to one centre: its sales (after invoice discount and inclusive tax) and cost of goods go to that centre. Expenses and
   vouchers carry `cost_center` (migration `0011`). transfer fees go to «بلا مركز» and damaged goods to their category's centre, so `centerReport` rows add up to the
   profit report's net profit plus voucher income and expenses (`/accounting/centers`). The picker only appears once a centre exists.
+- **Bulk delete** — `/products/delete` (`features/products/bulk.js`): `products.removeMany` flags in chunks and takes out the opening
+  stock of never-used items, so no stock value is left without a product. The last 5 runs stay in device meta (`products:bulk`) for
+  `restoreBulk`. `domain/duplicates.js` groups equal names and picks the copy to keep.
 - **Device clock** — records carry the device's own time, so a PC with a wrong time zone shifts its sales into another day on
   every other device. `domain/clock.js` compares the device with the `Date` header of each server reply (`app.clockSkew`), and a
   healthy device spots invoices from the future; both show a home banner with the steps to fix it. Stored times are never rewritten.
