@@ -10,6 +10,9 @@ import { isModel, isVariant, foldFamilies, sortVariants, cleanValues, modelProbl
 import { markExisting } from '../../domain/starter.js';
 import { uuid } from '../../core/ids.js';
 
+/** ملاحظة حركتي تغيير وحدة الصنف (3 لترات ← 3000 مل). */
+export const UNIT_NOTE = 'تغيير الوحدة';
+
 export function createProductRepo({ db, store, getContext }) {
   async function stockMap() {
     const rows = await db.stock.toArray();
@@ -63,7 +66,7 @@ export function createProductRepo({ db, store, getContext }) {
   }
 
   /** يكتب الصنف وما يتبعه (سجل السعر، حركة الكمية، إعادة تقييم التكلفة، العبوات) داخل معاملة مفتوحة. */
-  async function writeRow(w, data, before, { qty = null, packs = null, was = null }) {
+  async function writeRow(w, data, before, { qty = null, packs = null, was = null, rescale = false }) {
     const isNew = !before;
     const p = await w.put('products', data);
     const fine = fineCost(p.cost_price, p.cost_milli);
@@ -81,6 +84,12 @@ export function createProductRepo({ db, store, getContext }) {
         // كمية سالبة (بِيع منه قبل تسجيله) تبقى سالبة: تسوية لا رصيد افتتاحي
         if (qty > 0) await w.append('movements', { product_id: p.id, type: 'opening', qty: signedQty('opening', qty), ...costs, note: 'رصيد افتتاحي' });
         else if (qty < 0) await w.append('movements', { product_id: p.id, type: 'adjustment', qty, unit_cost: null, note: 'رصيد افتتاحي' });
+      } else if (rescale) {
+        // تغيّرت وحدة الصنف (3 لترات صارت 3000 مل): الموجود يخرج بوحدته وتكلفته القديمتين ويدخل بالجديدتين.
+        // «رصيد افتتاحي» في الاتجاهين: قيمة البضاعة هي نفسها، فلا ربح ولا خسارة في الدفاتر
+        const s = await db.stock.get(p.id);
+        if (s && s.qty) await w.append('movements', { product_id: p.id, type: 'opening', qty: -s.qty, ...costFields(fineCost(s.avgCost, s.avgFine)), note: UNIT_NOTE });
+        if (qty) await w.append('movements', { product_id: p.id, type: 'opening', qty, ...costs, note: UNIT_NOTE });
       } else {
         const s = await db.stock.get(p.id);
         const diff = qty - (s?.qty ?? 0);

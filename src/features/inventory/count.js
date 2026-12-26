@@ -8,7 +8,7 @@ import { feedback } from '../../ui/feedback.js';
 import { openScanner } from '../../ui/scanner.js';
 import { listenKeyScanner } from '../../ui/keyscan.js';
 import { countSummary } from '../../domain/inventory.js';
-import { formatQty, parseQty, unit as unitOf } from '../../domain/units.js';
+import { formatQty, qtyValue, parseQty, unit as unitOf } from '../../domain/units.js';
 import { formatMoney } from '../../domain/currency.js';
 import { isModel } from '../../domain/variants.js';
 import { pickVariant } from '../products/variants.js';
@@ -44,7 +44,7 @@ export async function renderCount(el) {
   function ask(p, index = -1) {
     return new Promise((resolve) => {
       const i = index >= 0 ? index : items.findIndex((x) => x.product_id === p.id);
-      const q = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', value: i >= 0 ? formatQty(items[i].actual) : '' });
+      const q = input({ dir: 'ltr', inputmode: 'decimal', class: 'input input-xl', placeholder: '0', value: i >= 0 ? qtyValue(items[i].actual) : '' });
       openSheet((close) => h('form', {
         onsubmit: async (e) => {
           e.preventDefault();

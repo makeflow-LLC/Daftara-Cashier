@@ -13,6 +13,7 @@ const STEPS = Object.freeze({
   gram: { first: 100000, step: 50000 },
   meter: { first: 1000, step: 500 },
   liter: { first: 1000, step: 500 },
+  ml: { first: 100000, step: 50000 },
 });
 
 export function orderStep(unitId) {
@@ -33,12 +34,13 @@ export function validQty(unitId, qty) {
   return Number.isSafeInteger(qty) && qty >= step && qty <= MAX_ORDER_QTY && qty % step === 0;
 }
 
+const SMALL = new Set(['gram', 'ml']);
 /** «2» للقطعة؛ «1.5 كيلو»، «نصف أوقية»، «ربع كيلو»، «150 غرام» للموزون والمقاس. */
 export function qtyText(unitId, qty) {
   const u = unitOf(unitId);
   if (!u.measured) return formatQty(qty);
-  if (u.id !== 'gram' && qty === 250) return `ربع ${u.name}`;
-  if (u.id !== 'gram' && qty === 500) return `نصف ${u.name}`;
+  if (!SMALL.has(u.id) && qty === 250) return `ربع ${u.name}`;
+  if (!SMALL.has(u.id) && qty === 500) return `نصف ${u.name}`;
   return `${formatQty(qty)} ${u.name}`;
 }
 

@@ -57,6 +57,7 @@ import { createSerialRepo } from '../features/serials/repo.js';
 import { loyaltyRules } from '../domain/loyalty.js';
 import { localDay } from '../domain/offers.js';
 import { createMigrateRepo } from '../features/tools/migrate-repo.js';
+import { createPurchaseImport } from '../features/tools/purchases-repo.js';
 import { createRaff } from './raff.js';
 
 const clock = makeClock();
@@ -233,6 +234,7 @@ export const app = {
     app.liquidity = createLiquidity(app, { clock });
     app.agenda = createAgenda(app);
     app.migrate = createMigrateRepo({ db: app.db, store: app.store, clock, lock: () => lockOf(app.shop?.settings), getCurrency: () => app.shop?.base_currency || 'ILS' });
+    app.purchaseFile = createPurchaseImport({ db: app.db, store: app.store, inventory: app.inventory, getContext: () => app.ctx, clock, lock: () => lockOf(app.shop?.settings), getCurrency: () => app.shop?.base_currency || 'ILS' });
     app.chat = createChat(app, { toast: (...a) => bus.emit('toast', a) });
     app.approvals = createApprovals(app, { clock });
     app.nearby = createNearby(app, { bus });

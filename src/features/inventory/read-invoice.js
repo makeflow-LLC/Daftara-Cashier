@@ -11,7 +11,7 @@ import { purchaseLine } from '../../domain/inventory.js';
 import { countOf } from '../../domain/ask.js';
 import { resolveOne } from '../../domain/assistant.js';
 import { normalizeArabic } from '../../domain/product.js';
-import { formatQty, parseQty, lineAmount, unit as unitOf } from '../../domain/units.js';
+import { formatQty, qtyValue, parseQty, lineAmount, unit as unitOf } from '../../domain/units.js';
 import { parseMoney, formatMoney, convertToBase, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { linePack } from '../../domain/shared.js';
@@ -30,7 +30,7 @@ let waiting = null; // فاتورة قُرئت في محادثة المساعد 
 export function sendToPurchase(result) { waiting = result; navigate('/inventory/purchase'); }
 export function takeWaiting() { const w = waiting; waiting = null; return w; }
 
-const UNIT_IDS = [[/^(كيلو|كغ|كجم|كغم|kg|kilo)/, 'kg'], [/^(متر|م$|meter|mtr)/, 'meter'], [/^(لتر|liter|ltr)/, 'liter'], [/^(غرام|جرام|غم|gram|gr)/, 'gram'], [/^(اوقيه|وقيه)/, 'ounce']];
+const UNIT_IDS = [[/^(كيلو|كغ|كجم|كغم|kg|kilo)/, 'kg'], [/^(متر|م$|meter|mtr)/, 'meter'], [/^(مل|ملي|مللي|ml|cc)/, 'ml'], [/^(لتر|liter|ltr)/, 'liter'], [/^(غرام|جرام|غم|gram|gr)/, 'gram'], [/^(اوقيه|وقيه)/, 'ounce']];
 const unitId = (u) => { const n = normalizeArabic(u || ''); return (UNIT_IDS.find(([re]) => re.test(n)) || [])[1] || 'piece'; };
 
 /**
@@ -89,7 +89,7 @@ export async function reviewInvoice({ reading = {}, shared = null, onAdd, onClos
   }
 
   function card(l) {
-    const q = input({ dir: 'ltr', inputmode: 'decimal', value: formatQty(l.qty), 'aria-label': 'الكمية' });
+    const q = input({ dir: 'ltr', inputmode: 'decimal', value: qtyValue(l.qty), 'aria-label': 'الكمية' });
     const c = input({ dir: 'ltr', inputmode: 'decimal', value: fmt(l.cost), placeholder: '0', 'aria-label': 'تكلفة الواحدة' });
     const sum = h('span', { class: 'ri-sum' });
     const paintSum = () => fill(sum, l.cost === null ? 'اكتب التكلفة' : money(amount(l), base));

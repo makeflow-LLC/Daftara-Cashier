@@ -146,6 +146,25 @@ Nothing else needs to change.
   update with preview and undo (price history batch), A4 label sheets (3×8) as multi-page PDF,
   backup and restore (`src/core/backup.js`; images are not included).
 
+## Whole and split, and purchase invoices from Excel (1.72.0)
+
+- **One product, two prices** (`src/domain/split.js`): a litre at 75 and 50 ml of it at 15. The product is stored in the
+  small unit (`ml`, new in `units.js`; also gram, kg, piece); the whole and the part are ordinary packs (`product_units`)
+  with their own prices. The card's «تبيعه كاملًا ومجزأً؟» sheet fills unit, prices, cost and stock; the sale sheet of a
+  measured product shows a button per priced pack. Changing the unit of a stocked product writes two `opening`
+  movements (old quantity out, new in), so the books show no profit or loss.
+- Migration `0035_unit_ml.sql` widens the unit check — **run `supabase/setup.sql` after releasing 1.72.0**. Until then
+  products in ml wait in the outbox like any newer unit (`serverBehind`).
+- Text fields take quantities from `qtyValue` (no thousands separator): `parseQty('1,000')` is 1, a decimal comma.
+- **Purchase invoices from Excel** (`/tools/purchases`): `src/domain/purchase-file.js` reads the file as another program
+  exported it — an invoice row with item rows under it, or one row per item — for all suppliers at once. The written
+  line total decides the cost. `src/features/tools/purchases-repo.js` saves real purchase invoices on their dates:
+  - ids derive from supplier + number + date, so the same file twice adds nothing;
+  - what was paid before is one `opening` supplier entry: no payment, no drawer movement;
+  - a product whose quantity was typed or counted here after the invoice date keeps it: a compensating `opening`
+    movement (`ref_type = purchase_void`, so the average cost ignores both), marked in `invoice.notes.counted`;
+  - undo voids the invoices of the last import (except those already sold from) and removes what only they added.
+
 ## Moving from Al-Aseel (الأصيل الذهبي) (1.16.0)
 
 Shops that come from the «الأصيل الذهبي» accounting program (Castle Soft) move their data through the files

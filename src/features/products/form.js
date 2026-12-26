@@ -9,7 +9,8 @@ import { scanOnce } from '../../ui/scanner.js';
 import { parseMoney, formatMoney, CURRENCIES, shopCurrencies } from '../../domain/currency.js';
 import { divRound, formatDecimal } from '../../domain/money.js';
 import { COST_SCALE, fineCost, packCost } from '../../domain/stock.js';
-import { parseQty, formatQty, UNITS, unit as unitOf, QTY_SCALE, mainPack, splitByPack, lineAmount } from '../../domain/units.js';
+import { parseQty, formatQty, qtyValue, UNITS, unit as unitOf, QTY_SCALE, mainPack, splitByPack, lineAmount } from '../../domain/units.js';
+import { SPLIT_KINDS, buildSplit, splitOf, splitStock, partName } from '../../domain/split.js';
 import { linkSheet, mergeFrom } from './link.js';
 import { marginBp, normalizeBarcode, isInternalBarcode, packToPiece, upsertPack, packEntry, editedPack, ownPiecePrice, sameStock, extraCodes, isAcceptableBarcode } from '../../domain/product.js';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../../domain/features.js';
@@ -51,8 +52,8 @@ export async function renderProductForm(el, params) {
   const wsOn = !!f.wholesale;
   const whole = input({ value: p.wholesale_price ? moneyText(p.wholesale_price, currency) : '', dir: 'ltr', inputmode: 'decimal', placeholder: 'اختياري' });
   const wholeLabel = h('span', { class: 'field-label' });
-  const qty = input({ value: formatQty(p.qty || 0), dir: 'ltr', inputmode: 'decimal' });
-  const low = input({ value: formatQty(p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE), dir: 'ltr', inputmode: 'decimal' });
+  const qty = input({ value: qtyValue(p.qty || 0), dir: 'ltr', inputmode: 'decimal' });
+  const low = input({ value: qtyValue(p.low_stock ?? DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE), dir: 'ltr', inputmode: 'decimal' });
   const expiry = input({ type: 'date', value: p.expiry_date || '', dir: 'ltr' });
   const note = input({ value: p.note || '', maxlength: 200 });
   // رقم لكل جهاز (IMEI) وأشهر ضمانه: للجوالات والأجهزة (الإعدادات ← الميزات)
@@ -83,6 +84,8 @@ export async function renderProductForm(el, params) {
   let mode = 'piece';
   let initialPackCost = null;
   let qtyTouched = false; // كتب في خانة الكمية
+  let split = null;       // «كاملًا ومجزأً» كما طُبّق الآن: { sell, cost, costFine } — كسر التكلفة لا يظهر في خانتها
+  const openUnit = p.unit;
   const modeChips = h('div', { class: 'chips price-mode' });
   const countIn = input({ dir: 'ltr', inputmode: 'numeric', placeholder: 'مثال: 24' });
   const otherName = input({ maxlength: 30, placeholder: 'مثال: شوال، صندوق، علبة' });
@@ -164,7 +167,7 @@ export async function renderProductForm(el, params) {
       packCodeStash = '';
       if (pieceCode.value.trim()) { packCodeStash = normalizeBarcode(barcode.value); barcode.value = pieceCode.value; pieceCode.value = ''; }
     }
-    if (m.id !== 'piece') countIn.value = existing ? formatQty(existing.factor) : (m.count || countIn.value);
+    if (m.id !== 'piece') countIn.value = existing ? qtyValue(existing.factor) : (m.count || countIn.value);
     paintMode();
     if (m.id === 'other') otherName.focus(); else if (m.id !== 'piece' && !countIn.value) countIn.focus();
   }
@@ -178,6 +181,7 @@ export async function renderProductForm(el, params) {
       chip(weighed ? unitOf(unitId).name : single.name, mode === 'piece' && unitId !== 'kg', () => pickMode(single, unitId === 'kg' ? 'piece' : null)),
       f.units ? chip(UNITS.kg.name, mode === 'piece' && unitId === 'kg', () => pickMode(single, 'kg')) : null,
       ...PACK_MODES.slice(1).map((m) => chip(m.name, mode === m.id, () => pickMode(m))));
+    paintSplit();
     const u = unitOf(unitId);
     const pk = mode !== 'piece';
     const nm = packName() || 'العبوة';
@@ -202,6 +206,113 @@ export async function renderProductForm(el, params) {
     looseLabel.textContent = `و${u.id === 'piece' ? 'كم قطعة' : `كم ${u.name}`} زيادة؟`;
     paintMargin();
   }
+  // ---------- يُباع كاملًا ومجزأً: لتر بسعر و50 مل منه بسعر، من صنف واحد (domain/split.js) ----------
+  const splitBox = h('div', { class: 'split-box no-model' });
+  function paintSplit() {
+    const now = mode === 'piece' && unitId !== 'piece' ? splitOf(unitId, packs) : null;
+    const price = (pk) => (Number.isSafeInteger(pk.sell_price) ? ` بـ ${formatMoney(pk.sell_price, currency)}` : '');
+    fill(splitBox, h('button', { class: 'row row-tap', type: 'button', onclick: splitSheet },
+      h('span', { class: 'row-ic' }, icon('swap', 20)),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, now ? 'يُباع كاملًا ومجزأً' : 'تبيعه كاملًا ومجزأً؟'),
+        h('span', { class: 'row-sub' }, now ? [`${now.whole.name}${price(now.whole)}`, now.part ? ` · ${now.part.name}${price(now.part)}` : ` · ${unitOf(unitId).name} بـ ${sell.value || '0'}`] : 'لتر بسعر و50 مل منه بسعر، أو شوال وكيلو — صنف واحد ومخزون واحد')),
+      icon('chevron', 20)));
+  }
+  function splitSheet() {
+    const was = splitOf(unitId, packs);
+    const see = app.can('see_cost');
+    let kind = was ? was.kind : SPLIT_KINDS.find((k) => k.unit === unitId && k.unit !== 'piece') || SPLIT_KINDS[0];
+    const nameIn = input({ maxlength: 30 });
+    const dec = (extra = {}) => input({ dir: 'ltr', inputmode: 'decimal', ...extra });
+    const sizeIn = dec(), wholeIn = dec({ placeholder: '0.00' }), costIn = dec({ placeholder: '0.00' }), partIn = dec(), partSellIn = dec({ placeholder: '0.00' }), wholesIn = dec({ placeholder: '0' }), restIn = dec({ placeholder: '0' });
+    const labels = Object.fromEntries(['size', 'whole', 'cost', 'part', 'partSell', 'wholes', 'rest'].map((k) => [k, h('span', { class: 'field-label' })]));
+    const kinds = h('div', { class: 'chips' });
+    const preview = h('p', { class: 'field-hint' });
+    const err = h('span', { class: 'field-error', role: 'alert', hidden: true });
+    const labelled = (k, el) => h('label', { class: 'field' }, labels[k], el);
+    let stockTyped = false;
+    const opened = editing ? Math.max(0, editing.qty || 0) : 0;
+    // ثمن القطعة كما كُتب في البطاقة وثمن الكامل كما كُتب هنا: بالتكلفة إن عُرفت، وإلا بسعر البيع
+    const worth = () => {
+      const v = (el) => parseMoney(el.value || '', currency) || 0;
+      const a = mode === 'piece' ? [[v(cost), v(costIn)], [v(sell), v(wholeIn)]].find(([x, y]) => x > 0 && y > 0) : null;
+      return a ? { was: a[0], whole: a[1] } : {};
+    };
+    // الموجود المكتوب في البطاقة ← كم كامل وكم زيادة، ما لم يكتبه صاحب المحل هنا
+    const fillStock = () => {
+      if (stockTyped) return;
+      const have = mode === 'piece' ? parseQty(qty.value || '0') || 0 : Math.round(((parseQty(qty.value || '0') || 0) * (packCount() || QTY_SCALE)) / QTY_SCALE) + (parseQty(loose.value || '0') || 0);
+      const size = parseQty(sizeIn.value || '');
+      const s = size > QTY_SCALE ? splitStock(have, { from: unitId, to: kind.unit, size, ...worth() }) : { wholes: 0, rest: 0 };
+      wholesIn.value = s.wholes ? qtyValue(s.wholes) : '';
+      restIn.value = s.rest ? qtyValue(s.rest) : '';
+    };
+    const read = () => {
+      const money0 = (el) => (el.value.trim() ? parseMoney(el.value, currency) ?? -1 : 0);
+      return buildSplit({
+        kind, wholeName: nameIn.value, size: parseQty(sizeIn.value || ''), part: parseQty(partIn.value || ''), wholeSell: money0(wholeIn), wholeCost: money0(costIn), partSell: money0(partSellIn),
+        wholes: parseQty(wholesIn.value || '0') ?? -1, rest: parseQty(restIn.value || '0') ?? -1, packs, old: was, makeId: uuid,
+      });
+    };
+    const paint = () => {
+      fill(kinds, ...SPLIT_KINDS.map((k) => h('button', { class: `chip ${kind === k ? 'on' : ''}`, type: 'button', onclick: () => pick(k) }, k.label)));
+      const u = unitOf(kind.unit).name, nm = nameIn.value.trim() || 'الكامل', part = parseQty(partIn.value || '');
+      labels.size.textContent = `كم ${u} في ${nm}؟`;
+      labels.whole.textContent = `سعر بيع ${nm} كامل`;
+      labels.cost.textContent = `تكلفة ${nm} كامل`;
+      labels.part.textContent = `أبيع منه كل كم ${u}؟`;
+      labels.partSell.textContent = part > 0 ? `سعر بيع ${partName(part, kind.unit)}` : 'سعر بيع الجزء';
+      labels.wholes.textContent = `كم ${nm} عندك الآن؟`;
+      labels.rest.textContent = `وكم ${u} زيادة؟`;
+      const r = read();
+      err.hidden = true;
+      preview.textContent = r.error ? '' : `ال${u} بـ ${formatMoney(r.sell, currency)} لمن يطلب كمية أخرى${see && r.costFine ? ` · تكلفته ${formatDecimal(divRound(r.costFine, 10), CURRENCIES[currency].minor + 2, { trim: true })}` : ''} · المخزون ${formatQty(r.qty)} ${u}`;
+    };
+    function pick(k) {
+      kind = k;
+      const from = was && was.kind === k ? was : null;
+      nameIn.value = from ? from.whole.name : k.whole;
+      sizeIn.value = qtyValue(from ? from.whole.factor : k.size);
+      partIn.value = qtyValue(from ? from.part?.factor ?? QTY_SCALE : k.part);
+      if (from) {
+        wholeIn.value = moneyText(from.whole.sell_price, currency);
+        partSellIn.value = moneyText(from.part ? from.part.sell_price : parseMoney(sell.value || '', currency), currency);
+        const fine = split ? split.costFine : fineCost(p.cost_price, p.cost_milli);
+        costIn.value = fine ? moneyText(divRound(packCost(fine, from.whole.factor), COST_SCALE), currency) : '';
+      }
+      fillStock();
+      paint();
+    }
+    for (const x of [nameIn, partIn, partSellIn]) x.addEventListener('input', paint);
+    for (const x of [wholeIn, costIn]) x.addEventListener('input', () => { fillStock(); paint(); });
+    sizeIn.addEventListener('input', () => { fillStock(); paint(); });
+    for (const x of [wholesIn, restIn]) x.addEventListener('input', () => { stockTyped = true; paint(); });
+    openSheet((close) => h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      const r = read();
+      if (r.error) { err.textContent = r.error; err.hidden = false; feedback.error(); return; }
+      if (mode !== 'piece') { mode = 'piece'; loose.value = ''; }
+      packs = r.packs;
+      unitId = r.unit;
+      sell.value = moneyText(r.sell, currency);
+      cost.value = r.cost || r.costFine ? moneyText(r.cost, currency) : '';
+      split = { cost: cost.value, costFine: r.costFine };
+      if (!editing || stockTyped || unitId !== openUnit || r.qty !== opened) { if (qty.value !== qtyValue(r.qty)) { qty.value = qtyValue(r.qty); qtyTouched = true; } }
+      // «نبّهني عند 3» بالقطعة تعني 3 مل: ننبه حين يبقى أقل من عبوة كاملة
+      if (unitId !== openUnit && !low.dataset.typed && (p.low_stock ?? null) === null) { low.value = qtyValue(parseQty(sizeIn.value)); low.dataset.typed = '1'; }
+      close();
+      paintUnits(); paintPacks(); paintMode();
+      toast('راجع الأرقام ثم احفظ الصنف', { kind: 'info' });
+    } },
+      kinds,
+      h('div', { class: 'grid-2' }, field('اسم العبوة الكاملة', nameIn), labelled('size', sizeIn)),
+      h('div', { class: 'grid-2' }, labelled('whole', wholeIn), see ? labelled('cost', costIn) : null),
+      h('div', { class: 'grid-2' }, labelled('part', partIn), labelled('partSell', partSellIn)),
+      h('div', { class: 'grid-2' }, labelled('wholes', wholesIn), labelled('rest', restIn)),
+      preview, err,
+      button('تم', { type: 'submit', block: true, size: 'lg', icon: 'check' })), { title: 'يُباع كاملًا ومجزأً' });
+    pick(kind);
+    setTimeout(() => wholeIn.focus(), 200);
+  }
   function setModel(on) {
     if (on && mode !== 'piece') pickMode(PACK_MODES[0]);
     modelOn = on;
@@ -209,7 +320,7 @@ export async function renderProductForm(el, params) {
     variants.el.hidden = !on;
     errorEl('variants').hidden = true;
     // حدّ التنبيه لكل مقاس وحده: خمس قطع من كل مقاس كثير على محل ملابس
-    if (!editing && !low.dataset.typed) low.value = on ? '0' : formatQty(DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
+    if (!editing && !low.dataset.typed) low.value = on ? '0' : qtyValue(DEFAULT_LOW_STOCK_THRESHOLD * QTY_SCALE);
   }
   low.addEventListener('input', () => { low.dataset.typed = '1'; });
   function convertFields(from, to) {
@@ -223,7 +334,7 @@ export async function renderProductForm(el, params) {
       if (c) cost.value = moneyText(r.cost, currency);
       const w = parseMoney(whole.value || '', currency);
       if (w) whole.value = moneyText(Math.round((w * QTY_SCALE) / n), currency);
-      qty.value = formatQty(r.qty + (parseQty(loose.value || '0') || 0));
+      qty.value = qtyValue(r.qty + (parseQty(loose.value || '0') || 0));
       loose.value = '';
     } else if (from === 'piece' && to !== 'piece') {
       const existing = (packs || []).find((x) => x.name === (to === 'other' ? otherName.value.trim() : to));
@@ -236,7 +347,7 @@ export async function renderProductForm(el, params) {
       if (w || existing.wholesale_price) whole.value = moneyText(existing.wholesale_price || lineAmount(w, f), currency);
       const sp = splitByPack(parseQty(qty.value || '0') || 0, f);
       qty.value = String(sp.packs);
-      loose.value = sp.rest ? formatQty(sp.rest) : '';
+      loose.value = sp.rest ? qtyValue(sp.rest) : '';
     }
     initialPackCost = null;
   }
@@ -272,7 +383,7 @@ export async function renderProductForm(el, params) {
       return;
     }
     margin.className = `field-hint margin-hint ${m < 0 ? 'bad' : 'ok'}`;
-    margin.textContent = `الربح في ${mode === 'piece' ? 'القطعة' : (packName() || 'العبوة').replace(/^(?!ال)/, 'ال')} ${formatMoney(s - c, currency)} — هامش ${formatDecimal(m, 2, { trim: true })}%`;
+    margin.textContent = `الربح في ${mode === 'piece' ? `ال${unitOf(unitId).name.replace(/^ال/, '')}` : (packName() || 'العبوة').replace(/^(?!ال)/, 'ال')} ${formatMoney(s - c, currency)} — هامش ${formatDecimal(m, 2, { trim: true })}%`;
   }
   sell.addEventListener('input', paintMargin);
   cost.addEventListener('input', paintMargin);
@@ -334,7 +445,7 @@ export async function renderProductForm(el, params) {
   function editPack(i) {
     const pk = i >= 0 ? packs[i] : { id: uuid(), name: 'كرتونة', factor: 12000, barcode: null, sell_price: null };
     const pn = input({ value: pk.name, maxlength: 30 });
-    const pf = input({ value: formatQty(pk.factor), dir: 'ltr', inputmode: 'decimal' });
+    const pf = input({ value: qtyValue(pk.factor), dir: 'ltr', inputmode: 'decimal' });
     const pb = input({ value: pk.barcode || '', dir: 'ltr', inputmode: 'numeric', placeholder: 'اختياري' });
     const ps = input({ value: moneyText(pk.sell_price, currency), dir: 'ltr', inputmode: 'decimal', placeholder: 'اختياري' });
     const pw = input({ value: pk.wholesale_price ? moneyText(pk.wholesale_price, currency) : '', dir: 'ltr', inputmode: 'decimal', placeholder: 'اختياري' });
@@ -425,8 +536,9 @@ export async function renderProductForm(el, params) {
     const wholeR = wsOn ? (whole.value.trim() ? cleanWholesale(parseMoney(whole.value, currency) ?? -1) : { value: null }) : null;
     if (wholeR && wholeR.error) local.wholesale_price = wholeR.error;
     let sellP = sellV, costP = costV, costFineP = null, qtyP = qtyV, packsOut = f.units ? packs : null;
+    if (mode === 'piece' && split && cost.value === split.cost) costFineP = split.costFine;
     // سعر الجملة للقطعة؛ بالعبوة: سعر جملة العبوة يُحفظ لها كما كُتب، وللقطعة حصتها (undefined = الميزة مطفأة، لا تغيير)
-    if (mode === 'piece' && editing && costV === editing.cost_price) costFineP = editing.cost_milli ?? null; // لم تُغيَّر: كسرها باقٍ
+    if (mode === 'piece' && editing && !split && costV === editing.cost_price) costFineP = editing.cost_milli ?? null; // لم تُغيَّر: كسرها باقٍ
     let wholeP = wholeR ? wholeR.value : undefined;
     let codeP = normalizeBarcode(barcode.value) || null;
     if (mode !== 'piece' && !Object.keys(local).length) {
@@ -484,7 +596,7 @@ export async function renderProductForm(el, params) {
       };
       const { product, warnings, added = 0, lost = 0 } = modelOn
         ? await app.products.saveModel(data, { ...vr, was: editing })
-        : await app.products.save(data, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing });
+        : await app.products.save(data, { qty: editing && sameStock(qtyP, editing.qty || 0, qtyTouched) ? null : qtyP, packs: packsOut, was: editing, rescale: !!split && unitId !== openUnit });
       if (editing && !modelOn && !editing.cost_price && costP > 0 && !costFineP && currency === base) await pinFirstCosts([{ id: product.id, name: product.name, cost: costP }]);
       for (const c of newImages) await app.media.addProductImage(product.id, c);
       feedback.ok();
@@ -513,7 +625,7 @@ export async function renderProductForm(el, params) {
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'التصنيف'), catChips),
     scaleOn || editing?.scale_code ? h('div', { class: 'no-model' }, field('رقم الصنف في الميزان', scaleCode, 'نفس الرقم (PLU) المبرمج في الميزان: ملصق الميزان يُقرأ بوزنه أو سعره'), errorEl('scale_code')) : null,
     field('نبّهني عندما تقل الكمية عن', low, parent ? null : canModel && modelOn ? 'لكل مقاس ولون وحده' : null),
-    f.units ? h('div', { class: 'no-model' }, section('العبوات', packList, h('p', { class: 'muted small' }, 'المخزون يبقى بالقطعة: بيع كرتونة ينقص 24 قطعة تلقائيًا.'), errorEl('packs'))) : null,
+    f.units ? h('div', { class: 'no-model' }, section('العبوات', packList, h('p', { class: 'muted small' }, 'المخزون يبقى بالوحدة الصغيرة: بيع كرتونة ينقص 24 قطعة، وبيع لتر ينقص 1000 مل.'), errorEl('packs'))) : null,
     f.expiry ? h('div', { class: 'no-model' }, field('تاريخ انتهاء الصلاحية', expiry, 'لما عندك الآن بلا تاريخ. وما تشتريه بعد اليوم يُكتب تاريخه في فاتورة شرائه. ننبهك قبل الانتهاء بـ 30 يومًا')) : null,
     f.quickItems ? h('div', { class: 'list' }, switchRow({ title: 'زر في شاشة البيع', sub: 'للأصناف بلا باركود: خبز، أكياس، فكّة…', checked: isQuick, onchange: (v) => { isQuick = v; } })) : null,
     field('ملاحظة', note));
@@ -548,6 +660,7 @@ export async function renderProductForm(el, params) {
       canModel && !(editing && isModel(editing)) ? h('div', { class: 'list' }, switchRow({ title: 'له مقاسات أو ألوان', sub: 'ملابس وأحذية: كمية وباركود لكل مقاس ولون', checked: false, onchange: setModel })) : null,
       variants ? variants.el : null, errorEl('variants'),
       h('div', { class: 'field price-for no-model' }, h('span', { class: 'field-label' }, 'السعر الذي ستكتبه لـ'), modeChips),
+      f.units ? h('div', { class: 'list no-model' }, splitBox) : null,
       packBox,
       h('div', { class: 'grid-2' },
         h('div', null, h('label', { class: 'field' }, sellLabel, sell), errorEl('sell_price')),
@@ -575,7 +688,7 @@ export async function renderProductForm(el, params) {
       const known = PACK_MODES.find((m) => m.id === pk0.name);
       mode = known ? known.id : 'other';
       if (!known) otherName.value = pk0.name;
-      countIn.value = formatQty(pk0.factor);
+      countIn.value = qtyValue(pk0.factor);
       sell.value = moneyText(pk0.sell_price, currency);
       pieceSell.value = moneyText(ownPiecePrice(p.sell_price, pk0), currency); // سعر خاص للقطعة: ظاهر، ولا يُعاد حسابه
       whole.value = pk0.wholesale_price ? moneyText(pk0.wholesale_price, currency) : p.wholesale_price ? moneyText(lineAmount(p.wholesale_price, pk0.factor), currency) : '';
@@ -583,7 +696,7 @@ export async function renderProductForm(el, params) {
       initialPackCost = cost.value;
       const sp = splitByPack(Math.max(0, p.qty || 0), pk0.factor);
       qty.value = String(sp.packs);
-      loose.value = sp.rest ? formatQty(sp.rest) : '';
+      loose.value = sp.rest ? qtyValue(sp.rest) : '';
     }
   }
   paintUnits();

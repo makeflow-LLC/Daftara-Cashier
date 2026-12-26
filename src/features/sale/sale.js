@@ -15,7 +15,7 @@ import { uuid } from '../../core/ids.js';
 import { trackSeen, removedFrom } from '../../domain/removed.js';
 import { applyOffers, localDay } from '../../domain/offers.js';
 import { normalizeBarcode, salesRank } from '../../domain/product.js';
-import { formatQty, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
+import { formatQty, qtyValue, parseQty, lineAmount, unit as unitOf, QTY_SCALE } from '../../domain/units.js';
 import { parseMoney, formatMoney, CURRENCIES, productInBase } from '../../domain/currency.js';
 import { formatDecimal, parseDecimal } from '../../domain/money.js';
 import { app } from '../../core/app.js';
@@ -501,7 +501,7 @@ export function renderSale(el, params = {}) {
       liveWeight(u, q, onchange), // ميزان موصول: يكتب الوزن في الخانة
       listEl,
       h('div', { class: 'chips' },
-        h('button', { class: 'chip chip-ghost', type: 'button', onclick: push }, icon('plus', 16), 'وزن آخر'),
+        h('button', { class: 'chip chip-ghost', type: 'button', onclick: push }, icon('plus', 16), ['ml', 'liter', 'meter'].includes(u.id) ? 'كمية أخرى' : 'وزن آخر'),
         ...presets.map((v) => h('button', { class: 'chip', type: 'button', onclick: () => { q.value = v; onchange(); } }, v))));
     return { el, input: q, weights };
   }
@@ -510,8 +510,8 @@ export function renderSale(el, params = {}) {
     const l = cart.lines[i];
     const minor = CURRENCIES[base].minor;
     const weighed = unitOf(l.unit).measured && !l.unit_id;
-    const we = weighed ? weightEntry(unitOf(l.unit), { value: formatQty(l.qty) }) : null;
-    const q = we ? we.input : input({ value: formatQty(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl' });
+    const we = weighed ? weightEntry(unitOf(l.unit), { value: qtyValue(l.qty) }) : null;
+    const q = we ? we.input : input({ value: qtyValue(l.qty), dir: 'ltr', inputmode: 'decimal', class: 'input input-xl' });
     const p = input({ value: formatDecimal(l.unit_price, minor, { trim: true, group: false }), dir: 'ltr', inputmode: 'decimal' });
     const d = input({ value: l.discount ? formatDecimal(l.discount, minor, { trim: true, group: false }) : '', dir: 'ltr', inputmode: 'decimal', placeholder: '0' });
     const noteIn = input({ value: l.note || '', maxlength: LINE_NOTE_MAX, placeholder: 'مثال: اللون أزرق، بلا سكر (اختياري)', autocomplete: 'off' });
@@ -600,7 +600,7 @@ export function renderSale(el, params = {}) {
     const { product, pack } = conv;
     const s = await app.inventory.stockHere(product.id);
     const line = await atPrice(makeLine(product, { pack, avgCost: s ? s.avgCost : null, avgFine: s?.avgFine ?? null, tier: cart.tier || 'retail' }));
-    if (unitOf(product.unit).measured && !pack) return askQty(line);
+    if (unitOf(product.unit).measured && !pack) return askQty(line, found);
     if (known || (serialsOn && product0.track_serial && !pack)) {
       const r = known ? { unit: known } : await pickUnit(product0, { taken: takenSerials(), editing: cart.edit?.id || null, cam: sheetCam });
       if (!r) return;
@@ -626,11 +626,14 @@ export function renderSale(el, params = {}) {
   }
 
   // صنف يُوزن: الوزن (أو عدة أوزان تُجمع)، وسعر اليوم للوحدة، وخصم بالمبلغ — والمجموع يُحسب وأنت تكتب
-  function askQty(line) {
+  // له عبوات بسعرها (لتر كامل بـ 75 و50 مل بـ 15)؟ أزرارها أولًا: ضغطة تكفي، والوزن لمن يطلب كمية أخرى
+  async function askQty(line, found) {
+    const full = await app.products.get(line.product_id);
+    const ready = ((full && full.units) || []).filter((k) => !k.deleted && k.sell_price > 0).sort((a, b) => b.factor - a.factor);
     const u = unitOf(line.unit);
     const minor = CURRENCIES[base].minor;
     const canPrice = app.can('discount');
-    const presets = u.id === 'kg' ? ['0.25', '0.5', '1', '2'] : u.id === 'ounce' ? ['0.5', '1', '2', '4'] : u.id === 'meter' ? ['0.5', '1', '1.5', '2', '3'] : ['0.5', '1', '2'];
+    const presets = u.id === 'kg' ? ['0.25', '0.5', '1', '2'] : u.id === 'ounce' ? ['0.5', '1', '2', '4'] : u.id === 'meter' ? ['0.5', '1', '1.5', '2', '3'] : u.id === 'ml' ? ['5', '10', '50', '100'] : u.id === 'gram' ? ['50', '100', '250', '500'] : ['0.5', '1', '2'];
     const totalEl = h('div', { class: 'weigh-total' });
     // null = في خانة خطأ
     const read = () => {
@@ -669,6 +672,8 @@ export function renderSale(el, params = {}) {
         close(); changed();
       },
     },
+      ready.length ? h('div', { class: 'pack-pick' }, ...ready.map((k) => h('button', { class: 'btn btn-outline', type: 'button', onclick: () => { close(); addProduct(found, k); } },
+        h('span', null, k.name), h('strong', null, money(inBase(found, k)?.pack.sell_price ?? k.sell_price))))) : null,
       we.el,
       canPrice
         ? h('div', { class: 'grid-2' }, field(`السعر (لكل ${u.name})`, p), field('خصم (مبلغ)', d))

@@ -394,6 +394,32 @@ const chequeReturned = async () => {
   await app.accounting.payReturned(c.id, 30000, (await app.accounting.moneyChoices())[0]);
   await app.accounting.planReturned(c.id, { count: 3, period: 'week', first_due: addDays(localDay(), 7) });
 };
+// ملف مشتريات من برنامج آخر: سطر لكل فاتورة وتحته أصنافها، يُختار وحده حين يُضغط «اختر الملف»
+const purchasesFile = async () => {
+  const rows = ['نوع السطر,رقم الفاتورة,التاريخ,العميل / المورد,الباركود,اسم الصنف,الوحدة,الكمية,السعر,الإجمالي'];
+  let no = 0;
+  for (const [who, day, items] of [['شركة النور للأغذية', 5, [['حليب طازج 1 لتر', 24, 4.8], ['لبنة 500 غم', 12, 7.2]]], ['مؤسسة البركة', 8, [['زيت زيتون', 10, 28], ['سكر 1 كغم', 40, 3.5]]], ['شركة النور للأغذية', 14, [['جبنة بيضاء', 20, 11]]], ['مخازن السلام', 19, [['معكرونة', 48, 2.25], ['صلصة طماطم', 36, 1.9]]]]) {
+    no += 1;
+    rows.push(`فاتورة,${no},2026-06-${String(day).padStart(2, '0')},${who},,,,,,${items.reduce((a, [, q, p]) => a + q * p, 0)}`);
+    for (const [n, q, p] of items) rows.push(`تفصيل,${no},,,,${n},قطعة,${q},${p},${q * p}`);
+  }
+  const click = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type !== 'file') return click.call(this);
+    HTMLInputElement.prototype.click = click;
+    const dt = new DataTransfer();
+    dt.items.add(new File([rows.join('\n')], 'مشتريات.csv', { type: 'text/csv' }));
+    this.files = dt.files;
+    this.dispatchEvent(new Event('change'));
+  };
+};
+// دواء يُباع باللتر وبالـ 50 مل
+const splitOn = async () => {
+  const { app } = await import('/src/core/app.js');
+  const old = (await app.products.list()).find((p) => p.name === 'شامبو قطط');
+  const id = old ? old.id : (await app.products.save({ name: 'شامبو قطط', unit: 'ml', sell_price: 30, cost_price: 5 }, { qty: 3200000, packs: [{ id: crypto.randomUUID(), name: 'لتر', factor: 1000000, sell_price: 7500 }, { id: crypto.randomUUID(), name: '50 مل', factor: 50000, sell_price: 1500 }] })).product.id;
+  return { ids: { split: id } };
+};
 const SHOTS = [
   { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
@@ -407,6 +433,9 @@ const SHOTS = [
   { name: 'categories', path: '/settings/categories' }, { name: 'tools', path: '/tools' }, { name: 'import', path: '/tools/import' },
   { name: 'starter', path: '/products/starter', steps: [{ text: 'محل خضار وفواكه' }, { scroll: '.st-group' }] }, { name: 'starter-price', path: '/sale', before: starterOne, steps: [{ text: 'موز' }] },
   { name: 'shelf', path: '/products/shelf', before: shelfReady, steps: [{ click: '.photo-btns .btn', wait: 2500 }] },
+  { name: 'purchases-import', path: '/tools/purchases', before: purchasesFile, steps: [{ text: 'اختر الملف', wait: 900 }] },
+  { name: 'split', path: '/products/edit?id={split}', before: splitOn, steps: [{ click: '.split-box button', wait: 700 }] },
+  { name: 'split-sale', path: '/sale', before: splitOn, wait: 800, steps: [{ click: '.sale-search input' }, { type: 'شامبو' }, { click: '.search-results .pick-btn', wait: 700 }] },
   { name: 'daftara', path: '/tools/daftara' }, { name: 'migrate', path: '/tools/migrate' },
   { name: 'prices', path: '/tools/prices' }, { name: 'labels', path: '/tools/labels', steps: [{ text: 'كل الأصناف' }] },
   { name: 'customers', path: '/customers' }, { name: 'customers-import', path: '/customers/import' }, { name: 'customer', path: '/customers/view?id={customer}' }, { name: 'remind', path: '/customers/remind' },

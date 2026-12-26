@@ -50,6 +50,7 @@ export const ACTIONS = [
   { id: 'prices', label: 'تحديث الأسعار', icon: 'tag', tone: 'pink', path: '/tools/prices', perm: ['products'], keys: 'رفع تخفيض نسبه' },
   { id: 'labels', label: 'ملصقات الباركود', icon: 'scan', tone: 'violet', path: '/tools/labels', perm: ['products'], keys: 'طباعه ليبل ستيكر' },
   { id: 'import', label: 'استيراد من Excel', icon: 'clipboard', tone: 'blue', path: '/tools/import', perm: ['products'], keys: 'اكسل ملف نقل اصناف' },
+  { id: 'import-purchases', label: 'فواتير من Excel', long: 'فواتير المشتريات من Excel', icon: 'truck', tone: 'amber', path: '/tools/purchases', perm: ['purchases'], keys: 'اكسل ملف مشتريات فواتير شراء موردين شركات نقل برنامج قديم' },
   { id: 'chat', label: 'المحادثة', long: 'المحادثة والتعميمات', icon: 'chat', tone: 'pink', path: '/chat', keys: 'رسائل موظفين تعميم' },
   { id: 'shared', label: 'فواتير التجار', icon: 'truck', tone: 'blue', path: '/shared', perm: ['purchases', 'see_debts'], pin: true, keys: 'فاتوره واحده دفترين وصلتني رابط رمز تاجر استلام تاكيد مورد ارسلتها' },
   { id: 'shops', label: 'محلاتي', long: 'محلاتي وفروعي', icon: 'store', tone: 'violet', path: '/shops', owner: true, pin: true, keys: 'فرع فروع محل اخر ثاني مجموعه تبديل كل المحلات' },

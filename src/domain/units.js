@@ -12,7 +12,9 @@ export const UNITS = Object.freeze({
   // الأوقية في فلسطين ربع كيلو (250 غرامًا): بهارات، مكسرات، قهوة… تُسعَّر وتُباع بها
   ounce: Object.freeze({ id: 'ounce', name: 'أوقية', short: 'أوقية', measured: true, grams: 250 }),
   gram: Object.freeze({ id: 'gram', name: 'غرام', short: 'غ', measured: true, grams: 1 }),
-  liter: Object.freeze({ id: 'liter', name: 'لتر', short: 'ل', measured: true }),
+  liter: Object.freeze({ id: 'liter', name: 'لتر', short: 'ل', measured: true, mls: 1000 }),
+  // أدوية بيطرية وعطور ومنظفات تُباع من اللتر بالمل: المخزون بالمل، واللتر عبوة 1000 (domain/split.js)
+  ml: Object.freeze({ id: 'ml', name: 'مل', short: 'مل', measured: true, mls: 1 }),
 });
 
 export function unit(id) {
@@ -27,6 +29,11 @@ export function parseQty(text) {
 /** 1500 → "1.5" ؛ 2000 → "2" */
 export function formatQty(milli) {
   return formatDecimal(milli, 3, { trim: true });
+}
+
+/** الكمية في خانة كتابة: بلا فاصلة آلاف — «1,000» المكتوبة تُقرأ 1.000 (الفاصلة عشرية عند من يكتب بالعربية). */
+export function qtyValue(milli) {
+  return formatDecimal(milli, 3, { trim: true, group: false });
 }
 
 /** سعر الوحدة × الكمية → إجمالي السطر بأصغر وحدة للعملة. */
@@ -51,11 +58,20 @@ export function perBaseUnitPrice(packPriceMinor, factorMilli) {
 }
 
 // ---------- العبوة الرئيسية: التاجر يفكر بالكرتونة، والمخزون بالقطعة ----------
-/** العبوة التي سعّر بها التاجر (لها سعر بيع)، وإلا الأكبر. null إن لا عبوات. */
+/** كم من وحدة to في الواحدة من from (كيلو ← 1000 غرام)، بالألف. null إن لم تكونا من نوع واحد. */
+export function unitRatio(from, to) {
+  const a = unit(from), b = unit(to);
+  if (a.id === b.id) return QTY_SCALE;
+  for (const k of ['grams', 'mls']) if (a[k] && b[k]) return divRound(a[k] * QTY_SCALE, b[k]);
+  return null;
+}
+
+/** العبوة التي سعّر بها التاجر (لها سعر بيع)، والأكبر إن تعددت: لتر و50 مل ← اللتر. وإلا الأكبر. null إن لا عبوات. */
 export function mainPack(units) {
   const live = (units || []).filter((u) => !u.deleted && u.factor > QTY_SCALE);
   if (!live.length) return null;
-  return live.find((u) => Number.isSafeInteger(u.sell_price)) || live.reduce((a, b) => (b.factor > a.factor ? b : a));
+  const priced = live.filter((u) => Number.isSafeInteger(u.sell_price));
+  return (priced.length ? priced : live).reduce((a, b) => (b.factor > a.factor ? b : a));
 }
 
 /** يقسم الكمية (بالألف) إلى عبوات كاملة وباقٍ بالوحدة: 46 قطعة وكرتونة 24 ← { packs: 1, rest: 22000 }. */
