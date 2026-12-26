@@ -27,6 +27,7 @@ import { actionCtx, runAction } from '../actions.js';
 import { readPrefs } from '../settings/settings.js';
 import { editPins } from './pins.js';
 import { canSwitch, switchSheet } from '../account/shops.js';
+import { clockBanner } from '../settings/clock.js';
 import { updateBanner } from '../settings/update.js';
 import { raffBanner } from '../raff/raff.js';
 import { localDay, AR_DATE } from '../../domain/offers.js';
@@ -55,6 +56,7 @@ export function renderHome(el) {
   const chatBox = h('div');
   const okBox = h('div'); // طلبات تنتظر موافقتي
   const updateBox = updateBanner();
+  const clockBox = clockBanner();
   const lic = app.license.state;
   const urgent = lic.readOnly || lic.status === 'grace' || lic.daysLeft <= 3;
   const hour = today.getHours();
@@ -80,6 +82,7 @@ export function renderHome(el) {
     h('div', { class: 'page home-page' },
       h('div', { class: 'omni' }, searchPill()),
       updateBox, // قبل أي شيء آخر: يراه العميل بلا تمرير
+      clockBox, // ساعة غلط: أرقام اليوم فوقها لا تطابق بقية الأجهزة
       talk,
       // لا يُؤخَّر: توقف الاشتراك، ورسالة أو تعميم من أهل المحل، وطلب جديد من المتجر
       urgent ? licenseBanner() : null,
@@ -248,7 +251,7 @@ export function renderHome(el) {
   let left = false;
   const showAudit = async () => { if (left) return; const b = await auditorBanner(); if (!left) fill(auditBox, b); };
   const auditTimer = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(showAudit, { timeout: 5000 }) : showAudit()), 1500);
-  return () => { left = true; clearTimeout(auditTimer); if (near) near.disconnect(); document.body.classList.remove('talk-near'); off(); offChat(); offOk(); offShop(); offDaily(); if (updateBox.cleanup) updateBox.cleanup(); };
+  return () => { left = true; clearTimeout(auditTimer); if (near) near.disconnect(); document.body.classList.remove('talk-near'); off(); offChat(); offOk(); offShop(); offDaily(); if (updateBox.cleanup) updateBox.cleanup(); clockBox.cleanup(); };
 }
 
 // الرئيسية تُرسم من جديد بعد كل بيع: حساب «يخلص قريبًا» (حركات 30 يومًا) يكفي مرة في الدقيقة وهي مفتوحة

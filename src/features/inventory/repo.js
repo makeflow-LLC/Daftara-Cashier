@@ -6,7 +6,7 @@ import { signedQty, avgFields, costFields, costValue, fineCost, knownCostFields,
 import { normalizeArabic, normalizeBarcode } from '../../domain/product.js';
 import { sum } from '../../domain/money.js';
 import { formatQty } from '../../domain/units.js';
-import { CARD_NAME, isCardMethod, withCard } from '../../domain/features.js';
+import { CARD_NAME, PAY_ONLY_SORT, isCardMethod, withCard } from '../../domain/features.js';
 import { findSame } from '../../domain/same.js';
 import { formatInvoiceNumber } from '../../domain/numbering.js';
 import { pocketLines } from '../../domain/liquidity.js';
@@ -34,14 +34,18 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
   }
 
   /**
-   * معرّف طريقة الدفع لهذه الدفعة. «فيزا» التي لم تُضف بعد تُضاف الآن داخل المعاملة، موقوفة: للشراء والدفع فقط ولا تظهر في
+   * معرّف طريقة الدفع لهذه الدفعة. «فيزا»، أو طريقة كتب اسمها الآن ({ add: true, name })، التي لم تُضف بعد تُضاف الآن داخل المعاملة، موقوفة: للشراء والدفع فقط ولا تظهر في
    * شاشة البيع حتى يفعّلها صاحب المحل. معرّفها مشتق من المحل: جهازان أضافاها قبل أن يتزامنا يكتبان الطريقة نفسها.
    */
   async function methodIdOf(w, method) {
-    if (!method || method.id || !method.card) return method ? method.id : null;
-    const found = (await db.payment_methods.toArray()).find((m) => !m.deleted && isCardMethod(m));
+    if (!method || method.id || !(method.card || method.add)) return method ? method.id : null;
+    const name = method.card ? CARD_NAME : String(method.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const key = normalizeArabic(name);
+    if (!key) throw invalid({ method: 'اكتب اسم طريقة الدفع' });
+    // الاسم نفسه مسجّل: هي نفسها، بلا طريقة مكررة
+    const found = (await db.payment_methods.toArray()).find((m) => !m.deleted && m.kind === 'transfer' && (method.card ? isCardMethod(m) : normalizeArabic(m.name) === key));
     if (found) return found.id;
-    return (await w.put('payment_methods', { id: derivedUuid(`card:${getContext().shopId}`), name: CARD_NAME, kind: 'transfer', fee_bp: 0, active: false, sort: 40 })).id;
+    return (await w.put('payment_methods', { id: derivedUuid(method.card ? `card:${getContext().shopId}` : `way:${getContext().shopId}:${key}`), name, kind: 'transfer', fee_bp: 0, active: false, sort: PAY_ONLY_SORT })).id;
   }
 
   /** رقم سند الصرف التالي من عدّاد هذا الجهاز (A-S0001) — داخل نفس معاملة الحفظ. */

@@ -374,7 +374,8 @@ drift from the rest of the app, and nothing is stored as a balance.
   card or account the purchase was paid from.
 - **Paying for a purchase** — `paid` is `cash`, `credit` or `transfer` (card, bank, wallet or box: never touches the drawer).
   «فيزا» is always offered (`withCard` in `domain/features.js`). The method is created on its first use with an id derived
-  from the shop id, inactive, so it does not appear on the sale screen until the owner turns it on.
+  from the shop id, inactive, so it does not appear on the sale screen until the owner turns it on. «طريقة أخرى» does the
+  same with a name the owner types (`isPayOnly`: inactive with `PAY_ONLY_SORT`, unlike a method the owner switched off).
 - **Duplicate people** — `domain/same.js` finds a customer or supplier with the same name or phone; `features/customers/same.js`
   asks before a second one is saved. It never blocks: two people can share a name.
 - **Direct sale** — feature `directSale` (off by default): a «نقدًا» button on the sale screen checks out in cash for the
@@ -391,6 +392,9 @@ drift from the rest of the app, and nothing is stored as a balance.
   to one centre: its sales (after invoice discount and inclusive tax) and cost of goods go to that centre. Expenses and
   vouchers carry `cost_center` (migration `0011`). transfer fees go to «بلا مركز» and damaged goods to their category's centre, so `centerReport` rows add up to the
   profit report's net profit plus voucher income and expenses (`/accounting/centers`). The picker only appears once a centre exists.
+- **Device clock** — records carry the device's own time, so a PC with a wrong time zone shifts its sales into another day on
+  every other device. `domain/clock.js` compares the device with the `Date` header of each server reply (`app.clockSkew`), and a
+  healthy device spots invoices from the future; both show a home banner with the steps to fix it. Stored times are never rewritten.
 - **Sync** — a column an older server does not know is still stripped on upload, but rows that carried a value in it
   are remembered (`meta stripped:<table>`) and re-sent with a fresh `updated_at` as soon as the server accepts full rows
   (LWW tables). On pull, a row from an older server no longer wipes local values of columns it does not return.

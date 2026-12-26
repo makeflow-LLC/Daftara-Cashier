@@ -17,6 +17,7 @@ import { createPay } from './pay.js';
 import { createAccount } from './account.js';
 import { createSms } from './sms.js';
 import { createReminders } from './reminders.js';
+import { clockSkew, ownClock } from '../domain/clock.js';
 import { createSupabase } from '../sync/supabase.js';
 import { createSyncEngine } from '../sync/engine.js';
 import { createNearby } from './nearby.js';
@@ -299,6 +300,13 @@ export const app = {
       anonKey: config.supabaseAnonKey,
       loadSession: () => app.meta.get('auth'),
       saveSession: (s) => app.meta.set('auth', s),
+      onServerDate: (date, sent, got) => {
+        const skew = clockSkew(date, sent, got);
+        if (skew === null) return;
+        const was = ownClock(app.clockSkew), is = ownClock(skew);
+        app.clockSkew = skew;
+        if (was?.gap !== is?.gap || was?.ahead !== is?.ahead) bus.emit('clock', is);
+      },
     });
     app.api = api;
     app.sync = createSyncEngine({ db: app.db, api, getContext: () => app.ctx, emit: (e) => bus.emit('data', e), gate: (a) => app.license.gate(a) });

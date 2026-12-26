@@ -126,3 +126,25 @@ test('the repos look among live people only', async () => {
   assert.equal((await t.inventory.sameSupplier({ name: 'الجنيدي' })).by, 'name');
   assert.equal(await t.inventory.sameSupplier({ name: 'أبو علي' }), null);
 });
+
+test('another way typed while paying: saved once under its name, offered next time, off the sale screen', async () => {
+  const t = await setup();
+  const { product } = await t.products.save({ name: 'دخان', sell_price: 3000, cost_price: 2500 });
+  const ways = async () => (await t.inventory.payChoices((await t.sales.paymentMethods()).filter((m) => m.kind === 'transfer'))).map((m) => m.name);
+  const buy = (name) => t.inventory.savePurchase({ lines: [purchaseLine(product, { qty: 1000, unitCost: 2500 })], paid: 'transfer', method: { id: null, add: true, name, kind: 'transfer' } });
+  const before = (await t.cash.summary()).expectedCash;
+  await buy('  بطاقه  الشركة ');
+  await buy('بطاقة الشركه');
+  await buy('بنك القدس');
+  await buy('تحويل بنكي'); // مسجّلة من قبل: هي نفسها
+  const all = await t.db.payment_methods.toArray();
+  assert.equal(all.length, 4);
+  assert.equal((await ways()).filter((x) => x === 'بنك القدس').length, 1);
+  assert.equal((await t.sales.paymentMethods()).some((m) => m.name === 'بنك القدس'), false);
+  assert.equal((await t.accounting.moneyChoices()).some((m) => m.name === 'بنك القدس'), true);
+  assert.equal((await t.cash.summary()).expectedCash, before);
+  await assert.rejects(buy('   '), /اكتب اسم/);
+  // طريقة أوقفها صاحب المحل بنفسه لا تعود إلى القائمة
+  await t.store.patch('payment_methods', t.bank.id, { active: false });
+  assert.equal((await ways()).includes('تحويل بنكي'), false);
+});
