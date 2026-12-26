@@ -168,13 +168,19 @@ async function run(seed, steps, taxMode, staff = null) {
       const id = pick(cheques); const c = await acc.cheque(id);
       if (!c) return;
       const what = int(0, 5);
-      if (what === 0) { if (c.status !== 'pending') await acc.chequeUndo(id); return; }
+      const r = await acc.returnedOne(id);
+      if (what === 0) { if (c.status !== 'pending' && !r?.paid && !(c.status === 'cancelled' && c.direction === 'out')) await acc.chequeUndo(id); return; }
       if (c.status === 'pending') {
         if (what === 1) await acc.chequeAction(id, 'clear', { accountId: pick(['drawer', bank.id, safe.id, cashM.id]) });
-        else if (what === 2) await acc.chequeAction(id, c.direction === 'in' ? 'bounce' : 'cancel');
+        else if (what === 2) await acc.chequeAction(id, c.direction === 'in' || R() < 0.7 ? 'bounce' : 'cancel');
         else if (what === 3 && c.direction === 'in') await acc.chequeAction(id, 'endorse', { supplierId: pick(S), supplierName: 'تاجر' });
         else if (what === 4) await acc.removeCheque(id);
       } else if (c.status === 'endorsed' && what === 2) await acc.chequeAction(id, 'bounce');
+      else if (c.direction === 'out' && c.status === 'cleared' && what < 4) await acc.chequeAction(id, 'bounce');
+      else if (r?.open && what < 4) await acc.payReturned(id, what === 1 ? r.remaining : int(1, r.remaining), pick([{ id: cashM.id, kind: 'cash' }, { id: bank.id, kind: 'transfer' }, { id: safe.id, kind: 'transfer', box: true }]));
+      else if (r?.paid && what === 4) await acc.removeReturnedPay(pick(r.pays));
+      else if (r?.open && what === 5) await acc.closeReturned(id);
+      else if (c.status === 'cancelled' && c.direction === 'out') await acc.chequeAction(id, 'reopen');
     },
     async drawer() {
       const open = await cash.openSession();
@@ -219,7 +225,7 @@ async function run(seed, steps, taxMode, staff = null) {
     assert.equal(g('inventory'), stock, `inventory — ${where}`);
     const live = (await acc.cheques()).filter((c) => c.status === 'pending');
     assert.equal(g('cheques_in'), live.filter((c) => c.direction === 'in').reduce((a, c) => a + c.amount, 0), `cheques in — ${where}`);
-    assert.equal(z(-g('cheques_out')), live.filter((c) => c.direction === 'out').reduce((a, c) => a + c.amount, 0), `cheques out — ${where}`);
+    assert.equal(z(-g('cheques_out')), live.filter((c) => c.direction === 'out').reduce((a, c) => a + c.amount, 0) + (await acc.returned()).filter((r) => r.cheque.party_type === 'other').reduce((a, r) => a + r.remaining, 0), `cheques out — ${where}`);
     // الضريبة: حسابها = ضريبة الفواتير القائمة (مبيعات − مرتجعاتها − مشتريات + مرتجعاتها) − ما دُفع بسندات
     const inv = (await db.invoices.toArray()).filter((i) => !i.deleted && i.status !== 'void');
     const sign = { sale: 1, sale_return: -1, purchase: -1, purchase_return: 1 };

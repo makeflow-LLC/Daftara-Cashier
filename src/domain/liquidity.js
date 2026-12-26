@@ -7,7 +7,7 @@
 import { percentOf, sum, divRound, formatDecimal } from './money.js';
 import { formatMoney } from './currency.js';
 import { addDays, dueStatus, dueText, isDay, supplierDues } from './dues.js';
-import { chequesDue } from './cheques.js';
+import { chequesDue, returnedDue } from './cheques.js';
 import { payrollDue } from './expenses.js';
 import { DRAWER, liveVoucher } from './accounting.js';
 
@@ -25,7 +25,7 @@ export const pocketLines = (delta) => [{ account: POCKET.id, debit: Math.max(0, 
 /** «بالكاش» / «بالتطبيق» */
 export const byText = (side) => (side === 'app' ? 'بالتطبيق' : 'بالكاش');
 /** كيف يُدفع هذا الموعد: شيكك يُصرف من حسابك في البنك. */
-export const howText = (r) => (r.kind === 'cheque' ? 'من البنك' : r.pay === 'any' ? 'كاش أو تطبيق' : byText(r.pay));
+export const howText = (r) => (r.kind === 'cheque' && r.pay === 'app' ? 'من البنك' : r.pay === 'any' ? 'كاش أو تطبيق' : byText(r.pay));
 
 const amountOf = (v) => (v && Number.isSafeInteger(v.amount) && v.at ? { amount: v.amount, at: v.at } : null);
 
@@ -131,13 +131,19 @@ export function moneyNow(cfg, flows) {
  * ما عليك حتى days يومًا، الأقرب أولًا: دفعات التجار بمواعيدها، شيكاتك التي لم تُصرف (تُسحب من البنك)، والرواتب.
  * [{ key, kind, id, name, amount, date, days, pay: 'app'|'cash'|'any', route }]
  */
-export function obligations({ suppliers = [], supplierDues: dues = {}, cheques = [], payroll = null, accepts = {}, today, days = PLAN_DAYS }) {
+export function obligations({ suppliers = [], supplierDues: dues = {}, cheques = [], returned = [], payroll = null, accepts = {}, today, days = PLAN_DAYS }) {
   const out = [];
   for (const d of supplierDues(suppliers, dues, today, { soonDays: days })) {
     out.push({ key: `supplier:${d.supplier.id}`, kind: 'supplier', id: d.supplier.id, name: d.supplier.name, amount: d.supplier.balance, date: d.date, days: d.days, pay: accepts[d.supplier.id] || 'any', route: `/suppliers/view?id=${d.supplier.id}` });
   }
   for (const x of chequesDue(cheques.filter((c) => c.direction === 'out'), today, days)) {
     out.push({ key: `cheque:${x.cheque.id}`, kind: 'cheque', id: x.cheque.id, name: x.cheque.party_name || x.cheque.number || '', amount: x.cheque.amount, date: x.cheque.due_date, days: x.days, pay: 'app', route: '/accounting/cheques?dir=out' });
+  }
+  // أقساط شيك رجع. تاجر له موعد دفع: رصيده كله محسوب أعلاه، ومنه هذا الشيك
+  const counted = new Set(out.filter((x) => x.kind === 'supplier').map((x) => x.id));
+  for (const x of returnedDue(returned, today, days)) {
+    if (counted.has(x.cheque.party_id)) continue;
+    out.push({ key: `chequepay:${x.cheque.id}`, kind: 'cheque', id: x.cheque.id, name: x.cheque.party_name || x.cheque.number || '', amount: x.amount, date: x.date, days: x.days, pay: accepts[x.cheque.party_id] || 'any', route: '/accounting/cheques?dir=out&show=returned' });
   }
   if (payroll && payroll.employees?.length) {
     for (const s of payrollDue(payroll.employees, payroll.expenses || [], today, { soonDays: days })) {
