@@ -17,6 +17,7 @@ import { navigate } from '../../core/router.js';
 import { openLink } from '../customers/customers.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
 import { dateInput } from '../accounting/common.js';
+import { askWay } from './way.js';
 import { askSame } from '../customers/same.js';
 import { debtTabs } from '../customers/tabs.js';
 import { partyCard, offsetSheet, undoOffsetSheet } from '../customers/party.js';
@@ -339,7 +340,8 @@ export async function renderSupplier(el, params) {
     const chips = h('div', { class: 'chips' });
     const hint = h('p', { class: 'muted small' });
     const paintChips = () => {
-      fill(chips, ...methods.map((m) => h('button', { class: `chip ${method === m ? 'on' : ''}`, type: 'button', onclick: () => { method = m; paintChips(); } }, m.name)));
+      fill(chips, ...methods.map((m) => h('button', { class: `chip ${method === m ? 'on' : ''}`, type: 'button', onclick: () => { method = m; paintChips(); } }, m.name)),
+        h('button', { class: 'chip', type: 'button', onclick: async () => { const w = await askWay({ save: 'اختر هذه الطريقة' }); if (!w) return; methods.push(w); method = w; paintChips(); } }, icon('plus', 16), ' طريقة أخرى'));
       hint.textContent = method && method.pocket ? 'من كاش عندك أخذته من الدرج قبل ذلك. نقد الدرج لا يتغير.' : !method || method.kind === 'cash' ? `نقدًا: تخرج من نقد الدرج. إن دفعت من خارج الدرج اختر «${balanced ? POCKET.name : 'تحويل'}».` : 'لا تخرج من نقد الدرج.';
     };
     paintChips();
@@ -357,7 +359,7 @@ export async function renderSupplier(el, params) {
           feedback.ok(); close(); await load();
           await afterPayment();
           toast(s.balance > 0 ? `دُفع ${formatMoney(v, cur())} — الباقي له ${formatMoney(s.balance, cur())}` : s.balance < 0 ? `دُفع ${formatMoney(v, cur())} — صار لك عنده ${formatMoney(-s.balance, cur())}` : `دُفع ${formatMoney(v, cur())} — سدّدت كل ما عليك له ✓`, { kind: 'ok', ms: 3500 });
-        } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || 'تعذّر الحفظ', { kind: 'error' }); }
+        } catch (err) { busy = false; feedback.error(); toast(err.errors?.amount || err.errors?.method || 'تعذّر الحفظ', { kind: 'error' }); }
       },
     }, field('المبلغ الذي دفعته', amt),
       s.balance > 0 ? h('div', { class: 'chips pay-quick' }, h('button', { class: 'chip', type: 'button', onclick: () => { amt.value = plain(s.balance); } }, 'كامل المبلغ ', num(formatMoney(s.balance, cur())))) : null,
