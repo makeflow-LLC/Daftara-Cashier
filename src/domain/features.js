@@ -67,10 +67,18 @@ export function defaultPaymentMethods() {
 export const CARD_NAME = 'فيزا';
 export const isCardMethod = (m) => !!m && m.kind === 'transfer' && /فيزا|بطاق[ةه]|ماستر|visa|master|credit card/i.test(m.name || '');
 /**
- * طرق دفع صاحب المحل ومعها البطاقة: المفعّلة أولًا، ثم الموقوفة، ثم { card: true } بلا معرّف (تُضاف عند أول دفعة بها).
+ * طريقة كتبها صاحب المحل وهو يدفع («طريقة أخرى»): موقوفة في البيع ومعروضة في الشراء ودفعات التجار.
+ * ترتيبها الثابت يميّزها عن طريقة أوقفها بنفسه، فتلك لا تعود.
+ */
+export const PAY_ONLY_SORT = 40;
+export const isPayOnly = (m) => !!m && m.kind === 'transfer' && !m.active && m.sort === PAY_ONLY_SORT;
+/**
+ * طرق دفع صاحب المحل ومعها ما كتبه بنفسه والبطاقة: المفعّلة أولًا، ثم الموقوفة، ثم { card: true } بلا معرّف (تُضاف عند أول دفعة بها).
  * list: الطرق المعروضة، all: كل طرق المحل.
  */
 export function withCard(list, all = list) {
+  const own = all.filter((m) => !m.deleted && isPayOnly(m) && !isCardMethod(m) && !list.some((x) => x.id === m.id));
+  if (own.length) list = [...list, ...own];
   if (list.some(isCardMethod)) return list;
   const off = all.find((m) => !m.deleted && isCardMethod(m));
   return [...list, off ? { ...off, card: true } : { id: null, name: CARD_NAME, kind: 'transfer', card: true }];

@@ -13,7 +13,7 @@ export class HttpError extends Error {
   }
 }
 
-export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind(globalThis), loadSession, saveSession, timeoutMs = 20000 }) {
+export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind(globalThis), loadSession, saveSession, timeoutMs = 20000, onServerDate = null }) {
   const base = url.replace(/\/+$/, '');
   let session = null;
 
@@ -41,6 +41,7 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     let res;
+    const sent = Date.now();
     try {
       res = await fetchImpl(base + path, { method, headers: h, body, signal: ctrl?.signal });
     } catch (e) {
@@ -48,6 +49,8 @@ export function createSupabase({ url, anonKey, fetchImpl = globalThis.fetch.bind
     } finally {
       if (timer) clearTimeout(timer);
     }
+    // وقت الخادم في كل رد: به نعرف أن ساعة الجهاز غير مضبوطة (domain/clock.js). قد لا يسمح الخادم بقراءته
+    if (onServerDate) { const date = res.headers?.get?.('date'); if (date) onServerDate(date, sent, Date.now()); }
     if (raw && res.ok) return res;
     const text = await res.text();
     let data = text;

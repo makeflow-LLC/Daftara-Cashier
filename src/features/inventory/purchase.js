@@ -18,6 +18,7 @@ import { parseMoney, formatMoney, CURRENCIES } from '../../domain/currency.js';
 import { formatDecimal } from '../../domain/money.js';
 import { isModel, foldFamilies, searchFamilies, familyText } from '../../domain/variants.js';
 import { cleanDay, dayText, daysTo } from '../../domain/lots.js';
+import { askWay } from './way.js';
 import { isCardMethod } from '../../domain/features.js';
 import { variantGrid } from '../products/variants.js';
 import { app } from '../../core/app.js';
@@ -464,8 +465,10 @@ export async function renderPurchase(el, params) {
         } catch (e) { busy = false; feedback.error(); toast(e.message || 'تعذّر الحفظ', { kind: 'error' }); }
       }
       /** من أي حساب دفعت: البنك، محفظة، أو صندوق. */
+      const newWay = async () => { const w = await askWay(); if (w) save('transfer', w); };
       const pickWay = () => openSheet((shut) => h('div', { class: 'list' }, ...others.map((m) => h('button', { class: 'row row-tap', type: 'button', onclick: () => { shut(); save('transfer', m); } },
-        h('span', { class: 'row-ic' }, icon(m.box ? 'bank' : 'wallet', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, m.name))))), { title: 'من أين دفعت؟' });
+        h('span', { class: 'row-ic' }, icon(m.box ? 'bank' : 'wallet', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, m.name)))),
+        h('button', { class: 'row row-tap row-add', type: 'button', onclick: () => { shut(); newWay(); } }, h('span', { class: 'row-ic' }, icon('plus', 20)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'طريقة أخرى'), h('span', { class: 'row-sub' }, 'اكتب اسمها وتبقى لك')))), { title: 'من أين دفعت؟' });
       return h('div', null,
         totalBox, taxCfg ? taxChips : null,
         sent ? h('div', { class: 'supply-check' }, h('strong', null, unlike.length ? 'سيصل التاجر أن هذا اختلف عن فاتورته' : 'مطابق لفاتورة التاجر — سيصله تأكيدك'), unlike.length ? sentRows(unlike) : null,
@@ -477,8 +480,8 @@ export async function renderPurchase(el, params) {
         h('div', { class: 'pay-methods' },
           h('button', { class: 'pay-method pay-cash', type: 'button', onclick: () => save('cash') }, icon('cash', 26), h('span', null, 'دفعت نقدًا')),
           h('button', { class: 'pay-method pay-transfer pay-card', type: 'button', onclick: () => save('transfer', cardWay) }, icon('wallet', 26), h('span', null, cardWay.name)),
-          others.length ? h('button', { class: 'pay-method pay-transfer', type: 'button', onclick: () => (others.length === 1 ? save('transfer', others[0]) : pickWay()) }, icon('bank', 26), h('span', null, others.length === 1 ? others[0].name : 'تحويل أو محفظة')) : null,
-          h('button', { class: `pay-method pay-credit ${others.length ? '' : 'pay-wide'}`, type: 'button', onclick: () => save('credit') }, icon('truck', 26), h('span', null, 'على الحساب'))),
+          h('button', { class: 'pay-method pay-transfer pay-other', type: 'button', onclick: () => (others.length ? pickWay() : newWay()) }, icon('bank', 26), h('span', null, others.length ? 'تحويل أو غيره' : 'طريقة أخرى')),
+          h('button', { class: 'pay-method pay-credit', type: 'button', onclick: () => save('credit') }, icon('truck', 26), h('span', null, 'على الحساب'))),
         dueChips);
     }, { title: 'كيف دفعت؟', onClose: () => { if (scanner) scanner.resume(); } });
   }
