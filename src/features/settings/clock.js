@@ -9,7 +9,7 @@ import { bus } from '../../core/bus.js';
 import { startOfDay } from '../../core/queries.js';
 import { ownClock, aheadInvoices } from '../../domain/clock.js';
 
-const PC = ['اضغط بزر الفأرة الأيمن على الساعة في أسفل الشاشة ← «ضبط التاريخ والوقت» (Adjust date and time).', 'في «المنطقة الزمنية» (Time zone) اختر بلدك: لفلسطين (UTC+02:00) Gaza, Hebron.', 'شغّل «ضبط الوقت تلقائيًا» (Set time automatically)، وتأكد أن الساعة صارت صحيحة.'];
+const PC = ['اضغط بزر الفأرة الأيمن على الساعة في أسفل الشاشة ← «ضبط التاريخ والوقت» (Adjust date and time).', 'في «المنطقة الزمنية» (Time zone) اختر بلدك: لفلسطين اختر السطر الذي فيه Hebron (الخليل).', 'شغّل «ضبط الوقت تلقائيًا» (Set time automatically)، وتأكد أن الساعة صارت صحيحة.'];
 const PHONE = ['افتح إعدادات الجوال ← «التاريخ والوقت».', 'شغّل «تلقائي» للوقت وللمنطقة الزمنية، أو اختر بلدك بنفسك.'];
 
 function zoneName() {
