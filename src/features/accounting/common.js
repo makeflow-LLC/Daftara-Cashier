@@ -20,6 +20,7 @@ import { renderInvoiceCanvas } from '../invoices/render.js';
 import { sendFile } from '../invoices/share.js';
 import { showVoucher } from '../customers/voucher.js';
 import { openLink } from '../customers/customers.js';
+import { openCheque } from './cheques.js';
 
 export const cur = () => app.shop?.base_currency || 'ILS';
 export const dateText = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' });
@@ -127,12 +128,13 @@ export async function showMoneyVoucher(item, { onChanged = null, doneLabel = 'ت
         canPrint ? h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'اطبع', onclick: print }, icon('printer', 22)) : null,
         h('button', { class: 'btn btn-outline rc-more', type: 'button', 'aria-label': 'رسالة نصية', title: 'رسالة نصية', onclick: () => openLink(whatsappLink('', invoiceText(model))) }, icon('chat', 22))),
       button(doneLabel, { block: true, size: 'lg', icon: 'check', onclick: close }),
-      item.source === 'voucher' && !item.cancelled && app.can('delete') ? button('إلغاء هذا السند', { kind: 'text', onclick: async () => {
+      item.source === 'voucher' && !item.cancelled && !item.chequeId && app.can('delete') ? button('إلغاء هذا السند', { kind: 'text', onclick: async () => {
         await app.accounting.voidVoucher(item.id);
         feedback.ok(); close();
         toast(`أُلغي ${model.title} ${model.number}`, { undo: async () => { await app.accounting.restoreVoucher(item.id); if (onChanged) onChanged(); } });
         if (onChanged) onChanged();
       } }) : null,
+      item.chequeId ? button('لتعديله افتح الشيك', { kind: 'text', onclick: () => { close(); openCheque(item.chequeId, onChanged); } }) : null,
       item.source === 'supplier' ? button('لتعديلها أو حذفها افتح كشف التاجر', { kind: 'text', onclick: () => { close(); navigate(`/suppliers/view?id=${item.partyId}`); } }) : null),
   ), { title: null });
 }

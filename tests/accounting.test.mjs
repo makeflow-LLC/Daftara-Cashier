@@ -397,7 +397,8 @@ test('cheques: validation, what can be done, due list and reminders', () => {
   assert.equal(chequeProblem({ ...base, party_id: null }), 'اختر الزبون');
   assert.equal(chequeProblem({ ...base, party_type: 'other', party_id: null, party_name: ' ' }), 'اكتب ممّن الشيك');
   assert.deepEqual(chequeActions({ ...base, status: 'pending' }), ['clear', 'endorse', 'bounce', 'remove']);
-  assert.deepEqual(chequeActions({ ...base, direction: 'out', status: 'pending' }), ['clear', 'cancel', 'remove']);
+  assert.deepEqual(chequeActions({ ...base, direction: 'out', status: 'pending' }), ['clear', 'bounce', 'cancel', 'remove']);
+  assert.deepEqual(chequeActions({ ...base, direction: 'out', status: 'cleared' }), ['bounce']);
   assert.deepEqual(chequeActions({ ...base, status: 'endorsed' }), ['bounce']);
   assert.deepEqual(chequeActions({ ...base, status: 'cleared' }), []);
   assert.equal(chequeLabel({ number: '100245', bank: 'بنك فلسطين' }), 'شيك 100245 — بنك فلسطين');

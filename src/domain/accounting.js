@@ -8,6 +8,7 @@
 //   حساب الزبائن  = مجموع كشوف الزبائن          حساب التجار = مجموع كشوف التجار
 //   حساب الدرج    = «يجب أن يكون في الدرج الآن»   حساب البضاعة = قيمة المخزون بالتكلفة
 //   شيكات برسم التحصيل = الشيكات الواردة التي لم تُصرف بعد
+import { chequeVoucherKind } from './cheques.js';
 import { byTime, costFields, costValue, fineCost, foldProduct, knownFine, REVALUE_NOTE } from './stock.js';
 import { categoryName, EXPENSE_CATEGORIES } from './expenses.js';
 import { isVoidEntry, isDiscountEntry, isPayoutEntry, isOffsetEntry, DISCOUNT_NOTE } from './ledger.js';
@@ -317,7 +318,7 @@ function chequeMemo(c, entry, name, supplierSide = false) {
     if (supplierSide) return entry.amount < 0 ? `تجيير ${label} إلى ${name}` : `رجوع ${label} المجيَّر إلى ${name}`;
     return entry.amount < 0 ? `استلام ${label} من ${name}` : `رجوع ${label} من ${name}`;
   }
-  return entry.amount < 0 ? `إصدار ${label} إلى ${name}` : `إلغاء ${label} إلى ${name}`;
+  return entry.amount < 0 ? `إصدار ${label} إلى ${name}` : `${c.status === 'bounced' ? 'رجوع' : 'إلغاء'} ${label} إلى ${name}`;
 }
 
 // ---------- بناء قيود اليومية ----------
@@ -535,9 +536,12 @@ export function buildJournal(data, chart) {
   }
 
   // ----- السندات -----
+  const settled = new Map(); // شيك صادر لغير تاجر ← ما دُفع عنه بعد أن رجع
   for (const v of vouchers) {
     if (!liveVoucher(v)) continue;
-    const ref = { type: 'voucher', id: v.id };
+    const onCheque = chequeVoucherKind(v);
+    if (onCheque === 'settle') settled.set(v.ref_id, (settled.get(v.ref_id) || 0) + v.amount);
+    const ref = onCheque ? { type: 'cheque', id: v.ref_id } : { type: 'voucher', id: v.id };
     const date = v.voucher_at || v.created_at;
     if (v.type === 'journal') {
       const e = entry(`v:${v.id}`, date, 'journal', v.note || 'قيد يومية', { number: v.number, ref });
@@ -566,9 +570,11 @@ export function buildJournal(data, chart) {
       const e = entry(`chq:${c.id}`, c.created_at, 'cheque', c.direction === 'in' ? `استلام ${label}` : `إصدار ${label}`, { ref });
       if (c.direction === 'in') e.dr(acc, c.amount).cr('other_income', c.amount); else e.dr('other_expense', c.amount).cr(acc, c.amount);
       e.done();
-      if (c.status === 'bounced' || c.status === 'cancelled') {
+      // شيك أعطيته ورجع يبقى عليك (في «شيكات عليك») حتى تسدّده؛ وإن أُلغي بعد دفع جزء منه فالملغى ما بقي
+      const back = c.direction === 'out' ? (c.status === 'cancelled' ? c.amount - (settled.get(c.id) || 0) : 0) : c.status === 'bounced' || c.status === 'cancelled' ? c.amount : 0;
+      if (back > 0) {
         const u = entry(`chq:${c.id}:back`, c.status_at || c.updated_at, 'cheque', `${c.status === 'bounced' ? 'رجوع' : 'إلغاء'} ${label}`, { ref });
-        if (c.direction === 'in') u.dr('other_income', c.amount).cr(acc, c.amount); else u.dr(acc, c.amount).cr('other_expense', c.amount);
+        if (c.direction === 'in') u.dr('other_income', back).cr(acc, back); else u.dr(acc, back).cr('other_expense', back);
         u.done();
       }
     }

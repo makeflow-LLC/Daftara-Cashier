@@ -26,7 +26,8 @@ export function renderAccounting(el) {
   el.append(header('المحاسبة', { back: true }), h('div', { class: 'page split' }, h('div', null, top), h('div', null, tools, pro)));
 
   async function load() {
-    const [p, due] = await Promise.all([app.accounting.position(), app.accounting.chequesDue(localDay())]);
+    const [p, due, back] = await Promise.all([app.accounting.position(), app.accounting.chequesDue(localDay()), app.accounting.returned()]);
+    const open = back.filter((r) => r.open);
     const dueSum = chequesSummary(due);
     const line = (ic, title, value, onclick, tone = '', secret = false) => row({ icon: ic, title, end: h('span', { class: tone }, secret ? secretMoney(value) : money(value)), onclick, tone: '' });
     fill(top,
@@ -37,6 +38,8 @@ export function renderAccounting(el) {
         h('div', { class: 'hero-mini-label' }, 'النقد والبضاعة وما لك عند الناس، ناقص ما عليك')) : null,
       dueSum ? h('button', { class: `notice-row ${dueSum.overdue ? 'danger' : 'warn'}`, type: 'button', onclick: go('/accounting/cheques') },
         icon('cheque', 22), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, dueSum.title), h('span', { class: 'row-sub' }, 'اضغط لفتح الشيكات')), money(dueSum.total)) : null,
+      open.length ? h('button', { class: 'notice-row danger', type: 'button', onclick: go('/accounting/cheques?dir=out&show=returned') },
+        icon('undo', 22), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, open.length === 1 ? `شيك راجع${open[0].cheque.party_name ? ` — ${open[0].cheque.party_name}` : ''}` : `شيكات راجعة: ${open.length}`), h('span', { class: 'row-sub' }, 'الباقي عليك — ادفعه نقدًا أو قسّطه')), money(open.reduce((a, r) => a + r.remaining, 0))) : null,
       h('h2', { class: 'section-title' }, 'أين مال المحل؟'),
       h('div', { class: 'list' },
         line('cash', 'النقد في الصناديق والبنوك', p.cash, go('/accounting/boxes')),
@@ -44,7 +47,7 @@ export function renderAccounting(el) {
         p.chequesIn ? line('cheque', 'شيكات لك لم تُصرف', p.chequesIn, go('/accounting/cheques')) : null,
         books ? line('box', 'البضاعة بسعر التكلفة', p.inventory, app.can('purchases') ? go('/inventory') : null) : null,
         app.can('purchases') ? line('truck', 'عليك للتجار', p.payables, go('/suppliers'), p.payables > 0 ? 'owed' : '') : null,
-        p.chequesOut ? line('cheque', 'شيكات عليك لم تُصرف', p.chequesOut, go('/accounting/cheques?dir=out'), 'owed') : null,
+        p.chequesOut ? line('cheque', 'شيكات عليك لم تُسدَّد', p.chequesOut, go('/accounting/cheques?dir=out'), 'owed') : null,
         p.tax ? line('receipt', p.tax > 0 ? 'ضريبة عليك للدائرة' : 'ضريبة لك عند الدائرة', Math.abs(p.tax), books ? go('/accounting/tax') : null, p.tax > 0 ? 'owed' : '') : null),
     );
     fill(tools,

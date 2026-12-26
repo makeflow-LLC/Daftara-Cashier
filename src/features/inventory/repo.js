@@ -1,5 +1,6 @@
 // المخزون على الجهاز: الشراء (يحدّث المخزون ومتوسط التكلفة)، التجار (الموردون) وديونهم، الجرد، التالف، والتنبيهات.
 // كل تغيير في الكمية حركة تُضاف — لا رقم يُعدَّل.
+import { chequePayNote, chequeOfPayment } from '../../domain/cheques.js';
 import { buildPurchase, buildPurchaseReturn, purchaseReturnable, purchaseVoidProblem, buildPurchaseVoid, buildTransfer, transferHistory, stockAlerts, countSummary, reorderPlan, deadStock, VELOCITY_DAYS } from '../../domain/inventory.js';
 import { keepHistory, oldestUnpaidAt, ledgerView, effectiveEntries, balanceOf, editableEntry, cancelledIds, isVoidEntry, isOffsetEntry, VOID_PREFIX, OFFSET_NOTE, netPosition } from '../../domain/ledger.js';
 import { signedQty, avgFields, costFields, costValue, fineCost, knownCostFields, knownFine } from '../../domain/stock.js';
@@ -69,13 +70,13 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
     const v = paymentId ? await db.vouchers.get(coverId(paymentId)) : null;
     return v && !v.deleted && v.status !== 'void' ? v : null;
   }
-  async function writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId, entryAt = null, number = null }) {
+  async function writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId, entryAt = null, number = null, chequeId = null }) {
     const transfer = !!method && method.kind === 'transfer';
     const pid = uuid();
     if (method && method.pocket) await writeCover(w, { paymentId: pid, amount });
     await w.append('payments', {
       id: pid, supplier_id: supplierId, direction: 'out', method_id: transfer ? await methodIdOf(w, method) : cashId, method_kind: transfer ? 'transfer' : 'cash',
-      amount, cash_session_id: transfer ? null : cashSessionId, note: 'دفعة لتاجر',
+      amount, cash_session_id: transfer ? null : cashSessionId, note: chequePayNote('دفعة لتاجر', chequeId),
       number: number || await nextPaymentNumber(), // كل دفعة لتاجر لها سند صرف برقم
     });
     return w.append('supplier_entries', {
@@ -393,12 +394,12 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
 
     /**
      * دفعة للتاجر: تنقص ما عليك له. نقدًا (الافتراضي) تخرج من الدرج؛ تحويل أو محفظة لا يمسّان الدرج.
-     * method: طريقة الدفع { id, kind } أو null = نقدًا. at: تاريخ الدفعة في كشف التاجر إن دُفعت في يوم سابق (null = الآن).
+     * chequeId: الشيك الراجع الذي تسدّده هذه الدفعة (domain/cheques.js). method: طريقة الدفع { id, kind } أو null = نقدًا. at: تاريخ الدفعة في كشف التاجر إن دُفعت في يوم سابق (null = الآن).
      */
-    async paySupplier(supplierId, amount, { method = null, note = null, at = null } = {}) {
+    async paySupplier(supplierId, amount, { method = null, note = null, at = null, chequeId = null } = {}) {
       if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid({ amount: 'اكتب مبلغ الدفعة' });
       const [cashSessionId, cashId] = await Promise.all([openSessionId(), cashMethodId()]);
-      return store.write((w) => writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId, entryAt: at }));
+      return store.write((w) => writeSupplierPayment(w, { supplierId, amount, method, note, cashSessionId, cashId, entryAt: at, chequeId }));
     },
 
     /**
@@ -426,7 +427,7 @@ export function createInventoryRepo({ db, store, getContext, clock, serials = nu
           const orig = entry.payment_id ? await db.payments.get(entry.payment_id) : null;
           const method = orig && orig.method_kind === 'transfer' ? { id: orig.method_id, kind: 'transfer' } : covered ? { kind: 'cash', pocket: true } : null;
           // السند المعدَّل يحتفظ برقمه
-          return writeSupplierPayment(w, { supplierId: entry.supplier_id, amount, method, note: cleanNote, cashSessionId, cashId, entryAt, number: orig ? orig.number : null });
+          return writeSupplierPayment(w, { supplierId: entry.supplier_id, amount, method, note: cleanNote, cashSessionId, cashId, entryAt, number: orig ? orig.number : null, chequeId: chequeOfPayment(orig) });
         }
         const sign = entry.amount < 0 ? -1 : 1;
         return w.append('supplier_entries', { supplier_id: entry.supplier_id, type: entry.type, amount: sign * amount, note: cleanNote, created_at: entryAt });

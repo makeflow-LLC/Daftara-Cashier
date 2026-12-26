@@ -6,7 +6,9 @@ import {
   makeChart, shopBoxes, customAccounts, buildJournal, boxProblem, accountProblem, voucherProblem, position, moneyAccounts,
   balances, liveVoucher, DRAWER, VOUCHER_TITLES, contraChoices, needsFullHistory,
 } from '../../domain/accounting.js';
-import { chequeProblem, chequeEntries, chequeUndoEntry, chequesDue, chequeActions } from '../../domain/cheques.js';
+import {
+  chequeProblem, chequeEntries, chequeUndoEntry, chequesDue, chequeActions, chequeLabel, chequePayments, chequePlan, chequeVoucherKind, returnState,
+} from '../../domain/cheques.js';
 import { cancelledIds, isVoidEntry } from '../../domain/ledger.js';
 import { customCategories, expenseProblem, categoryName, CONVERT_FEE } from '../../domain/expenses.js';
 import { conversionProblem, moneyFlows, pocketLines } from '../../domain/liquidity.js';
@@ -336,6 +338,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
     async voidVoucher(id) {
       const v = await db.vouchers.get(id);
       if (!v || v.deleted) throw invalid('السند غير موجود');
+      if (['cleared', 'returned'].includes(chequeVoucherKind(v))) throw invalid('هذا السند من شيك رجع — تراجع عنه من الشيك نفسه');
       await store.write(async (w) => {
         await w.patch('vouchers', id, { status: 'void' });
         if (v.ref_table === 'expenses' && v.ref_id && await db.expenses.get(v.ref_id)) await w.patch('expenses', v.ref_id, { deleted: true });
@@ -378,7 +381,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
         const x = v.ref_table === 'expenses' ? expById.get(v.ref_id) : null;
         out.push({
           key: `v:${v.id}`, source: 'voucher', id: v.id, type: v.type, number: v.number, date: x ? x.spent_at : v.voucher_at || v.created_at, amount: x ? x.amount : v.amount,
-          party: v.party_name || null, accountId: x ? x.method_id : v.account, toId: v.to_account, contra: x ? `exp:${x.category}` : v.contra, note: x ? x.note : v.note, lines: v.lines, ref_table: v.ref_table,
+          party: v.party_name || null, accountId: x ? x.method_id : v.account, toId: v.to_account, contra: x ? `exp:${x.category}` : v.contra, note: x ? x.note : v.note, lines: v.lines, ref_table: v.ref_table, chequeId: chequeVoucherKind(v) ? v.ref_id : null,
           cancelled: v.status === 'void' || (v.ref_table === 'expenses' && deadExp.has(v.ref_id)), partyId: null,
         });
       }
@@ -398,6 +401,7 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       if (contra === 'customer') return 'دفعة من دين زبون';
       if (contra === 'supplier') return 'دفعة لتاجر';
       if (contra === 'deposits') return 'عربون طلبية';
+      if (contra === 'cheques_out') return type === 'receipt' ? 'شيك رجع' : 'شيك أعطيته';
       if (contra === 'capital') return 'رصيد كان موجودًا (أول المدة)';
       if (contra.startsWith('exp:')) return `مصروف: ${categoryName(contra.slice(4))}`;
       const c = contraChoices(type, repo.accounts(), { tax: true }).find((x) => x.key === contra);
@@ -442,7 +446,8 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       return saved;
     },
     /**
-     * حدث على شيك: clear (صُرف: accountId = الصندوق) | bounce (رجع) | endorse (جُيّر: supplierId, supplierName) | cancel (أُلغي).
+     * حدث على شيك: clear (صُرف: accountId = الصندوق) | bounce (رجع) | endorse (جُيّر: supplierId, supplierName) | cancel (أُلغي)
+     * | reopen (ملغى يُنقل إلى الراجعة). شيك أعطيته وخُصم ثم رجع: يعود المال إلى الصندوق الذي خرج منه.
      */
     async chequeAction(id, action, { accountId = null, supplierId = null, supplierName = null } = {}) {
       if (action === 'clear' && !accountId) throw invalid('اختر الصندوق');
@@ -451,13 +456,17 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       const patch = action === 'clear' ? { status: 'cleared', account: accountId }
         : action === 'bounce' ? { status: 'bounced' }
           : action === 'endorse' ? { status: 'endorsed', endorsed_to: supplierId, endorsed_name: supplierName || null }
-            : { status: 'cancelled' };
+            : action === 'reopen' ? { status: 'bounced' } : { status: 'cancelled' };
       const saved = await store.write(async (w) => {
         // الحالة تُقرأ داخل المعاملة: ضغطتان سريعتان لا تكتبان الحدث مرتين
         const c = await db.cheques.get(id);
         if (!c || c.deleted) throw invalid('الشيك غير موجود');
         if (!chequeActions(c).includes(action) || action === 'remove') throw invalid('لا يصح هذا مع حالة الشيك الآن');
-        const ent = action === 'clear' ? { customer: [], supplier: [] } : chequeEntries(action, c, { supplierId });
+        if (action === 'bounce' && c.status === 'cleared') {
+          await writeReturn(w, c, now);
+          patch.account = null;
+        }
+        const ent = action === 'clear' || action === 'reopen' ? { customer: [], supplier: [] } : chequeEntries(action, c, { supplierId });
         for (const e of ent.customer) await w.append('customer_entries', e);
         for (const e of ent.supplier) await w.append('supplier_entries', e);
         return w.patch('cheques', id, { ...patch, status_at: now });
@@ -474,6 +483,16 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
         if (c.status === 'bounced' && c.endorsed_to) {
           await undoEntries(w, c, false, (e) => e.amount > 0);
           await w.patch('cheques', id, { status: 'endorsed' });
+          return;
+        }
+        if (c.direction === 'out' && ['bounced', 'cancelled'].includes(c.status) && (await paymentsOf([c])).get(id)?.length) throw invalid('دفعت من هذا الشيك — احذف دفعاته أولًا');
+        // خُصم ثم رجع: التراجع يلغي الرجوع وحده، فيعود «صُرف» من صندوقه وفي يومه
+        const pair = c.direction === 'out' && c.status === 'bounced' ? (await db.vouchers.toArray()).filter((v) => v.ref_id === id && liveVoucher(v)) : [];
+        const paidOut = pair.filter((v) => chequeVoucherKind(v) === 'cleared').sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0];
+        if (paidOut) {
+          for (const v of pair) if (['cleared', 'returned'].includes(chequeVoucherKind(v))) await w.patch('vouchers', v.id, { status: 'void' });
+          await undoEntries(w, c, false);
+          await w.patch('cheques', id, { status: 'cleared', account: paidOut.account, status_at: paidOut.voucher_at });
           return;
         }
         await undoEntries(w, c, false);
@@ -493,6 +512,68 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
       });
       repo.invalidate();
     },
+    // ---------- شيكاتك التي رجعت ----------
+    /** شيكاتك الراجعة وما دُفع منها وما بقي (domain returnState)، المفتوحة أولًا. supplierId: لتاجر واحد. */
+    async returned({ supplierId = null, today = localDay(new Date(clock())) } = {}) {
+      const list = (await db.cheques.toArray()).filter((c) => !c.deleted && c.direction === 'out' && c.status === 'bounced' && (!supplierId || c.party_id === supplierId));
+      const pays = await paymentsOf(list);
+      const plans = getSettings().chequePlans || {};
+      return list.map((c) => returnState(c, pays.get(c.id), plans[c.id], today))
+        .sort((a, b) => (a.open !== b.open ? (a.open ? -1 : 1) : String(b.cheque.status_at || '').localeCompare(String(a.cheque.status_at || ''))));
+    },
+    async returnedOne(id) { return (await repo.returned()).find((r) => r.cheque.id === id) || null; },
+    /** دفعة عن شيك راجع من صندوق (moneyChoices)، كاملة أو جزء. لتاجر: تنزل مما عليك له؛ ولغيره: سند صرف. */
+    async payReturned(id, amount, method = null) {
+      const r = await repo.returnedOne(id);
+      if (!r || !r.open) throw invalid('لم يبقَ شيء على هذا الشيك');
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw invalid('اكتب المبلغ');
+      if (amount > r.remaining) throw invalid('المبلغ أكبر من الباقي على الشيك');
+      const c = r.cheque;
+      const note = `دفعة عن ${chequeLabel(c)} الراجع`;
+      if (c.party_type === 'supplier' && c.party_id) await inventory.paySupplier(c.party_id, amount, { method, note, chequeId: id });
+      else {
+        await store.write(async (w) => w.put('vouchers', {
+          ...(await nextNumber('payment')), type: 'payment', status: 'final', amount, account: method ? method.id : DRAWER, contra: 'cheques_out', voucher_at: clock(),
+          ref_id: id, lines: [{ cheque: 'settle' }], party_name: c.party_name, note, device_id: getContext().deviceId ?? null,
+        }));
+      }
+      repo.invalidate();
+      return repo.returnedOne(id);
+    },
+    /** حذف دفعة عن شيك راجع: يعود مالها إلى صندوقها ويعود الباقي على الشيك. pay: من returnState().pays. */
+    async removeReturnedPay(pay) {
+      if (pay.source === 'supplier') await inventory.voidSupplierEntry(pay.entry);
+      else await repo.voidVoucher(pay.id);
+      repo.invalidate();
+    },
+    /** يقسّط الباقي على شيك راجع بمواعيد { count, period, first_due }، أو يلغي التقسيط (null). المواعيد لا تحرّك مالًا. */
+    async planReturned(id, input, unit = 100) {
+      const all = await repo.returned();
+      const r = all.find((x) => x.cheque.id === id);
+      if (!r) throw invalid('الشيك ليس بين الراجعة');
+      const { plan, problem } = input ? chequePlan(input, { remaining: r.remaining, paid: r.paid, unit }) : { plan: null };
+      if (problem) throw invalid(problem);
+      // تبقى خطط الشيكات المفتوحة وحدها، فتبقى الإعدادات صغيرة
+      const next = Object.fromEntries(all.filter((x) => x.open && x.plan && x.cheque.id !== id).map((x) => [x.cheque.id, x.plan]));
+      if (plan) next[id] = plan;
+      await saveSettings({ chequePlans: next });
+      return repo.returnedOne(id);
+    },
+    /** سُدّد خارج هذه الصفحة أو تنازل عنه صاحبه: يخرج من الراجعة بلا حركة مال، وما عليك للتاجر يبقى كما في كشفه. */
+    async closeReturned(id) {
+      await store.write(async (w) => {
+        const c = await db.cheques.get(id);
+        if (!c || c.deleted || c.direction !== 'out' || c.status !== 'bounced') throw invalid('الشيك ليس بين الراجعة');
+        await w.patch('cheques', id, { status: 'cancelled', status_at: clock() });
+      });
+      repo.invalidate();
+    },
+    /** آخر صندوق خُصم منه شيك أعطيته (ليُقترح للتالي)، أو null. */
+    async lastChequeAccount() {
+      const done = (await repo.cheques()).filter((c) => c.direction === 'out' && c.status === 'cleared' && c.account);
+      return done.sort((a, b) => String(b.status_at || '').localeCompare(String(a.status_at || '')))[0]?.account || null;
+    },
+
     /** الشيكات التي حان موعدها أو اقترب. */
     async chequesDue(today) {
       return chequesDue(await repo.cheques(), today);
@@ -520,6 +601,28 @@ export function createAccountingRepo({ db, store, getContext, clock, getSettings
     titles: VOUCHER_TITLES,
     liveVoucher,
   };
+
+  /** ما دُفع عن هذه الشيكات الراجعة (domain chequePayments). */
+  async function paymentsOf(list) {
+    if (!list.length) return new Map();
+    const ids = [...new Set(list.filter((c) => c.party_type === 'supplier' && c.party_id).map((c) => c.party_id))];
+    const [entries, vouchers] = await Promise.all([rowsBy(db, 'supplier_entries', 'supplier_id', ids), db.vouchers.toArray()]);
+    const payments = (await db.payments.bulkGet([...new Set(entries.map((e) => e.payment_id).filter(Boolean))])).filter(Boolean);
+    return chequePayments({ entries, payments, vouchers });
+  }
+  /**
+   * شيك خُصم ثم أعاده البنك: سند بما خرج يوم صرفه، وسند بما عاد الآن، إلى الصندوق نفسه. فيبقى رصيد كل يوم كما كان،
+   * ولا يتغيّر درج أُغلق وعُدّ. بلا اسم موظف: مال الشيك في صندوق صاحب المحل (domain drawerExtraFlows).
+   */
+  async function writeReturn(w, c, now) {
+    const base = {
+      status: 'final', amount: c.amount, account: c.account || DRAWER, contra: 'cheques_out', ref_id: c.id, party_name: c.party_name,
+      device_id: getContext().deviceId ?? null, created_by: null,
+    };
+    const paidAt = c.status_at || c.updated_at;
+    await w.put('vouchers', { ...base, ...(await nextNumber('payment')), type: 'payment', voucher_at: paidAt, created_at: paidAt, lines: [{ cheque: 'cleared' }], note: `${chequeLabel(c)} خُصم` });
+    await w.put('vouchers', { ...base, ...(await nextNumber('receipt')), type: 'receipt', voucher_at: now, created_at: now, lines: [{ cheque: 'returned' }], note: `${chequeLabel(c)} رجع` });
+  }
 
   /** يلغي قيود الشيك في كشوف الزبائن والتجار: كلها (all) أو ما بعد قيد الاستلام الأول فقط. */
   async function undoEntries(w, c, all, only = null) {

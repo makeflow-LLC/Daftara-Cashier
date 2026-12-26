@@ -5,7 +5,7 @@ import { formatMoney } from './currency.js';
 import { dueText, supplierDues } from './dues.js';
 import { ordersDue, orderDueText } from './orders.js';
 import { planProgress, planLine } from './installments.js';
-import { chequesDue } from './cheques.js';
+import { chequesDue, returnedDue } from './cheques.js';
 import { payrollDue } from './expenses.js';
 import { daysLeftText } from './inventory.js';
 import { liquidityItem } from './liquidity.js';
@@ -20,6 +20,7 @@ import { goodsAgenda } from './goodsback.js';
  *   credits    [{ id, name, dues }]          فواتير الزبائن الآجلة التي لها موعد (domain/terms.js)
  *   orders     [order]                       الطلبيات
  *   cheques    [cheque]
+ *   returned   [{ cheque, pays, plan… }] شيكاتك الراجعة (returnState): أقساطها
  *   payroll    { employees, expenses } | null
  *   suppliers  [{ id, name, balance }], supplierDues: settings.supplierDues
  *   soon       [{ p, daysLeft, qty }]        مساعد المخزون (يخلص قريبًا)
@@ -62,6 +63,10 @@ export function agendaFor(src, day, { currency = 'ILS', stock = true, perGroup =
   for (const x of cap(chequesDue(src.cheques || [], day))) {
     const c = x.cheque;
     out.push({ kind: 'cheque', key: `cheque:${c.id}`, icon: 'cheque', title: `${c.direction === 'in' ? 'شيك لك' : 'شيك عليك'}${c.party_name ? ` — ${c.party_name}` : ''}: ${m(c.amount)}`, sub: `موعده ${dueText(x.days)}`, tone: x.state === 'soon' ? 'warn' : 'danger', days: x.days, route: `/accounting/cheques${c.direction === 'out' ? '?dir=out' : ''}` });
+  }
+  for (const x of cap(returnedDue(src.returned || [], day))) {
+    const c = x.cheque;
+    out.push({ kind: 'cheque', key: `chequepay:${c.id}`, icon: 'cheque', title: `قسط شيك راجع${c.party_name ? ` — ${c.party_name}` : ''}: ${m(x.amount)}`, sub: `موعده ${dueText(x.days)}`, tone: x.days > 0 ? 'warn' : 'danger', days: x.days, route: '/accounting/cheques?dir=out&show=returned' });
   }
   if (src.payroll && src.payroll.employees?.length) {
     for (const st of cap(payrollDue(src.payroll.employees, src.payroll.expenses || [], day))) {

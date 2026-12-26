@@ -185,8 +185,10 @@ export function extraTools(env) {
         if (!can('cash')) return NO;
         const list = (await app.accounting.cheques()).filter((c) => !c.deleted);
         const t = chequeTotals(list);
+        const back = (await app.accounting.returned()).filter((r) => r.open);
         link('/accounting/cheques', 'الشيكات');
         return { currency: code, pending_to_collect: { total: money(t.inTotal), count: t.inCount }, pending_to_pay: { total: money(t.outTotal), count: t.outCount },
+          returned_unpaid_by_us: back.slice(0, 20).map((r) => ({ label: chequeLabel(r.cheque), party: r.cheque.party_name || null, amount: money(r.cheque.amount), paid: money(r.paid), remaining: money(r.remaining), next_installment: r.progress?.next ? { date: r.progress.next.due, amount: money(r.progress.next.left) } : null })),
           pending: list.filter((c) => c.status === 'pending').sort((a, b) => (a.due_date < b.due_date ? -1 : 1)).slice(0, 20).map((c) => ({ label: chequeLabel(c), direction: c.direction === 'in' ? 'لنا' : 'علينا', party: c.party_name || null, amount: money(c.amount), due_date: c.due_date })) };
       }
       if (kind === 'installments') {

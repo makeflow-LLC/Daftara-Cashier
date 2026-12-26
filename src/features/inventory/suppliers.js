@@ -16,6 +16,7 @@ import { bus } from '../../core/bus.js';
 import { navigate } from '../../core/router.js';
 import { openLink } from '../customers/customers.js';
 import { newChequeSheet, openCheque } from '../accounting/cheques.js';
+import { returnedNotice } from '../accounting/cheque-return.js';
 import { dateInput } from '../accounting/common.js';
 import { askSame } from '../customers/same.js';
 import { debtTabs } from '../customers/tabs.js';
@@ -204,6 +205,9 @@ export async function renderSupplier(el, params) {
   if (!s) { navigate('/suppliers', { replace: true }); return undefined; }
   const suppliesOf = () => (app.can('purchases') ? app.supply.openFor(params.id) : []);
   let supplies = await suppliesOf(); // ما طلبته منه ولم يصل كاملًا
+  // شيكات أعطيته إياها ورجعت ولم تُسدَّد بعد
+  const returnedOf = async () => (app.feature('accounting') && app.can('cash') ? (await app.accounting.returned({ supplierId: params.id })).filter((r) => r.open) : []);
+  let returned = await returnedOf();
   // قيود الشيكات (payment_id = رقم الشيك) تُفتح على الشيك نفسه ولا تُعدَّل من الكشف
   let chequeIds = await app.accounting.chequeIds();
   // هو زبون عندك أيضًا؟ حساب الزبون المرتبط به، وخطط تقسيطه (للمقاصّة)
@@ -234,6 +238,7 @@ export async function renderSupplier(el, params) {
         owe && days >= 1 ? h('div', { class: 'hero-mini-label' }, `أقدم دين لم تسدّده ${ageText(days)}`) : null,
         s.note ? h('div', { class: 'hero-mini-label' }, s.note) : null),
       dueStrip(s, paint),
+      ...returned.map((r) => returnedNotice(r, () => openCheque(r.cheque.id, load))),
       cust ? partyCard({ side: 'supplier', owes: cust.balance, owed: s.balance, onOpen: () => navigate(`/customers/view?id=${cust.id}`),
         onOffset: () => offsetSheet({ customerId: cust.id, name: s.name, owes: cust.balance, owed: s.balance, plans, onDone: load }) }) : null,
       h('div', { class: 'big-actions' },
@@ -429,7 +434,7 @@ export async function renderSupplier(el, params) {
     setTimeout(() => { amt.focus(); amt.select(); }, 150);
   }
 
-  async function load() { const n = await app.inventory.supplier(params.id); supplies = await suppliesOf(); chequeIds = await app.accounting.chequeIds(); if (n) { cust = await app.inventory.customerOfSupplier(n); plans = await plansOf(); s = n; paint(); } }
+  async function load() { const n = await app.inventory.supplier(params.id); supplies = await suppliesOf(); returned = await returnedOf(); chequeIds = await app.accounting.chequeIds(); if (n) { cust = await app.inventory.customerOfSupplier(n); plans = await plansOf(); s = n; paint(); } }
   paint();
   return bus.on('data', (e) => { if (e.tables.includes('supplier_orders') || (e.source === 'remote' && (e.tables.includes('suppliers') || e.tables.includes('supplier_entries')))) load(); });
 }

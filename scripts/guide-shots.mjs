@@ -383,6 +383,17 @@ const partnersOn = async () => {
   const box = (await app.accounting.moneyChoices())[0];
   await app.partners.move(app.partners.list()[1], { kind: 'out', amount: 5000, account: box.id });
 };
+// شيك أعطيناه لتاجر ورجع من البنك: دُفع جزء منه وقُسّط الباقي
+const chequeReturned = async () => {
+  const { app } = await import('/src/core/app.js');
+  const { localDay } = await import('/src/domain/offers.js');
+  const { addDays } = await import('/src/domain/dues.js');
+  const s = (await app.inventory.suppliers())[0];
+  const c = await app.accounting.saveCheque({ direction: 'out', number: '000764', bank: 'بنك فلسطين', amount: 90000, due_date: localDay(), party_type: 'supplier', party_id: s.id, party_name: s.name });
+  await app.accounting.chequeAction(c.id, 'bounce');
+  await app.accounting.payReturned(c.id, 30000, (await app.accounting.moneyChoices())[0]);
+  await app.accounting.planReturned(c.id, { count: 3, period: 'week', first_due: addDays(localDay(), 7) });
+};
 const SHOTS = [
   { name: 'home', path: '/', before: weekOn, wait: 1100 }, { name: 'more', path: '/more', before: weekOff },
   // وجه المحاسب مخفي في بقية الصور (coach: true يظهره)
@@ -427,6 +438,7 @@ const SHOTS = [
   { name: 'boxes', path: '/accounting/boxes' }, { name: 'box-transfer', path: '/accounting/boxes', steps: [{ click: '.big-btn.pay' }] },
   { name: 'vouchers', path: '/accounting/vouchers' }, { name: 'voucher-new', path: '/accounting/vouchers', steps: [{ click: '.big-btn.debt' }, { text: 'لصاحب المحل' }] },
   { name: 'cheques', path: '/accounting/cheques' }, { name: 'cheque', path: '/accounting/cheques', steps: [{ click: '.page .list .row' }] },
+  { name: 'cheque-returned', path: '/accounting/cheques?dir=out&show=returned', before: chequeReturned, wait: 900, steps: [{ click: '.page .list .row' }] },
   { name: 'trial', path: '/accounting/trial' }, { name: 'ledger', path: '/accounting/ledger?account=ar' }, { name: 'chart', path: '/accounting/ledger' },
   { name: 'journal', path: '/accounting/journal' }, { name: 'statements', path: '/accounting/statements' },
   { name: 'centers', path: '/accounting/centers' },
